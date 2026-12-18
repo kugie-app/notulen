@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 )
 
 type Querier interface {
@@ -16,6 +17,7 @@ type Querier interface {
 	AccountHasLines(ctx context.Context, arg AccountHasLinesParams) (bool, error)
 	ActiveEntriesForSource(ctx context.Context, arg ActiveEntriesForSourceParams) ([]JournalEntry, error)
 	AddStorageUsed(ctx context.Context, arg AddStorageUsedParams) (int64, error)
+	AdvanceExpenseRecurring(ctx context.Context, arg AdvanceExpenseRecurringParams) error
 	AssetCategoryInUse(ctx context.Context, arg AssetCategoryInUseParams) (bool, error)
 	AuthorizeOAuthRequest(ctx context.Context, arg AuthorizeOAuthRequestParams) error
 	ClearFixedAssetDisposal(ctx context.Context, arg ClearFixedAssetDisposalParams) error
@@ -32,36 +34,59 @@ type Querier interface {
 	CreateMembership(ctx context.Context, arg CreateMembershipParams) (Membership, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	DeleteAccount(ctx context.Context, arg DeleteAccountParams) (int64, error)
+	DeleteActionState(ctx context.Context, arg DeleteActionStateParams) (int64, error)
 	DeleteAssetCategory(ctx context.Context, arg DeleteAssetCategoryParams) (int64, error)
 	DeleteAttachment(ctx context.Context, arg DeleteAttachmentParams) (Attachment, error)
+	DeleteBankRule(ctx context.Context, arg DeleteBankRuleParams) (int64, error)
+	DeleteBankTransactionLines(ctx context.Context, arg DeleteBankTransactionLinesParams) error
 	DeleteContact(ctx context.Context, arg DeleteContactParams) (int64, error)
+	DeleteExpenseLines(ctx context.Context, arg DeleteExpenseLinesParams) error
+	DeleteExpenseRecurring(ctx context.Context, arg DeleteExpenseRecurringParams) (int64, error)
+	DeleteExpenseWithholdings(ctx context.Context, arg DeleteExpenseWithholdingsParams) error
 	DeleteFixedAsset(ctx context.Context, arg DeleteFixedAssetParams) (int64, error)
 	DeleteItem(ctx context.Context, arg DeleteItemParams) (int64, error)
 	DeleteItemCategory(ctx context.Context, arg DeleteItemCategoryParams) (int64, error)
 	DeleteItemUnits(ctx context.Context, itemID uuid.UUID) error
 	DeleteMembership(ctx context.Context, arg DeleteMembershipParams) (int64, error)
+	DeleteReconciliation(ctx context.Context, arg DeleteReconciliationParams) error
+	DeleteReconciliationLine(ctx context.Context, arg DeleteReconciliationLineParams) error
+	DeleteStatementMatches(ctx context.Context, arg DeleteStatementMatchesParams) error
 	DeleteTax(ctx context.Context, arg DeleteTaxParams) (int64, error)
 	DeleteTaxGroup(ctx context.Context, arg DeleteTaxGroupParams) (int64, error)
 	DeleteUnit(ctx context.Context, arg DeleteUnitParams) (int64, error)
 	DeleteWarehouse(ctx context.Context, arg DeleteWarehouseParams) (int64, error)
 	DenyOAuthRequest(ctx context.Context, id uuid.UUID) error
 	DowngradeExpiredPlans(ctx context.Context, today time.Time) ([]DowngradeExpiredPlansRow, error)
+	DueExpenseRecurring(ctx context.Context, nextRun time.Time) ([]ExpenseRecurring, error)
 	GetAccount(ctx context.Context, arg GetAccountParams) (Account, error)
 	GetAccountByCode(ctx context.Context, arg GetAccountByCodeParams) (Account, error)
+	GetActionState(ctx context.Context, arg GetActionStateParams) (ActionState, error)
 	GetAssetCategory(ctx context.Context, arg GetAssetCategoryParams) (AssetCategory, error)
 	GetAttachment(ctx context.Context, arg GetAttachmentParams) (Attachment, error)
+	GetBankTransaction(ctx context.Context, arg GetBankTransactionParams) (BankTransaction, error)
+	GetBankTransfer(ctx context.Context, arg GetBankTransferParams) (BankTransfer, error)
 	GetBusiness(ctx context.Context, id uuid.UUID) (Business, error)
 	GetConnectionByTokenHash(ctx context.Context, tokenHash []byte) (McpConnection, error)
 	GetContact(ctx context.Context, arg GetContactParams) (Contact, error)
 	GetEntry(ctx context.Context, arg GetEntryParams) (JournalEntry, error)
+	GetExpense(ctx context.Context, arg GetExpenseParams) (Expense, error)
+	GetExpenseForUpdate(ctx context.Context, arg GetExpenseForUpdateParams) (Expense, error)
+	GetExpensePayment(ctx context.Context, arg GetExpensePaymentParams) (ExpensePayment, error)
+	GetExpenseRecurring(ctx context.Context, arg GetExpenseRecurringParams) (ExpenseRecurring, error)
 	GetFixedAsset(ctx context.Context, arg GetFixedAssetParams) (FixedAsset, error)
 	GetFixedAssetForUpdate(ctx context.Context, arg GetFixedAssetForUpdateParams) (FixedAsset, error)
+	GetGiro(ctx context.Context, arg GetGiroParams) (GiroReceivable, error)
+	GetGiroForUpdate(ctx context.Context, arg GetGiroForUpdateParams) (GiroReceivable, error)
 	GetInventorySettings(ctx context.Context, businessID uuid.UUID) (bool, error)
 	GetInviteByToken(ctx context.Context, tokenHash []byte) (GetInviteByTokenRow, error)
 	GetItem(ctx context.Context, arg GetItemParams) (Item, error)
 	GetLiveMCPConnection(ctx context.Context, id uuid.UUID) (McpConnection, error)
 	GetMCPClient(ctx context.Context, id string) (McpClient, error)
 	GetMapping(ctx context.Context, arg GetMappingParams) (GetMappingRow, error)
+	GetReconciliation(ctx context.Context, arg GetReconciliationParams) (BankReconciliation, error)
+	GetReconciliationForUpdate(ctx context.Context, arg GetReconciliationForUpdateParams) (BankReconciliation, error)
+	GetStatementLine(ctx context.Context, arg GetStatementLineParams) (BankStatementLine, error)
+	GetStatementLineForUpdate(ctx context.Context, arg GetStatementLineForUpdateParams) (BankStatementLine, error)
 	GetTax(ctx context.Context, arg GetTaxParams) (Tax, error)
 	GetTaxGroup(ctx context.Context, arg GetTaxGroupParams) (TaxGroup, error)
 	GetTaxesByIDs(ctx context.Context, arg GetTaxesByIDsParams) ([]Tax, error)
@@ -71,10 +96,20 @@ type Querier interface {
 	InsertAccount(ctx context.Context, arg InsertAccountParams) (Account, error)
 	InsertAssetCategory(ctx context.Context, arg InsertAssetCategoryParams) (AssetCategory, error)
 	InsertAssetDepreciation(ctx context.Context, arg InsertAssetDepreciationParams) error
+	InsertBankRule(ctx context.Context, arg InsertBankRuleParams) (BankRule, error)
+	InsertBankTransaction(ctx context.Context, arg InsertBankTransactionParams) (BankTransaction, error)
+	InsertBankTransactionLine(ctx context.Context, arg InsertBankTransactionLineParams) (BankTransactionLine, error)
+	InsertBankTransfer(ctx context.Context, arg InsertBankTransferParams) (BankTransfer, error)
 	InsertContact(ctx context.Context, arg InsertContactParams) (Contact, error)
 	InsertEmailLog(ctx context.Context, arg InsertEmailLogParams) (EmailLog, error)
 	InsertEntry(ctx context.Context, arg InsertEntryParams) (JournalEntry, error)
+	InsertExpense(ctx context.Context, arg InsertExpenseParams) (Expense, error)
+	InsertExpenseLine(ctx context.Context, arg InsertExpenseLineParams) (ExpenseLine, error)
+	InsertExpensePayment(ctx context.Context, arg InsertExpensePaymentParams) (ExpensePayment, error)
+	InsertExpenseRecurring(ctx context.Context, arg InsertExpenseRecurringParams) (ExpenseRecurring, error)
+	InsertExpenseWithholding(ctx context.Context, arg InsertExpenseWithholdingParams) (ExpenseWithholding, error)
 	InsertFixedAsset(ctx context.Context, arg InsertFixedAssetParams) (FixedAsset, error)
+	InsertGiro(ctx context.Context, arg InsertGiroParams) (GiroReceivable, error)
 	InsertItem(ctx context.Context, arg InsertItemParams) (Item, error)
 	InsertItemCategory(ctx context.Context, arg InsertItemCategoryParams) (ItemCategory, error)
 	InsertItemUnit(ctx context.Context, arg InsertItemUnitParams) error
@@ -83,22 +118,36 @@ type Querier interface {
 	InsertMCPConnection(ctx context.Context, arg InsertMCPConnectionParams) (McpConnection, error)
 	InsertMCPToken(ctx context.Context, arg InsertMCPTokenParams) error
 	InsertOAuthRequest(ctx context.Context, arg InsertOAuthRequestParams) (uuid.UUID, error)
+	InsertReconciliation(ctx context.Context, arg InsertReconciliationParams) (BankReconciliation, error)
+	InsertReconciliationLine(ctx context.Context, arg InsertReconciliationLineParams) error
+	InsertStatementImport(ctx context.Context, arg InsertStatementImportParams) (BankStatementImport, error)
+	InsertStatementLine(ctx context.Context, arg InsertStatementLineParams) (BankStatementLine, error)
+	InsertStatementMatch(ctx context.Context, arg InsertStatementMatchParams) error
 	InsertTax(ctx context.Context, arg InsertTaxParams) (Tax, error)
 	InsertTaxGroup(ctx context.Context, arg InsertTaxGroupParams) (TaxGroup, error)
 	InsertUnit(ctx context.Context, arg InsertUnitParams) (Unit, error)
 	InsertWarehouse(ctx context.Context, arg InsertWarehouseParams) (Warehouse, error)
 	InsertYearClose(ctx context.Context, arg InsertYearCloseParams) error
 	ItemHasMoves(ctx context.Context, arg ItemHasMovesParams) (bool, error)
+	LatestCompletedReconciliation(ctx context.Context, arg LatestCompletedReconciliationParams) (BankReconciliation, error)
 	ListAccounts(ctx context.Context, businessID uuid.UUID) ([]Account, error)
+	ListActionStates(ctx context.Context, businessID uuid.UUID) ([]ActionState, error)
 	ListAssetCategories(ctx context.Context, businessID uuid.UUID) ([]AssetCategory, error)
 	ListAttachments(ctx context.Context, arg ListAttachmentsParams) ([]Attachment, error)
 	ListAudit(ctx context.Context, arg ListAuditParams) ([]AuditLog, error)
+	ListBankRules(ctx context.Context, businessID uuid.UUID) ([]BankRule, error)
+	ListBankTransactionLines(ctx context.Context, arg ListBankTransactionLinesParams) ([]BankTransactionLine, error)
 	ListContacts(ctx context.Context, arg ListContactsParams) ([]Contact, error)
 	ListDepreciableAssetsForUpdate(ctx context.Context, businessID uuid.UUID) ([]FixedAsset, error)
 	ListEmailLog(ctx context.Context, arg ListEmailLogParams) ([]EmailLog, error)
 	ListEntries(ctx context.Context, arg ListEntriesParams) ([]ListEntriesRow, error)
 	ListEntryLines(ctx context.Context, entryID uuid.UUID) ([]ListEntryLinesRow, error)
+	ListExpenseLines(ctx context.Context, arg ListExpenseLinesParams) ([]ExpenseLine, error)
+	ListExpensePayments(ctx context.Context, arg ListExpensePaymentsParams) ([]ExpensePayment, error)
+	ListExpenseRecurring(ctx context.Context, businessID uuid.UUID) ([]ExpenseRecurring, error)
+	ListExpenseWithholdings(ctx context.Context, arg ListExpenseWithholdingsParams) ([]ExpenseWithholding, error)
 	ListFixedAssets(ctx context.Context, arg ListFixedAssetsParams) ([]FixedAsset, error)
+	ListGiros(ctx context.Context, arg ListGirosParams) ([]GiroReceivable, error)
 	ListInvites(ctx context.Context, businessID uuid.UUID) ([]Invite, error)
 	ListItemCategories(ctx context.Context, businessID uuid.UUID) ([]ItemCategory, error)
 	ListItemUnits(ctx context.Context, itemID uuid.UUID) ([]ListItemUnitsRow, error)
@@ -108,6 +157,8 @@ type Querier interface {
 	ListMappings(ctx context.Context, businessID uuid.UUID) ([]ListMappingsRow, error)
 	ListMembers(ctx context.Context, businessID uuid.UUID) ([]ListMembersRow, error)
 	ListMyBusinesses(ctx context.Context, userID uuid.UUID) ([]ListMyBusinessesRow, error)
+	ListReconciliations(ctx context.Context, arg ListReconciliationsParams) ([]BankReconciliation, error)
+	ListStatementMatchLines(ctx context.Context, arg ListStatementMatchLinesParams) ([]uuid.UUID, error)
 	ListTaxGroups(ctx context.Context, arg ListTaxGroupsParams) ([]TaxGroup, error)
 	ListTaxes(ctx context.Context, arg ListTaxesParams) ([]Tax, error)
 	ListUnits(ctx context.Context, businessID uuid.UUID) ([]Unit, error)
@@ -130,32 +181,49 @@ type Querier interface {
 	SetBranding(ctx context.Context, arg SetBrandingParams) (Business, error)
 	SetBrandingAndSender(ctx context.Context, arg SetBrandingAndSenderParams) (Business, error)
 	SetBusinessLogo(ctx context.Context, arg SetBusinessLogoParams) error
+	SetExpensePaid(ctx context.Context, arg SetExpensePaidParams) error
 	SetFixedAssetDisposal(ctx context.Context, arg SetFixedAssetDisposalParams) (FixedAsset, error)
 	SetFixedAssetStatus(ctx context.Context, arg SetFixedAssetStatusParams) error
+	SetGiroStatus(ctx context.Context, arg SetGiroStatusParams) (GiroReceivable, error)
 	SetLockDate(ctx context.Context, arg SetLockDateParams) error
 	SetPlan(ctx context.Context, arg SetPlanParams) (Business, error)
+	SetReconciliationTotals(ctx context.Context, arg SetReconciliationTotalsParams) (BankReconciliation, error)
 	SetReversedBy(ctx context.Context, arg SetReversedByParams) error
 	SetSenderDomainVerified(ctx context.Context, arg SetSenderDomainVerifiedParams) (Business, error)
+	SetStatementLineStatus(ctx context.Context, arg SetStatementLineStatusParams) (BankStatementLine, error)
 	SetUserPassword(ctx context.Context, arg SetUserPasswordParams) error
+	SetWithholdingSlip(ctx context.Context, arg SetWithholdingSlipParams) (ExpenseWithholding, error)
+	SumLiveExpensePayments(ctx context.Context, arg SumLiveExpensePaymentsParams) (decimal.Decimal, error)
 	TouchMCPConnection(ctx context.Context, id uuid.UUID) error
 	UpdateAccount(ctx context.Context, arg UpdateAccountParams) (Account, error)
 	UpdateAssetCategory(ctx context.Context, arg UpdateAssetCategoryParams) (AssetCategory, error)
+	UpdateBankRule(ctx context.Context, arg UpdateBankRuleParams) (BankRule, error)
+	UpdateBankTransaction(ctx context.Context, arg UpdateBankTransactionParams) (BankTransaction, error)
+	UpdateBankTransfer(ctx context.Context, arg UpdateBankTransferParams) (BankTransfer, error)
 	UpdateBusinessProfile(ctx context.Context, arg UpdateBusinessProfileParams) (Business, error)
 	UpdateContact(ctx context.Context, arg UpdateContactParams) (Contact, error)
+	UpdateExpense(ctx context.Context, arg UpdateExpenseParams) (Expense, error)
+	UpdateExpenseRecurring(ctx context.Context, arg UpdateExpenseRecurringParams) (ExpenseRecurring, error)
 	UpdateFixedAsset(ctx context.Context, arg UpdateFixedAssetParams) (FixedAsset, error)
 	UpdateInvoiceSettings(ctx context.Context, arg UpdateInvoiceSettingsParams) (Business, error)
 	UpdateItem(ctx context.Context, arg UpdateItemParams) (Item, error)
 	UpdateItemCategory(ctx context.Context, arg UpdateItemCategoryParams) (ItemCategory, error)
 	UpdateMembership(ctx context.Context, arg UpdateMembershipParams) (Membership, error)
+	UpdateStatementImportCounts(ctx context.Context, arg UpdateStatementImportCountsParams) error
 	UpdateTax(ctx context.Context, arg UpdateTaxParams) (Tax, error)
 	UpdateTaxGroup(ctx context.Context, arg UpdateTaxGroupParams) (TaxGroup, error)
 	UpdateUnit(ctx context.Context, arg UpdateUnitParams) (Unit, error)
 	UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) (User, error)
 	UpdateWarehouse(ctx context.Context, arg UpdateWarehouseParams) (Warehouse, error)
+	UpsertActionState(ctx context.Context, arg UpsertActionStateParams) (ActionState, error)
 	UpsertInventorySettings(ctx context.Context, arg UpsertInventorySettingsParams) error
 	UpsertMapping(ctx context.Context, arg UpsertMappingParams) error
 	UseMCPToken(ctx context.Context, id uuid.UUID) error
 	UseOAuthCode(ctx context.Context, id uuid.UUID) error
+	VoidBankTransaction(ctx context.Context, arg VoidBankTransactionParams) error
+	VoidBankTransfer(ctx context.Context, arg VoidBankTransferParams) error
+	VoidExpense(ctx context.Context, arg VoidExpenseParams) error
+	VoidExpensePayment(ctx context.Context, arg VoidExpensePaymentParams) error
 }
 
 var _ Querier = (*Queries)(nil)

@@ -43,7 +43,10 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, dir MigrationDirection) er
 	}
 	// A dedicated provider avoids package-global configuration and holds a
 	// PostgreSQL session lock through schema discovery and migration execution.
-	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, files, goose.WithSessionLocker(locker))
+	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, files, goose.WithSessionLocker(locker),
+		// Modules own number ranges and land in any order, so a lower-numbered
+		// migration may arrive after a higher one has run.
+		goose.WithAllowOutofOrder(true))
 	if err != nil {
 		return fmt.Errorf("migrate: provider: %w", err)
 	}
