@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Extracted verbatim from the XML map (xl/xmlMaps.xml, Schema3 "BPU") of DJP's
+     "BPPU Excel to XML v.3.xlsx" converter. See ../SOURCES.md. -->
+<xsd:schema id="BPU" elementFormDefault="qualified" attributeFormDefault="unqualified" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns="">
+			<xsd:simpleType name="TinType">
+				<xsd:restriction base="xsd:string">
+					<xsd:pattern value="[0-9]{15,16}"/>
+				</xsd:restriction>
+			</xsd:simpleType>
+			<xsd:simpleType name="NonEmptyStringType">
+				<xsd:restriction base="xsd:string">
+					<xsd:minLength value="1"/>
+				</xsd:restriction>
+			</xsd:simpleType>
+			<xsd:simpleType name="TaxBaseRateType">
+				<xsd:restriction base="xsd:decimal">
+					<xsd:minExclusive value="0"/>
+				</xsd:restriction>
+			</xsd:simpleType>
+			<xsd:simpleType name="TaxType">
+				<xsd:restriction base="xsd:decimal">
+					<xsd:minInclusive value="0"/>
+				</xsd:restriction>
+			</xsd:simpleType>
+			<xsd:simpleType name="TaxCertificateType" final="restriction">
+				<xsd:restriction base="xsd:string">
+					<xsd:enumeration value="N/A"/>
+					<xsd:enumeration value="TaxExAr22"/>
+					<xsd:enumeration value="TaxExAr23"/>
+					<xsd:enumeration value="TaxExIntDep"/>
+					<xsd:enumeration value="TaxExIntPhtb"/>
+					<xsd:enumeration value="DTP"/>
+					<xsd:enumeration value="PP23"/>
+					<xsd:enumeration value="ETC"/>
+				</xsd:restriction>
+			</xsd:simpleType>
+			<xsd:simpleType name="GovTreasurerOptType" final="restriction">
+				<xsd:restriction base="xsd:string">
+					<xsd:enumeration value="N/A"/>
+					<xsd:enumeration value="Imprest"/>
+					<xsd:enumeration value="Direct"/>
+				</xsd:restriction>
+			</xsd:simpleType>
+			<xsd:simpleType name="DocType" final="restriction">
+				<xsd:restriction base="xsd:string">
+					<xsd:enumeration value="TaxInvoice"/>
+					<xsd:enumeration value="CommercialInvoice"/>
+					<xsd:enumeration value="Announchment"/>
+					<xsd:enumeration value="Contract"/>
+					<xsd:enumeration value="PaymentProof"/>
+					<xsd:enumeration value="DeedofEngangement"/>
+					<xsd:enumeration value="DeedofGeneralMeetingStakeholder"/>
+					<xsd:enumeration value="StatementLetter"/>
+					<xsd:enumeration value="BankAccountNumber"/>
+				</xsd:restriction>
+			</xsd:simpleType>
+			<xsd:element name="BpuBulk" type="BpuBulkType"></xsd:element>
+			<xsd:complexType name="BpuBulkType">
+				<xsd:sequence>
+					<xsd:element name="TIN" type="TinType" maxOccurs="1" minOccurs="1"></xsd:element>
+					<xsd:element name="ListOfBpu" minOccurs="1" maxOccurs="1" type="ListOfBpuType"/>
+				</xsd:sequence>
+			</xsd:complexType>
+			<xsd:complexType name="ListOfBpuType">
+				<xsd:sequence>
+					<xsd:element name="Bpu" type="BpuType" maxOccurs="unbounded" minOccurs="1"/>
+				</xsd:sequence>
+			</xsd:complexType>
+			<xsd:complexType name="BpuType">
+				<xsd:sequence>
+					<xsd:element name="TaxPeriodMonth" type="xsd:integer" nillable="false"/>
+					<xsd:element name="TaxPeriodYear" type="xsd:integer" nillable="false"/>
+					<xsd:element name="CounterpartTin" type="xsd:string" nillable="true"/>
+					<xsd:element name="IDPlaceOfBusinessActivityOfIncomeRecipient" type="NonEmptyStringType"/>
+					<xsd:element name="TaxCertificate" type="TaxCertificateType"/>
+					<xsd:element name="TaxObjectCode" type="NonEmptyStringType"/>
+					<xsd:element name="TaxBase" type="TaxBaseRateType"/>
+					<xsd:element name="Rate" type="TaxType"/>
+					<xsd:element name="Document" type="DocType"/>
+					<xsd:element name="DocumentNumber" type="NonEmptyStringType"/>
+					<xsd:element name="DocumentDate" type="xsd:date" nillable="true"/>
+					<xsd:element name="IDPlaceOfBusinessActivity" type="NonEmptyStringType"/>
+					<xsd:element name="GovTreasurerOpt" type="GovTreasurerOptType"/>
+					<xsd:element name="SP2DNumber" type="xsd:string" nillable="true"/>
+					<xsd:element name="WithholdingDate" type="xsd:date"/>
+				</xsd:sequence>
+			</xsd:complexType>
+		</xsd:schema>
