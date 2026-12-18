@@ -16,19 +16,19 @@ export function useActionMutations(businessId: string) {
   const patch = (key: string, p: Partial<ActionView>) => (old: unknown) => (Array.isArray(old) ? (old as ActionView[]).map((a) => (a.key === key ? { ...a, ...p } : a)) : old)
   const snooze = useSave({
     mutationFn: (v: { key: string; until: string }) => api.post(biz(businessId, '/actions/snooze'), v),
-    optimistic: { queryKey: () => actionKeys.list(businessId, true), update: (old, v) => patch(v.key, { snoozed_until: v.until })(old) },
+    optimistic: { queryKey: () => actionKeys.list(businessId, true, locale), update: (old, v) => patch(v.key, { snoozed_until: v.until })(old) },
     invalidate,
     success: (_d, v) => t('actions.snoozed', { date: formatDate(v.until, locale, 'short') }),
   })
   const dismiss = useSave({
     mutationFn: (key: string) => api.post(biz(businessId, '/actions/dismiss'), { key }),
-    optimistic: { queryKey: () => actionKeys.list(businessId, true), update: (old, key) => patch(key, { dismissed: true })(old) },
+    optimistic: { queryKey: () => actionKeys.list(businessId, true, locale), update: (old, key) => patch(key, { dismissed: true })(old) },
     invalidate,
     success: 'actions.dismissed',
   })
   const restore = useSave({
     mutationFn: (key: string) => api.post(biz(businessId, '/actions/restore'), { key }),
-    optimistic: { queryKey: () => actionKeys.list(businessId, true), update: (old, key) => patch(key, { dismissed: false, snoozed_until: undefined })(old) },
+    optimistic: { queryKey: () => actionKeys.list(businessId, true, locale), update: (old, key) => patch(key, { dismissed: false, snoozed_until: undefined })(old) },
     invalidate,
     success: 'actions.restored',
   })
@@ -45,7 +45,7 @@ export function ActionRow({ businessId, action, last, highlighted }: { businessI
   const [picking, setPicking] = useState(false)
   const [date, setDate] = useState('')
   const state = actionState(action)
-  const age = ageOf(action.due_date, today())
+  const age = state === 'done' ? null : ageOf(action.due_date, today())
   const presets = snoozeDates()
   const href = actionHref(businessId, action.path)
   const tone = action.tone === 'negative' || action.tone === 'warning' ? action.tone : 'neutral'
@@ -59,7 +59,7 @@ export function ActionRow({ businessId, action, last, highlighted }: { businessI
       <ActionTask
         title={text.title}
         reason={text.detail}
-        area={text.area || undefined}
+        area={state === 'done' && action.resolved_at ? [text.area, t('actions.doneAt', { date: formatDate(action.resolved_at.slice(0, 10), locale, 'short') })].filter(Boolean).join(' · ') : text.area || undefined}
         age={age ? t(`actions.age.${age.key}`, { n: age.n }) : undefined}
         tone={tone}
         doLabel={text.label}
@@ -67,7 +67,7 @@ export function ActionRow({ businessId, action, last, highlighted }: { businessI
         icon={icon}
         highlighted={highlighted}
         last={last}
-        state={state === 'snoozed' ? 'snoozed' : 'open'}
+        state={state === 'done' ? 'done' : state === 'snoozed' ? 'snoozed' : 'open'}
         snoozedUntil={action.snoozed_until ? formatDate(action.snoozed_until, locale, 'short') : undefined}
         onUnsnooze={() => restore.mutate(action.key)}
         snoozeMenu={

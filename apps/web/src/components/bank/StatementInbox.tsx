@@ -7,9 +7,11 @@ import {
   isMoneyIn,
   lineState,
   newestFirst,
+  pageRange,
+  STATEMENT_PAGE,
   suggestionKind,
   useBookLines,
-  useStatementLines,
+  useStatementPage,
   type Candidate,
   type LineView,
   type Suggestion,
@@ -44,9 +46,13 @@ export function StatementInbox({ businessId, accountId, accountName, lineId, onS
   const { locale } = useLocale()
   const grants = useBusiness(businessId).data?.grants
   const canEdit = can(grants, 'bank', 'edit')
-  const q = useStatementLines(businessId, accountId)
+  const [offset, setOffset] = useState(0)
+  useEffect(() => setOffset(0), [accountId])
+  const q = useStatementPage(businessId, accountId, offset)
   const accountLabel = useAccountLabel(businessId)
-  const rows = useMemo(() => newestFirst(q.data ?? []), [q.data])
+  const rows = useMemo(() => newestFirst(q.data?.items ?? []), [q.data])
+  const total = q.data?.total ?? 0
+  const page = pageRange(offset, rows.length, total)
   const withSuggestion = rows.filter((r) => r.status === 'unmatched' && (r.suggestions?.length ?? 0) > 0).length
   const selected = rows.find((r) => r.id === lineId) ?? rows.find((r) => r.status === 'unmatched') ?? rows[0]
 
@@ -64,7 +70,7 @@ export function StatementInbox({ businessId, accountId, accountName, lineId, onS
 
   if (q.isPending) return <PageSpinner />
   if (q.error) return <EmptyState title={t('error.title')} description={t('error.loadFailed')} />
-  if (rows.length === 0) return <EmptyState title={t('bank.inbox.empty')} description={t('bank.inbox.emptyBody')} />
+  if (rows.length === 0 && offset === 0) return <EmptyState title={t('bank.inbox.empty')} description={t('bank.inbox.emptyBody')} />
 
   return (
     <div className="flex min-h-[560px] overflow-hidden rounded-[10px] border border-border">
@@ -73,6 +79,15 @@ export function StatementInbox({ businessId, accountId, accountName, lineId, onS
           <span>{t('bank.inbox.listHead')}</span>
           <span>{t('bank.inbox.withSuggestion', { n: withSuggestion })}</span>
         </div>
+        {(page.prev || page.next) && (
+          <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border px-4 text-[12px] text-ink-faint">
+            <span>{t('bank.inbox.range', { from: page.from, to: page.to, total })}</span>
+            <span className="flex gap-1">
+              <Button size="sm" variant="ghost" label={t('bank.inbox.newer')} disabled={!page.prev || q.isFetching} onClick={() => setOffset(Math.max(0, offset - STATEMENT_PAGE))} />
+              <Button size="sm" variant="ghost" label={t('bank.inbox.older')} disabled={!page.next || q.isFetching} onClick={() => setOffset(offset + STATEMENT_PAGE)} />
+            </span>
+          </div>
+        )}
         <div className="max-h-[70vh] overflow-y-auto">
           {rows.map((r) => {
             const best = r.suggestions?.[0]
@@ -115,6 +130,7 @@ export function StatementInbox({ businessId, accountId, accountName, lineId, onS
 function reasonChecks(s: Suggestion, t: TFunction): string[] {
   const out = [t('bank.reason.amount')]
   if (s.reason === 'reference') out.push(t('bank.reason.reference'))
+  if (s.days_apart !== undefined) out.push(s.days_apart === 0 ? t('bank.reason.sameDay') : t('bank.reason.daysApart', { n: s.days_apart }))
   else if (s.reason === 'amount_date') out.push(t('bank.reason.date'))
   return out
 }

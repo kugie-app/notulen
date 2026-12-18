@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { useLocale } from '@notulen/i18n'
 import { isoDate } from '@notulen/ui'
 import { api, biz } from './api'
 import type { Module } from './types'
@@ -13,7 +14,7 @@ export interface ActionView {
   source: string
   /** i18n group, e.g. bank_unmatched */
   kind: string
-  /** Indonesian, from the server */
+  /** In the language asked for (lang), from the server */
   title: string
   detail: string
   tone: ActionTone | string
@@ -29,26 +30,44 @@ export interface ActionView {
   module?: Module | ''
   snoozed_until?: string
   dismissed?: boolean
+  /** Done list only (GET /actions?status=done): resolved in the last 7 days. */
+  done?: boolean
+  resolved_at?: string
 }
 
 export const actionKeys = {
   all: (id: string) => ['biz', id, 'actions'] as const,
-  list: (id: string, all: boolean) => ['biz', id, 'actions', all ? 'all' : 'open'] as const,
+  list: (id: string, all: boolean, lang: string) => ['biz', id, 'actions', all ? 'all' : 'open', lang] as const,
+  done: (id: string, lang: string) => ['biz', id, 'actions', 'done', lang] as const,
 }
 
-/** Open actions (all=false) or every action including snoozed and dismissed ones. */
-export const useActions = (businessId: string, all = false, enabled = true) =>
-  useQuery({
-    queryKey: actionKeys.list(businessId, all),
-    queryFn: ({ signal }) => api.get<ActionView[]>(biz(businessId, '/actions'), { all: all ? 'true' : undefined }, signal),
+/** Open actions (all=false) or every action including snoozed and dismissed ones, in the UI language. */
+export const useActions = (businessId: string, all = false, enabled = true) => {
+  const { locale } = useLocale()
+  return useQuery({
+    queryKey: actionKeys.list(businessId, all, locale),
+    queryFn: ({ signal }) => api.get<ActionView[]>(biz(businessId, '/actions'), { all: all ? 'true' : undefined, lang: locale }, signal),
     enabled,
     staleTime: 60_000,
     refetchInterval: 5 * 60_000,
   })
+}
 
-export type ActionState = 'open' | 'snoozed' | 'dismissed'
+/** Actions resolved in the last 7 days (the "Selesai" list). */
+export const useDoneActions = (businessId: string, enabled = true) => {
+  const { locale } = useLocale()
+  return useQuery({
+    queryKey: actionKeys.done(businessId, locale),
+    queryFn: ({ signal }) => api.get<ActionView[]>(biz(businessId, '/actions'), { status: 'done', lang: locale }, signal),
+    enabled,
+    staleTime: 60_000,
+  })
+}
 
-export function actionState(a: Pick<ActionView, 'snoozed_until' | 'dismissed'>): ActionState {
+export type ActionState = 'open' | 'snoozed' | 'dismissed' | 'done'
+
+export function actionState(a: Pick<ActionView, 'snoozed_until' | 'dismissed' | 'done'>): ActionState {
+  if (a.done) return 'done'
   if (a.dismissed) return 'dismissed'
   if (a.snoozed_until) return 'snoozed'
   return 'open'

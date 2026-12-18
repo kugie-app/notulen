@@ -16,7 +16,7 @@ export interface PublicInvoice {
     prices_include_tax: boolean
     transaction_code: string
     faktur_number: string
-    lines: Array<{ description: string; qty: string; unit: string; unit_price: string; discount: string; dpp: string; ppn: string; total: string }>
+    lines: PublicLine[]
     subtotal: string
     discount: string
     dpp: string
@@ -30,6 +30,31 @@ export interface PublicInvoice {
   payment: { bank_accounts: Array<{ bank_name: string; account_number: string; account_holder: string }> | null; note: string }
   claim_pending: boolean
   powered_by: boolean
+}
+
+export interface PublicLine {
+  description: string
+  qty: string
+  unit: string
+  unit_price: string
+  discount: string
+  /** Before tax and the document discount (newer APIs). */
+  subtotal?: string
+  dpp: string
+  other_dpp?: string
+  ppn: string
+  total: string
+}
+
+/**
+ * The amount shown on a line: what the customer typed prices in. With tax
+ * included that is the line total; otherwise the pre-tax line amount, so the
+ * lines add up to the subtotal before the document discount (older APIs
+ * without subtotal fall back to the DPP).
+ */
+export function publicLineAmount(l: PublicLine, pricesIncludeTax: boolean): string {
+  if (pricesIncludeTax) return l.total
+  return l.subtotal ?? l.dpp
 }
 
 export class PublicError extends Error {

@@ -1,8 +1,8 @@
-import { useState } from 'react'
-import { useT, type MessageKey } from '@notulen/i18n'
-import { Button, Checkbox, Dialog, Select, Table, TBody, TD, TextField, TH, THead, TR, type SelectOption } from '@notulen/ui'
+import { useEffect, useState } from 'react'
+import { formatDate, useLocale, useT, type MessageKey } from '@notulen/i18n'
+import { Button, Checkbox, cx, Dialog, formatIDR, Select, Table, TBody, TD, TextField, TH, THead, TR, type SelectOption } from '@notulen/ui'
 import { api, biz } from '../../lib/api'
-import { cleanMapping, mappingComplete, parseCsvPreview, useStatementFormats, type CsvPreview, type ImportResult, type StatementMapping } from '../../lib/bank'
+import { cleanMapping, mappingComplete, parseCsvPreview, useStatementFormats, type CsvPreview, type ImportPreview, type ImportResult, type StatementMapping } from '../../lib/bank'
 import { errorMessage } from '../../lib/errors'
 import { useSave } from '../../lib/mutation'
 import { Notice } from '../AuthLayout'
@@ -32,6 +32,7 @@ const isCsv = (f: File) => /\.(csv|txt)$/i.test(f.name) || f.type.startsWith('te
  */
 export function ImportDialog({ businessId, accountId, accountName, open, onClose }: { businessId: string; accountId: string; accountName: string; open: boolean; onClose: () => void }) {
   const t = useT()
+  const { locale } = useLocale()
   const formats = useStatementFormats(businessId)
   const [file, setFile] = useState<File | null>(null)
   const [format, setFormat] = useState('auto')
@@ -39,6 +40,9 @@ export function ImportDialog({ businessId, accountId, accountName, open, onClose
   const [mapping, setMapping] = useState<StatementMapping>({ date: '', description: '', decimal_sep: '' })
   const [year, setYear] = useState('')
   const [result, setResult] = useState<ImportResult | null>(null)
+  // The server's dry run of the current file and settings; any change clears it.
+  const [checked, setChecked] = useState<ImportPreview | null>(null)
+  useEffect(() => setChecked(null), [file, format, mapping, year])
 
   const pick = async (f: File | null) => {
     setFile(f)
@@ -47,17 +51,24 @@ export function ImportDialog({ businessId, accountId, accountName, open, onClose
     if (f && isCsv(f)) setPreview(parseCsvPreview(await f.text()))
   }
 
+  const form = () => {
+    const fd = new FormData()
+    if (file) fd.append('file', file)
+    fd.append('format', format)
+    if (format === 'custom') fd.append('mapping', JSON.stringify(cleanMapping(mapping)))
+    if (year) fd.append('year', year)
+    return fd
+  }
+  const quietCodes = ['header_not_found', 'invalid_format', 'unreadable', 'no_lines', 'file_too_large', 'bad_upload']
+  const check = useSave({
+    mutationFn: (_: void, ctx) => api.post<ImportPreview>(biz(businessId, `/bank-accounts/${accountId}/statement-imports?dry_run=1`), form(), ctx),
+    quietCodes,
+    onSuccess: (r) => setChecked(r),
+  })
   const upload = useSave({
-    mutationFn: (_: void, ctx) => {
-      const fd = new FormData()
-      if (file) fd.append('file', file)
-      fd.append('format', format)
-      if (format === 'custom') fd.append('mapping', JSON.stringify(cleanMapping(mapping)))
-      if (year) fd.append('year', year)
-      return api.post<ImportResult>(biz(businessId, `/bank-accounts/${accountId}/statement-imports`), fd, ctx)
-    },
+    mutationFn: (_: void, ctx) => api.post<ImportResult>(biz(businessId, `/bank-accounts/${accountId}/statement-imports`), form(), ctx),
     invalidate: () => [['biz', businessId, 'ledger', 'bank']],
-    quietCodes: ['header_not_found', 'invalid_format', 'unreadable', 'no_lines', 'file_too_large', 'bad_upload'],
+    quietCodes,
     onSuccess: (r) => setResult(r),
   })
 
@@ -65,7 +76,9 @@ export function ImportDialog({ businessId, accountId, accountName, open, onClose
     setFile(null)
     setPreview(null)
     setResult(null)
+    setChecked(null)
     setFormat('auto')
+    check.reset()
     upload.reset()
     onClose()
   }
@@ -73,7 +86,9 @@ export function ImportDialog({ businessId, accountId, accountName, open, onClose
   const formatOptions: SelectOption[] = (formats.data?.formats ?? ['auto', 'custom']).map((f) => ({ value: f, label: formatLabel[f] ? t(formatLabel[f]) : f.toUpperCase() }))
   const columnOptions: SelectOption[] = [{ value: '', label: t('bank.import.col.none') }, ...(preview?.header ?? []).filter((h) => h !== '').map((h) => ({ value: h, label: h }))]
   const ready = Boolean(file) && (format !== 'custom' || mappingComplete(mapping))
-  const err = upload.error ? errorMessage(upload.error, t) : null
+  const failed = upload.error ?? check.error
+  const err = failed ? errorMessage(failed, t) : null
+  const formatName = (f: string) => (formatLabel[f] ? t(formatLabel[f]!) : f.toUpperCase())
 
   return (
     <Dialog
@@ -85,10 +100,15 @@ export function ImportDialog({ businessId, accountId, accountName, open, onClose
       footer={
         result ? (
           <Button label={t('common.close')} onClick={close} />
+        ) : checked ? (
+          <>
+            <Button variant="ghost" label={t('bank.import.back')} onClick={() => setChecked(null)} />
+            <Button label={t('bank.import.commit', { n: checked.new })} loading={upload.isPending} disabled={checked.new === 0} onClick={() => upload.mutate()} />
+          </>
         ) : (
           <>
             <Button variant="ghost" label={t('common.cancel')} onClick={close} />
-            <Button label={t('bank.import.submit')} loading={upload.isPending} disabled={!ready} onClick={() => upload.mutate()} />
+            <Button label={t('bank.import.check')} loading={check.isPending} disabled={!ready} onClick={() => check.mutate()} />
           </>
         )
       }
@@ -100,7 +120,7 @@ export function ImportDialog({ businessId, accountId, accountName, open, onClose
             <dt className="text-ink-dim">{t('bank.import.file')}</dt>
             <dd className="truncate font-mono text-ink">{result.file_name}</dd>
             <dt className="text-ink-dim">{t('bank.import.format')}</dt>
-            <dd className="text-ink">{formatLabel[result.format] ? t(formatLabel[result.format]!) : result.format.toUpperCase()}</dd>
+            <dd className="text-ink">{formatName(result.format)}</dd>
             <dt className="text-ink-dim">{t('bank.import.rowsRead')}</dt>
             <dd className="font-mono text-ink">{result.rows_read}</dd>
             <dt className="text-ink-dim">{t('bank.import.rowsImported')}</dt>
@@ -111,6 +131,51 @@ export function ImportDialog({ businessId, accountId, accountName, open, onClose
             <dd className="font-mono text-ink">{result.skipped}</dd>
           </dl>
           <p className="text-[13px] text-ink-dim">{t('bank.import.next')}</p>
+        </div>
+      ) : checked ? (
+        <div className="flex flex-col gap-3">
+          <Notice tone={checked.new === 0 ? 'info' : 'success'}>
+            {checked.new === 0 ? t('bank.import.nothingNew') : t('bank.import.previewSummary', { n: checked.new, dup: checked.duplicates })}
+          </Notice>
+          <p className="text-[13px] text-ink-dim">
+            {t('bank.import.detected', { format: formatName(checked.format) })} · {t('bank.import.rowsRead')}: <span className="font-mono">{checked.rows_read}</span>
+            {checked.skipped > 0 && (
+              <>
+                {' '}
+                · {t('bank.import.rowsSkipped')}: <span className="font-mono">{checked.skipped}</span>
+              </>
+            )}
+          </p>
+          <div className="max-h-72 overflow-auto rounded-[8px] border border-border">
+            <Table>
+              <THead>
+                <tr>
+                  <TH className="w-28">{t('bank.import.col.date')}</TH>
+                  <TH>{t('bank.import.col.description')}</TH>
+                  <TH align="right" className="w-36">
+                    {t('bank.import.col.amount')}
+                  </TH>
+                </tr>
+              </THead>
+              <TBody>
+                {(checked.lines ?? []).map((l) => (
+                  <TR key={l.row}>
+                    <TD mono className="h-8 text-[12px] whitespace-nowrap">
+                      {formatDate(l.date, locale, 'short')}
+                    </TD>
+                    <TD className={cx('h-8 text-[12px]', l.duplicate && 'text-ink-faint')}>
+                      <span className="line-clamp-1">{l.description}</span>
+                      {l.duplicate && <span className="text-[11px] text-ink-faint">{t('bank.import.duplicate')}</span>}
+                    </TD>
+                    <TD align="right" mono className={cx('h-8 text-[12px]', l.duplicate && 'text-ink-faint')}>
+                      {formatIDR(l.amount, { symbol: false })}
+                    </TD>
+                  </TR>
+                ))}
+              </TBody>
+            </Table>
+          </div>
+          {err && <Notice tone="error">{err}</Notice>}
         </div>
       ) : (
         <>

@@ -6,7 +6,7 @@ import { Notice } from '../../../../../components/AuthLayout'
 import { BankCrumb, BankTabs, useAccountLabel, useCashBankOptions, useCounterAccountOptions } from '../../../../../components/bank/BankCommon'
 import { ConfirmDialog } from '../../../../../components/bank/BankDialogs'
 import { api, biz } from '../../../../../lib/api'
-import { bankKeys, useBankRules, type BankRule, type RuleInput } from '../../../../../lib/bank'
+import { accountText, bankKeys, useBankRules, type BankRule, type RuleInput } from '../../../../../lib/bank'
 import { useContactOptions } from '../../../../../lib/contacts'
 import { errorMessage } from '../../../../../lib/errors'
 import { can } from '../../../../../lib/grants'
@@ -21,7 +21,6 @@ function Rules() {
   const grants = useBusiness(businessId).data?.grants
   const q = useBankRules(businessId)
   const accountLabel = useAccountLabel(businessId)
-  const contacts = useContactOptions(businessId)
   const [editing, setEditing] = useState<BankRule | 'new' | null>(null)
   const [deleting, setDeleting] = useState<BankRule | null>(null)
   const del = useSave({
@@ -72,16 +71,16 @@ function Rules() {
                       <TD>
                         <div className="flex flex-col py-1.5">
                           <span className="text-[14px] text-ink">{r.name}</span>
-                          {r.contact_id && <span className="text-[12px] text-ink-faint">{contacts.byId.get(r.contact_id)?.name ?? '…'}</span>}
+                          {r.contact_name && <span className="text-[12px] text-ink-faint">{r.contact_name}</span>}
                         </div>
                       </TD>
                       <TD mono>“{r.contains}”</TD>
                       <TD>
                         <Badge tone={r.direction === 'in' ? 'positive' : r.direction === 'out' ? 'neutral' : 'faint'}>{t(`bank.rule.dir.${r.direction}`)}</Badge>
                       </TD>
-                      <TD className="max-w-[220px] truncate">{accountLabel(r.target_account_id)}</TD>
+                      <TD className="max-w-[220px] truncate">{accountText(r.target_account_code, r.target_account_name) || accountLabel(r.target_account_id)}</TD>
                       <TD muted className="max-w-[180px] truncate">
-                        {r.bank_account_id ? accountLabel(r.bank_account_id) : t('bank.rule.allAccounts')}
+                        {r.bank_account_id ? accountText(r.bank_account_code, r.bank_account_name) || accountLabel(r.bank_account_id) : t('bank.rule.allAccounts')}
                       </TD>
                       <TD>
                         <Switch checked={r.active} disabled={!canEdit || toggle.isPending} onChange={() => toggle.mutate(r)} label={t('bank.rule.active')} />

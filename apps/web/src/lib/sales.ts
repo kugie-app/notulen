@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { fromCents, sumAmounts, toCents, type BadgeStatus, type BadgeTone } from '@notulen/ui'
+import type { TFunction } from '@notulen/i18n'
+import { formatIDR, fromCents, sumAmounts, toCents, type BadgeStatus, type BadgeTone } from '@notulen/ui'
 import { api, biz, type Query } from './api'
 import type { CalcDiscount, CalcRequest, TaxAmount } from './tax'
 
@@ -94,6 +95,66 @@ export interface Invoice extends SalesDoc {
   public_url?: string
   first_viewed_at: string | null
   last_sent_at: string | null
+  /** Payments, applied down payments, returns and pending claims (GET /invoices/{id}). */
+  settlements?: InvoiceSettlement[]
+}
+
+/** One thing that paid (or may pay) an invoice. id is the document to open. */
+export interface InvoiceSettlement {
+  type: 'payment' | 'deposit' | 'return' | 'claim'
+  id: string
+  application_id?: string
+  number: string
+  date: string
+  amount: string
+  withholding: string
+  withholding_base: string
+  /** posted or void; claims: pending */
+  state: string
+}
+
+/** A history line built from a settlement. */
+export interface SettlementEvent {
+  date: string
+  title: string
+  detail?: string
+  to?: { kind: 'payment' | 'return' | 'deposit'; id: string }
+  done: boolean
+}
+
+/** History lines for an invoice's settlements (void ones are kept and marked). */
+export function settlementEvents(settlements: InvoiceSettlement[] | undefined, t: TFunction): SettlementEvent[] {
+  return (settlements ?? []).map((s) => {
+    const amount = formatIDR(s.amount)
+    const voided = s.state === 'void'
+    const detail = voided ? t('sales.status.void') : undefined
+    switch (s.type) {
+      case 'payment':
+        return {
+          date: s.date,
+          title: t('sales.history.payment', { amount, number: s.number }),
+          detail: detail ?? ((toCents(s.withholding || '0') ?? 0n) > 0n ? t('sales.history.withheld', { amount: formatIDR(s.withholding) }) : undefined),
+          to: { kind: 'payment', id: s.id },
+          done: !voided,
+        }
+      case 'deposit':
+        return { date: s.date, title: t('sales.history.deposit', { amount, number: s.number }), detail, to: { kind: 'deposit', id: s.id }, done: !voided }
+      case 'return':
+        return { date: s.date, title: t('sales.history.return', { amount, number: s.number }), detail, to: { kind: 'return', id: s.id }, done: !voided }
+      default:
+        return { date: s.date, title: t('sales.history.claim', { amount }), done: false }
+    }
+  })
+}
+
+/**
+ * The PPh base still open on an invoice: its DPP less the bases already
+ * withheld on live payments (never below zero).
+ */
+export function pphBaseLeft(dpp: string, settlements: InvoiceSettlement[] | undefined): string {
+  const used = sumAmounts((settlements ?? []).filter((s) => s.type === 'payment' && s.state === 'posted').map((s) => s.withholding_base || '0'))
+  const left = (toCents(dpp) ?? 0n) - (toCents(used) ?? 0n)
+  return fromCents(left > 0n ? left : 0n)
 }
 
 export interface InvoiceRow {
@@ -104,6 +165,8 @@ export interface InvoiceRow {
   contact_id: string
   contact_name: string
   reference: string
+  dpp?: string
+  ppn?: string
   total: string
   paid_amount: string
   balance: string
@@ -116,6 +179,35 @@ export interface Quote extends SalesDoc {
   expiry_date: string | null
   state: 'open' | 'accepted' | 'declined' | 'void'
   status: string
+  /** How much of each line was ordered or invoiced (used) and what is left. */
+  progress?: RemainingLine[] | null
+}
+
+/** GET /sales/quotes/{id} and /sales/deliveries/{id}: per-line progress. */
+export interface RemainingLine {
+  line_id: string
+  qty: string
+  used: string
+  remaining: string
+}
+
+/** True when a decimal string is above zero. */
+export function isPositiveQty(v: string | null | undefined): boolean {
+  if (!v) return false
+  const s = v.trim()
+  return !s.startsWith('-') && /[1-9]/.test(s)
+}
+
+/**
+ * The lines a conversion can still take, with what is left of each, from a
+ * document's per-line progress. Without progress every line is offered
+ * with an unknown remaining quantity.
+ */
+export function convertSources<L extends { id: string }>(lines: L[] | null | undefined, progress: RemainingLine[] | null | undefined): Array<{ line: L; remaining: string | null }> {
+  const all = lines ?? []
+  if (!progress) return all.map((line) => ({ line, remaining: null }))
+  const left = new Map(progress.map((p) => [p.line_id, p.remaining]))
+  return all.filter((l) => isPositiveQty(left.get(l.id))).map((line) => ({ line, remaining: left.get(line.id) ?? null }))
 }
 
 export interface LineProgress {
@@ -163,6 +255,8 @@ export interface Delivery {
   state: 'posted' | 'void'
   status: string
   lines: SalesLine[] | null
+  /** How much of each line was invoiced (used) and what is left. */
+  progress?: RemainingLine[] | null
 }
 
 export interface DeliveryRow {
@@ -426,10 +520,10 @@ export const useReturns = (b: string, f: ListFilter = {}) => useList<ReturnRow>(
 export const useReturn = (b: string, id: string | undefined) => useOne<SalesReturn>(b, 'returns', '/sales/returns', id)
 export const useDeposit = (b: string, id: string | undefined) => useOne<Deposit>(b, 'deposits', '/sales/deposits', id)
 
-export const useDeposits = (b: string, f: { contact_id?: string; open?: boolean } = {}, enabled = true) =>
+export const useDeposits = (b: string, f: { contact_id?: string; open?: boolean; q?: string } = {}, enabled = true) =>
   useQuery({
-    queryKey: salesKeys.list(b, 'deposits', { contact_id: f.contact_id, status: f.open ? 'open' : undefined }),
-    queryFn: ({ signal }) => api.get<Deposit[]>(biz(b, '/sales/deposits'), { contact_id: f.contact_id, open: f.open ? 'true' : undefined }, signal),
+    queryKey: salesKeys.list(b, 'deposits', { contact_id: f.contact_id, status: f.open ? 'open' : undefined, q: f.q || undefined }),
+    queryFn: ({ signal }) => api.get<Deposit[]>(biz(b, '/sales/deposits'), { contact_id: f.contact_id, open: f.open ? 'true' : undefined, q: f.q || undefined }, signal),
     enabled,
   })
 

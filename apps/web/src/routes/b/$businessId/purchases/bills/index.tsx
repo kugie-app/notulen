@@ -1,14 +1,12 @@
-import { useQueries } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useEffect, useMemo, type ReactNode } from 'react'
 import { formatDate, useLocale, useT } from '@notulen/i18n'
 import { Amount, Button, DateRangePicker, EmptyState, InvoiceRow, InvoiceTableHeader, PageContent, PageSpinner, Tabs, TopBar, toCents } from '@notulen/ui'
 import { ListToolbar, listSearch, type ListSearch } from '../../../../../components/purchases/DocList'
 import { StatusBadge } from '../../../../../components/purchases/common'
-import { api, biz } from '../../../../../lib/api'
 import { monthRange, today, withMonthDefault } from '../../../../../lib/dates'
 import { can } from '../../../../../lib/grants'
-import { billStats, BILL_TABS, isOverdue, isUnpaid, matchesBillTab, purKeys, sumMoney, usePurchaseList, type Bill, type BillTab, type DocRow } from '../../../../../lib/purchases'
+import { billStats, BILL_TABS, creditablePpn, isOverdue, isUnpaid, matchesBillTab, usePurchaseList, type BillTab, type DocRow } from '../../../../../lib/purchases'
 import { useBusiness } from '../../../../../lib/queries'
 
 export const Route = createFileRoute('/b/$businessId/purchases/bills/')({
@@ -20,23 +18,11 @@ export const Route = createFileRoute('/b/$businessId/purchases/bills/')({
   component: BillsPage,
 })
 
-/** Max bills fetched one by one for the "PPN masukan this month" figure (the list rows carry no PPN). */
-const PPN_CAP = 40
-
+/** PPN masukan of this month's bills, from the list rows. */
 function usePpnThisMonth(businessId: string) {
   const m = monthRange()
   const list = usePurchaseList(businessId, 'purchase-bills', { from: m.from, to: m.to })
-  const ids = (list.data ?? []).filter((r) => r.status !== 'void').map((r) => r.id)
-  const details = useQueries({
-    queries: ids.slice(0, PPN_CAP).map((id) => ({
-      queryKey: purKeys.doc(businessId, 'purchase-bills', id),
-      queryFn: ({ signal }: { signal: AbortSignal }) => api.get<Bill>(biz(businessId, `/purchase-bills/${id}`), undefined, signal),
-      staleTime: 60_000,
-    })),
-  })
-  const done = details.every((d) => d.data)
-  const value = sumMoney(details.map((d) => (d.data && d.data.ppn_creditable !== false ? d.data.ppn : '0')))
-  return { value, ready: list.isSuccess && done, partial: ids.length > PPN_CAP }
+  return { value: creditablePpn(list.data ?? []), ready: list.isSuccess }
 }
 
 function BillsPage() {
@@ -99,7 +85,6 @@ function BillsPage() {
           <Stat
             label={t('purchases.stat.ppnMonth', { month: formatDate(now, locale, 'monthYear') })}
             value={ppn.ready ? <Amount value={ppn.value} /> : '…'}
-            hint={ppn.partial ? t('purchases.stat.ppnPartial', { n: PPN_CAP }) : undefined}
           />
         </div>
         <Tabs value={tab} onChange={(v) => go({ status: v === 'all' || v === 'overdue' ? undefined : v, overdue: v === 'overdue' ? true : undefined })} options={BILL_TABS.map((v) => ({ value: v, label: t(`purchases.billTab.${v}`), count: counts[v] }))} />

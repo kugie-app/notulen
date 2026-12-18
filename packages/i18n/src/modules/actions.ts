@@ -1,5 +1,5 @@
 // "Perlu tindakan" action center (PRO-2002). Indonesian is the source of truth; en must have the same keys.
-// The server writes titles and details in Indonesian; the English UI builds them from the kind.
+// The server writes titles and details in the language asked for (?lang=); the kind keys below are the fallback.
 
 export const actionsId = {
   "actions.heading": "{n} hal menunggu Anda",
@@ -7,7 +7,12 @@ export const actionsId = {
   "actions.subtitle": "Notulen memeriksa buku Anda setiap kali halaman ini dibuka. Kerjakan untuk langsung ke layarnya, atau tunda sampai waktu yang pas.",
   "actions.tab.open": "Terbuka",
   "actions.tab.snoozed": "Ditunda",
+  "actions.tab.done": "Selesai",
   "actions.tab.dismissed": "Dimatikan",
+  "actions.filter.done": "Selesai 7 hari terakhir",
+  "actions.filter.dismissed": "Pengingat dimatikan ({n})",
+  "actions.doneAt": "selesai {date}",
+  "actions.empty.done": "Belum ada yang selesai dalam 7 hari terakhir",
   "actions.band.late": "Lewat batas",
   "actions.band.soon": "Minggu ini",
   "actions.band.later": "Nanti",
@@ -35,7 +40,7 @@ export const actionsId = {
   "actions.how.snooze": "Tunda",
   "actions.how.snoozeBody": "Menyembunyikan item sampai tanggal yang dipilih, lalu muncul lagi di sini dan di Ringkasan.",
   "actions.how.off": "Matikan pengingat",
-  "actions.how.offBody": "Item tidak muncul lagi sampai Anda mengaktifkannya dari tab Dimatikan.",
+  "actions.how.offBody": "Item tidak muncul lagi sampai Anda mengaktifkannya dari tab Selesai, filter Pengingat dimatikan.",
   "actions.area.receivables_overdue": "Penjualan · Piutang",
   "actions.area.payables_overdue": "Pembelian · Utang",
   "actions.area.expenses_overdue": "Biaya",
@@ -80,7 +85,12 @@ export const actionsEn: Record<keyof typeof actionsId, string> = {
   "actions.subtitle": "Notulen checks your books every time you open this page. Do it to jump to the right screen, or snooze it until a better time.",
   "actions.tab.open": "Open",
   "actions.tab.snoozed": "Snoozed",
+  "actions.tab.done": "Done",
   "actions.tab.dismissed": "Turned off",
+  "actions.filter.done": "Done in the last 7 days",
+  "actions.filter.dismissed": "Turned-off reminders ({n})",
+  "actions.doneAt": "done {date}",
+  "actions.empty.done": "Nothing was done in the last 7 days",
   "actions.band.late": "Overdue",
   "actions.band.soon": "This week",
   "actions.band.later": "Later",
@@ -108,7 +118,7 @@ export const actionsEn: Record<keyof typeof actionsId, string> = {
   "actions.how.snooze": "Snooze",
   "actions.how.snoozeBody": "Hides the item until the chosen date, then it shows here and on the dashboard again.",
   "actions.how.off": "Turn off reminder",
-  "actions.how.offBody": "The item stays hidden until you turn it back on from the Turned off tab.",
+  "actions.how.offBody": "The item stays hidden until you turn it back on from the Done tab, under Turned-off reminders.",
   "actions.area.receivables_overdue": "Sales · Receivables",
   "actions.area.payables_overdue": "Purchases · Payables",
   "actions.area.expenses_overdue": "Expenses",

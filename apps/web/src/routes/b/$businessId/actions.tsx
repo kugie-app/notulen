@@ -1,15 +1,16 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useT, type MessageKey } from '@notulen/i18n'
-import { cx, EmptyState, PageSpinner, Tabs, TopBar } from '@notulen/ui'
+import { cx, EmptyState, PageSpinner, SegmentedControl, Tabs, TopBar } from '@notulen/ui'
 import { ActionRow } from '../../../components/actions/ActionRow'
 import { today } from '../../../lib/dates'
-import { actionState, groupActions, useActions, type ActionBand, type ActionState } from '../../../lib/actions'
+import { actionState, groupActions, useActions, useDoneActions, type ActionBand, type ActionState } from '../../../lib/actions'
 
-type TabKey = 'open' | 'snoozed' | 'dismissed'
+// "dismissed" is a filter of the done tab (Selesai), kept in the URL so old links still open it.
+type TabKey = 'open' | 'snoozed' | 'done' | 'dismissed'
 
 export const Route = createFileRoute('/b/$businessId/actions')({
   validateSearch: (s: Record<string, unknown>): { tab?: TabKey } => ({
-    tab: s.tab === 'snoozed' || s.tab === 'dismissed' ? s.tab : undefined,
+    tab: s.tab === 'snoozed' || s.tab === 'done' || s.tab === 'dismissed' ? s.tab : undefined,
   }),
   component: ActionsPage,
 })
@@ -20,7 +21,7 @@ const bandStyle: Record<ActionBand, { label: MessageKey; cls: string }> = {
   later: { label: 'actions.band.later', cls: 'text-ink-dim' },
 }
 
-const emptyLabel: Record<TabKey, MessageKey> = { open: 'actions.empty.open', snoozed: 'actions.empty.snoozed', dismissed: 'actions.empty.dismissed' }
+const emptyLabel: Record<TabKey, MessageKey> = { open: 'actions.empty.open', snoozed: 'actions.empty.snoozed', done: 'actions.empty.done', dismissed: 'actions.empty.dismissed' }
 
 function ActionsPage() {
   const { businessId } = Route.useParams()
@@ -29,10 +30,15 @@ function ActionsPage() {
   const t = useT()
   // One request with snoozed and dismissed items included; the tabs filter it.
   const q = useActions(businessId, true)
+  const done = useDoneActions(businessId)
   const all = q.data ?? []
   const byState = (s: ActionState) => all.filter((a) => actionState(a) === s)
   const open = byState('open')
-  const shown = byState(tab)
+  const dismissed = byState('dismissed')
+  const shown = tab === 'done' ? (done.data ?? []) : byState(tab)
+  const pending = tab === 'done' ? done.isPending : q.isPending
+  const failed = tab === 'done' ? done.error : q.error
+  const doneTab = tab === 'done' || tab === 'dismissed'
 
   return (
     <>
@@ -46,17 +52,28 @@ function ActionsPage() {
             <p className="text-[14px] leading-[22px] text-ink-dim">{t('actions.subtitle')}</p>
           </div>
           <Tabs
-            value={tab}
+            value={doneTab ? 'done' : tab}
             onChange={(v) => void navigate({ search: { tab: v === 'open' ? undefined : v } })}
             options={[
               { value: 'open', label: t('actions.tab.open'), count: q.data ? String(open.length) : '' },
               { value: 'snoozed', label: t('actions.tab.snoozed'), count: q.data ? String(byState('snoozed').length) : '' },
-              { value: 'dismissed', label: t('actions.tab.dismissed'), count: q.data ? String(byState('dismissed').length) : '' },
+              { value: 'done', label: t('actions.tab.done'), count: done.data ? String(done.data.length) : '' },
             ]}
           />
-          {q.isPending ? (
+          {doneTab && (
+            <SegmentedControl<'done' | 'dismissed'>
+              size="sm"
+              value={tab === 'dismissed' ? 'dismissed' : 'done'}
+              onChange={(v) => void navigate({ search: { tab: v } })}
+              options={[
+                { value: 'done', label: t('actions.filter.done') },
+                { value: 'dismissed', label: t('actions.filter.dismissed', { n: dismissed.length }) },
+              ]}
+            />
+          )}
+          {pending ? (
             <PageSpinner />
-          ) : q.error ? (
+          ) : failed ? (
             <EmptyState title={t('error.title')} description={t('error.loadFailed')} />
           ) : shown.length === 0 ? (
             <EmptyState title={t(emptyLabel[tab])} description={tab === 'open' ? t('actions.empty.openBody') : undefined} />

@@ -7,7 +7,7 @@ import { saveBlob } from '../../lib/download'
 import { API_URL } from '../../lib/env'
 import { formatQty } from '../../lib/qty'
 import { today } from '../../lib/dates'
-import { PublicError, publicStatus, type PublicInvoice } from '../../lib/publicInvoice'
+import { PublicError, publicLineAmount, publicStatus, type PublicInvoice } from '../../lib/publicInvoice'
 
 // The page a customer opens from an invoice email (Paper "Pembayaran" F2/F3).
 // No session and no app shell: it talks to /api/v1/public with plain fetch.
@@ -180,7 +180,7 @@ function InvoiceCard({ token, data, status }: { token: string; data: PublicInvoi
                 {l.unit ? ` ${l.unit}` : ''} × {formatIDR(l.unit_price, { symbol: false })}
               </p>
             </div>
-            <p className="shrink-0 font-mono text-[12px] text-ink">{formatIDR(inv.prices_include_tax ? l.total : l.dpp, { symbol: false })}</p>
+            <p className="shrink-0 font-mono text-[12px] text-ink">{formatIDR(publicLineAmount(l, inv.prices_include_tax), { symbol: false })}</p>
           </div>
         ))}
         <div className="flex flex-col gap-1.5 pt-3">

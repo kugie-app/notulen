@@ -1,9 +1,9 @@
-import { useMemo } from 'react'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { formatDate, useLocale, useT } from '@notulen/i18n'
 import { formatIDR, SegmentedControl, sumAmounts } from '@notulen/ui'
 import { ListFooter, SalesListPage } from '../../../../../components/SalesListPage'
 import { cleanSearch, DocStatusBadge } from '../../../../../components/SalesShared'
+import { useDebounced } from '../../../../../components/SalesTotals'
 import { can } from '../../../../../lib/grants'
 import { useBusiness } from '../../../../../lib/queries'
 import { useDeposits } from '../../../../../lib/sales'
@@ -25,12 +25,8 @@ function DepositsPage() {
   const { locale } = useLocale()
   const navigate = useNavigate({ from: Route.fullPath })
   const grants = useBusiness(businessId).data?.grants
-  const list = useDeposits(businessId, { contact_id: s.contact_id, open: s.open })
-  const needle = (s.q ?? '').trim().toLowerCase()
-  const data = useMemo(
-    () => (list.data ?? []).filter((d) => !needle || d.number.toLowerCase().includes(needle) || d.contact_name.toLowerCase().includes(needle)),
-    [list.data, needle],
-  )
+  const q = useDebounced((s.q ?? '').trim(), 250)
+  const list = useDeposits(businessId, { contact_id: s.contact_id, open: s.open, q })
   return (
     <SalesListPage
       businessId={businessId}
@@ -58,7 +54,7 @@ function DepositsPage() {
       }
       filters={{ q: s.q ?? '', contact_id: s.contact_id }}
       onFilters={(v) => void navigate({ search: (p) => cleanSearch({ ...p, q: v.q, contact_id: v.contact_id }), replace: true })}
-      query={{ ...list, data }}
+      query={list}
       onOpen={(r) => void navigate({ to: '/b/$businessId/sales/deposits/$depositId', params: { businessId, depositId: r.id } })}
       emptyTitle={t('sales.deposit.empty')}
       emptyBody={t('sales.deposit.emptyBody')}

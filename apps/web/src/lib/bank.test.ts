@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { accountText, pageRange } from './bank'
 import { absAmount, accountTail, cleanMapping, giroTone, guessDelimiter, isMoneyIn, lineState, mappingComplete, newestFirst, parseCsvPreview, reconcileTotals, splitCsvLine, suggestionKind } from './bank'
 
 describe('statement lines', () => {
@@ -85,5 +86,18 @@ describe('labels', () => {
     expect(accountTail('12')).toBe('')
     expect(giroTone('held')).toBe('warning')
     expect(giroTone('bounced')).toBe('negative')
+  })
+})
+
+describe('row names and paging', () => {
+  it('joins an account code and name', () => {
+    expect(accountText('1-1101', 'Bank')).toBe('1-1101 · Bank')
+    expect(accountText('', 'Bank')).toBe('Bank')
+    expect(accountText(undefined, undefined)).toBe('')
+  })
+  it('works out the page range', () => {
+    expect(pageRange(0, 100, 250)).toEqual({ from: 1, to: 100, prev: false, next: true })
+    expect(pageRange(200, 50, 250)).toEqual({ from: 201, to: 250, prev: true, next: false })
+    expect(pageRange(0, 0, 0)).toEqual({ from: 0, to: 0, prev: false, next: false })
   })
 })
