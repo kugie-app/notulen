@@ -1,8 +1,20 @@
 import type { id as idMessages } from './id'
+import { contactsEn } from './modules/contacts'
+import { taxEn } from './modules/tax'
+import { inventoryEn } from './modules/inventory'
+import { assetsEn } from './modules/assets'
+import { reportsEn } from './modules/reports'
+import { platformEn } from './modules/platform'
 
 // English messages. Same keys as id.ts.
 
 export const en: Record<keyof typeof idMessages, string> = {
+  ...contactsEn,
+  ...taxEn,
+  ...inventoryEn,
+  ...assetsEn,
+  ...reportsEn,
+  ...platformEn,
   "common.save": "Save",
   "common.cancel": "Cancel",
   "common.close": "Close",
@@ -284,9 +296,6 @@ export const en: Record<keyof typeof idMessages, string> = {
   "dashboard.asOfToday": "As of today",
   "dashboard.view.total": "Total",
   "dashboard.view.breakdown": "Breakdown",
-  "dashboard.cashflow.title": "Cash flow",
-  "dashboard.cashflow.empty": "Cash-flow chart coming soon",
-  "dashboard.cashflow.emptyBody": "Appears once cash & bank is live.",
   "dashboard.actions.empty": "Nothing needs action",
   "dashboard.actions.emptyBody": "Overdue invoices, bank lines and tax deadlines will show up here.",
   "dashboard.invoices.title": "Recent invoices",
