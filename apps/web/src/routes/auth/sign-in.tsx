@@ -8,12 +8,27 @@ import { api, isApiError } from '../../lib/api'
 import { errorMessage } from '../../lib/errors'
 import { useSave } from '../../lib/mutation'
 import { qk } from '../../lib/queries'
-import { optionalMe, safeRedirect } from '../../lib/session'
+import { API_URL } from '../../lib/env'
+import { isExternal, optionalMe, safeNext, safeRedirect } from '../../lib/session'
+
+interface SignInSearch {
+  /** An app path to return to. */
+  redirect?: string
+  /** An app path or an absolute URL on the API origin (the MCP OAuth flow). */
+  next?: string
+}
 
 export const Route = createFileRoute('/auth/sign-in')({
-  validateSearch: (s: Record<string, unknown>): { redirect?: string } => ({ redirect: safeRedirect(s.redirect) }),
+  validateSearch: (s: Record<string, unknown>): SignInSearch => ({ redirect: safeRedirect(s.redirect), next: safeNext(s.next, API_URL) }),
   beforeLoad: async ({ context, search }) => {
-    if (await optionalMe(context.queryClient)) throw redirect({ to: search.redirect ?? '/' })
+    if (await optionalMe(context.queryClient)) {
+      const target = search.next ?? search.redirect ?? '/'
+      if (isExternal(target)) {
+        window.location.assign(target)
+        return
+      }
+      throw redirect({ to: target })
+    }
   },
   component: SignIn,
 })
@@ -22,7 +37,7 @@ function SignIn() {
   const t = useT()
   const qc = useQueryClient()
   const navigate = useNavigate()
-  const { redirect: back } = Route.useSearch()
+  const { redirect: back, next } = Route.useSearch()
   const [mode, setMode] = useState<'password' | 'link'>('password')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -33,7 +48,10 @@ function SignIn() {
     failureTitle: 'auth.signIn.failed',
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: qk.me })
-      await navigate({ to: back ?? '/' })
+      const target = next ?? back ?? '/'
+      // The OAuth authorize page lives on the API: leave the app for it.
+      if (isExternal(target)) window.location.assign(target)
+      else await navigate({ to: target })
     },
   })
   const link = useSave({ mutationFn: () => api.post('/auth/magic-link', { email }), failureTitle: 'error.title' })
@@ -47,7 +65,7 @@ function SignIn() {
       footer={
         <>
           {t('auth.signIn.noAccount')}{' '}
-          <Link to="/auth/sign-up" search={{ redirect: back }} className="font-medium text-ink hover:underline">
+          <Link to="/auth/sign-up" search={{ redirect: next && !isExternal(next) ? next : back }} className="font-medium text-ink hover:underline">
             {t('auth.signUp.link')}
           </Link>
         </>
