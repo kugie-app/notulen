@@ -55,7 +55,7 @@ func CSRF(secure bool) func(http.Handler) http.Handler {
 			if header == "" || subtle.ConstantTimeCompare([]byte(header), []byte(cookie.Value)) != 1 {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusForbidden)
-				_ = json.NewEncoder(w).Encode(map[string]string{"error": "csrf token missing or mismatched"})
+				_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": "csrf_failed", "message": "csrf token missing or mismatched"}})
 				return
 			}
 

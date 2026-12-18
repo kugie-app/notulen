@@ -23,7 +23,7 @@ function Invite() {
   const here = `/invite?token=${encodeURIComponent(token)}`
   const preview = useQuery({
     queryKey: ['invite', token],
-    queryFn: () => api.get<InvitePreview>('/invites/preview', { token }),
+    queryFn: () => api.get<InvitePreview>('/public/invites/preview', { token }),
     retry: false,
   })
   const accept = useSave({

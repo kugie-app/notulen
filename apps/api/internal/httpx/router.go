@@ -52,6 +52,7 @@ func NewRouter(d *app.Deps, sessions *auth.SessionManager, extra Extra) http.Han
 		// Public, unauthenticated pages (public invoice view). No CSRF: GET only
 		// plus token-authenticated POSTs.
 		api.Route("/public", func(pub chi.Router) {
+			businesses.PublicRoutes(pub, d)
 			for _, m := range app.Modules() {
 				if m.Public != nil {
 					m.Public(pub, d)

@@ -7,6 +7,7 @@ package sqlc
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -633,13 +634,13 @@ ORDER BY m.created_at
 `
 
 type ListMembersRow struct {
-	ID          uuid.UUID `json:"id"`
-	UserID      uuid.UUID `json:"user_id"`
-	Role        string    `json:"role"`
-	Permissions []byte    `json:"permissions"`
-	CreatedAt   time.Time `json:"created_at"`
-	Email       string    `json:"email"`
-	Name        string    `json:"name"`
+	ID          uuid.UUID       `json:"id"`
+	UserID      uuid.UUID       `json:"user_id"`
+	Role        string          `json:"role"`
+	Permissions json.RawMessage `json:"permissions"`
+	CreatedAt   time.Time       `json:"created_at"`
+	Email       string          `json:"email"`
+	Name        string          `json:"name"`
 }
 
 func (q *Queries) ListMembers(ctx context.Context, businessID uuid.UUID) ([]ListMembersRow, error) {
@@ -959,8 +960,8 @@ UPDATE businesses SET invoice_settings = $2, updated_at = now() WHERE id = $1 RE
 `
 
 type UpdateInvoiceSettingsParams struct {
-	ID              uuid.UUID `json:"id"`
-	InvoiceSettings []byte    `json:"invoice_settings"`
+	ID              uuid.UUID       `json:"id"`
+	InvoiceSettings json.RawMessage `json:"invoice_settings"`
 }
 
 func (q *Queries) UpdateInvoiceSettings(ctx context.Context, arg UpdateInvoiceSettingsParams) (Business, error) {
@@ -1007,10 +1008,10 @@ WHERE business_id = $1 AND id = $2 RETURNING id, business_id, user_id, role, per
 `
 
 type UpdateMembershipParams struct {
-	BusinessID  uuid.UUID `json:"business_id"`
-	ID          uuid.UUID `json:"id"`
-	Role        string    `json:"role"`
-	Permissions []byte    `json:"permissions"`
+	BusinessID  uuid.UUID       `json:"business_id"`
+	ID          uuid.UUID       `json:"id"`
+	Role        string          `json:"role"`
+	Permissions json.RawMessage `json:"permissions"`
 }
 
 func (q *Queries) UpdateMembership(ctx context.Context, arg UpdateMembershipParams) (Membership, error) {

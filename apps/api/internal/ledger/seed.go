@@ -121,7 +121,12 @@ var DefaultChart = []SeedAccount{
 
 // MappingKeys lists every mapping key with its labels, in display order, for
 // the "account mapping" settings screen.
-var MappingKeys = []struct{ Key, Label, LabelEn, Group string }{
+var MappingKeys = []struct {
+	Key     string `json:"key"`
+	Label   string `json:"label"`
+	LabelEn string `json:"label_en"`
+	Group   string `json:"group"`
+}{
 	{"cash_default", "Kas default", "Default cash", "bank"},
 	{"bank_default", "Bank default", "Default bank", "bank"},
 	{"giro_receivable", "Cek/giro diterima", "Cheques/giro received", "bank"},

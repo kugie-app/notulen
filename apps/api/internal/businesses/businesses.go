@@ -33,11 +33,16 @@ type handlers struct{ d *app.Deps }
 
 // UserRoutes are authenticated routes outside any business: create a
 // business, accept an invite. Mounted at /api/v1.
+// PublicRoutes need no session: the invite preview shown before sign-in.
+func PublicRoutes(r chi.Router, d *app.Deps) {
+	h := &handlers{d: d}
+	r.Method("GET", "/invites/preview", httpjson.Handler(h.previewInvite))
+}
+
 func UserRoutes(r chi.Router, d *app.Deps) {
 	h := &handlers{d}
 	r.Method("POST", "/businesses", httpjson.Handler(h.create))
 	r.Method("POST", "/invites/accept", httpjson.Handler(h.acceptInvite))
-	r.Method("GET", "/invites/preview", httpjson.Handler(h.previewInvite))
 	r.Route("/admin", func(a chi.Router) {
 		a.Use(h.adminOnly)
 		a.Method("GET", "/businesses", httpjson.Handler(h.adminList))

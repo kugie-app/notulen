@@ -115,7 +115,7 @@ export async function request<T>(method: string, path: string, opts: RequestOpti
   }
   if (!res.ok) {
     const err = await parseError(res)
-    if (err.code === 'csrf' && !retried) {
+    if ((err.code === 'csrf' || err.code === 'csrf_failed') && !retried) {
       await getCsrf(true)
       return request<T>(method, path, opts, true)
     }
@@ -139,7 +139,7 @@ export function biz(businessId: string, path = ''): string {
   return `/businesses/${businessId}${path}`
 }
 
-/** Decodes a base64 JSON column (bytea/jsonb sent as []byte by the API). */
+/** Reads a JSON column; the API sends jsonb as JSON, older payloads as base64. */
 export function decodeJsonBytes<T>(v: string | null | undefined | object): T | null {
   if (v === null || v === undefined || v === '') return null
   if (typeof v === 'object') return v as T

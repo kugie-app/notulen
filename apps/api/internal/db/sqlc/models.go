@@ -5,6 +5,7 @@
 package sqlc
 
 import (
+	"encoding/json"
 	"net/netip"
 	"time"
 
@@ -79,17 +80,17 @@ type Attachment struct {
 }
 
 type AuditLog struct {
-	ID         int64      `json:"id"`
-	BusinessID uuid.UUID  `json:"business_id"`
-	ActorType  string     `json:"actor_type"`
-	ActorID    *uuid.UUID `json:"actor_id"`
-	ActorName  string     `json:"actor_name"`
-	Action     string     `json:"action"`
-	Entity     string     `json:"entity"`
-	EntityID   *uuid.UUID `json:"entity_id"`
-	Summary    string     `json:"summary"`
-	Changes    []byte     `json:"changes"`
-	CreatedAt  time.Time  `json:"created_at"`
+	ID         int64           `json:"id"`
+	BusinessID uuid.UUID       `json:"business_id"`
+	ActorType  string          `json:"actor_type"`
+	ActorID    *uuid.UUID      `json:"actor_id"`
+	ActorName  string          `json:"actor_name"`
+	Action     string          `json:"action"`
+	Entity     string          `json:"entity"`
+	EntityID   *uuid.UUID      `json:"entity_id"`
+	Summary    string          `json:"summary"`
+	Changes    json.RawMessage `json:"changes"`
+	CreatedAt  time.Time       `json:"created_at"`
 }
 
 type AuthToken struct {
@@ -104,36 +105,36 @@ type AuthToken struct {
 }
 
 type Business struct {
-	ID                   uuid.UUID  `json:"id"`
-	Name                 string     `json:"name"`
-	LegalName            string     `json:"legal_name"`
-	Sells                string     `json:"sells"`
-	TeamSize             string     `json:"team_size"`
-	RevenueBand          string     `json:"revenue_band"`
-	Npwp                 string     `json:"npwp"`
-	Nitku                string     `json:"nitku"`
-	IsPkp                bool       `json:"is_pkp"`
-	PkpSince             *time.Time `json:"pkp_since"`
-	Address              string     `json:"address"`
-	City                 string     `json:"city"`
-	Phone                string     `json:"phone"`
-	Email                string     `json:"email"`
-	LogoKey              string     `json:"logo_key"`
-	BaseCurrency         string     `json:"base_currency"`
-	FiscalYearStart      int16      `json:"fiscal_year_start"`
-	Locale               string     `json:"locale"`
-	Plan                 string     `json:"plan"`
-	PlanUntil            *time.Time `json:"plan_until"`
-	CustomDomain         string     `json:"custom_domain"`
-	SenderEmail          string     `json:"sender_email"`
-	StorageUsedBytes     int64      `json:"storage_used_bytes"`
-	InvoiceSettings      []byte     `json:"invoice_settings"`
-	LockDate             *time.Time `json:"lock_date"`
-	CreatedBy            *uuid.UUID `json:"created_by"`
-	CreatedAt            time.Time  `json:"created_at"`
-	UpdatedAt            time.Time  `json:"updated_at"`
-	SenderDomainVerified bool       `json:"sender_domain_verified"`
-	PlanReminderFor      *time.Time `json:"plan_reminder_for"`
+	ID                   uuid.UUID       `json:"id"`
+	Name                 string          `json:"name"`
+	LegalName            string          `json:"legal_name"`
+	Sells                string          `json:"sells"`
+	TeamSize             string          `json:"team_size"`
+	RevenueBand          string          `json:"revenue_band"`
+	Npwp                 string          `json:"npwp"`
+	Nitku                string          `json:"nitku"`
+	IsPkp                bool            `json:"is_pkp"`
+	PkpSince             *time.Time      `json:"pkp_since"`
+	Address              string          `json:"address"`
+	City                 string          `json:"city"`
+	Phone                string          `json:"phone"`
+	Email                string          `json:"email"`
+	LogoKey              string          `json:"logo_key"`
+	BaseCurrency         string          `json:"base_currency"`
+	FiscalYearStart      int16           `json:"fiscal_year_start"`
+	Locale               string          `json:"locale"`
+	Plan                 string          `json:"plan"`
+	PlanUntil            *time.Time      `json:"plan_until"`
+	CustomDomain         string          `json:"custom_domain"`
+	SenderEmail          string          `json:"sender_email"`
+	StorageUsedBytes     int64           `json:"storage_used_bytes"`
+	InvoiceSettings      json.RawMessage `json:"invoice_settings"`
+	LockDate             *time.Time      `json:"lock_date"`
+	CreatedBy            *uuid.UUID      `json:"created_by"`
+	CreatedAt            time.Time       `json:"created_at"`
+	UpdatedAt            time.Time       `json:"updated_at"`
+	SenderDomainVerified bool            `json:"sender_domain_verified"`
+	PlanReminderFor      *time.Time      `json:"plan_reminder_for"`
 }
 
 type Contact struct {
@@ -391,13 +392,13 @@ type McpToken struct {
 }
 
 type Membership struct {
-	ID          uuid.UUID `json:"id"`
-	BusinessID  uuid.UUID `json:"business_id"`
-	UserID      uuid.UUID `json:"user_id"`
-	Role        string    `json:"role"`
-	Permissions []byte    `json:"permissions"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID          uuid.UUID       `json:"id"`
+	BusinessID  uuid.UUID       `json:"business_id"`
+	UserID      uuid.UUID       `json:"user_id"`
+	Role        string          `json:"role"`
+	Permissions json.RawMessage `json:"permissions"`
+	CreatedAt   time.Time       `json:"created_at"`
+	UpdatedAt   time.Time       `json:"updated_at"`
 }
 
 type NumberSequence struct {
