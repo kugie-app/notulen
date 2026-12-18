@@ -233,6 +233,14 @@ func (h *handlers) listLines(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if p := r.URL.Query().Get("paged"); p == "1" || p == "true" {
+		total, err := CountLines(r.Context(), h.d.Pool, f)
+		if err != nil {
+			return err
+		}
+		httpjson.OK(w, LinePage{Items: out, Total: total, Limit: effectiveLimit(f.Limit), Offset: max(f.Offset, 0)})
+		return nil
+	}
 	httpjson.OK(w, out)
 	return nil
 }
@@ -295,6 +303,14 @@ func (h *handlers) importStatement(w http.ResponseWriter, r *http.Request) error
 	}
 	if y, err := strconv.Atoi(r.FormValue("year")); err == nil {
 		in.Year = y
+	}
+	if dry := r.URL.Query().Get("dry_run"); dry == "1" || dry == "true" {
+		prev, err := PreviewImport(r.Context(), h.d.Pool, in)
+		if err != nil {
+			return err
+		}
+		httpjson.OK(w, prev)
+		return nil
 	}
 	// Keep the original file in object storage when it is configured.
 	var key string
@@ -435,7 +451,11 @@ func (h *handlers) listRules(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	httpjson.OK(w, rows)
+	out, err := ruleRows(r.Context(), h.d.Pool, rows)
+	if err != nil {
+		return err
+	}
+	httpjson.OK(w, out)
 	return nil
 }
 
@@ -601,7 +621,11 @@ func (h *handlers) listTransactions(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		return err
 	}
-	out, err := pgx.CollectRows(rows, pgx.RowToStructByPos[sqlc.BankTransaction])
+	txs, err := pgx.CollectRows(rows, pgx.RowToStructByPos[sqlc.BankTransaction])
+	if err != nil {
+		return err
+	}
+	out, err := transactionRows(r.Context(), h.d.Pool, txs)
 	if err != nil {
 		return err
 	}
@@ -671,7 +695,11 @@ func (h *handlers) listGiros(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	httpjson.OK(w, rows)
+	out, err := giroRows(r.Context(), h.d.Pool, rows)
+	if err != nil {
+		return err
+	}
+	httpjson.OK(w, out)
 	return nil
 }
 
