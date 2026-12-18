@@ -42,6 +42,7 @@ import (
 	"github.com/kugie-app/notulen/apps/api/internal/numbering"
 	"github.com/kugie-app/notulen/apps/api/internal/tax"
 	"github.com/kugie-app/notulen/apps/api/internal/tenancy"
+	"github.com/kugie-app/notulen/apps/api/internal/vat"
 )
 
 // Source types posted by this package.
@@ -362,6 +363,11 @@ func Save(ctx context.Context, q dbx.Querier, id *uuid.UUID, in Input) (View, er
 		return View{}, err
 	}
 	res := c.calc
+	if !res.PPN.IsZero() {
+		if err := vat.CheckOpen(ctx, q, in.Date.Time); err != nil {
+			return View{}, err
+		}
+	}
 	amountDue := res.AmountDue
 	if amountDue.IsNegative() {
 		return View{}, httpjson.Invalid(map[string]string{"lines": "negative_total"})

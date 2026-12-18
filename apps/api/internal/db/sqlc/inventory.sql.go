@@ -101,11 +101,18 @@ func (q *Queries) InsertWarehouse(ctx context.Context, arg InsertWarehouseParams
 }
 
 const listWarehouses = `-- name: ListWarehouses :many
-SELECT id, business_id, code, name, address, is_default, is_archived, created_at, updated_at FROM warehouses WHERE business_id = $1 ORDER BY is_default DESC, code
+SELECT id, business_id, code, name, address, is_default, is_archived, created_at, updated_at FROM warehouses WHERE business_id = $1
+  AND ($2::boolean IS NULL OR is_archived = $2)
+ORDER BY is_default DESC, code
 `
 
-func (q *Queries) ListWarehouses(ctx context.Context, businessID uuid.UUID) ([]Warehouse, error) {
-	rows, err := q.db.Query(ctx, listWarehouses, businessID)
+type ListWarehousesParams struct {
+	BusinessID uuid.UUID `json:"business_id"`
+	Archived   *bool     `json:"archived"`
+}
+
+func (q *Queries) ListWarehouses(ctx context.Context, arg ListWarehousesParams) ([]Warehouse, error) {
+	rows, err := q.db.Query(ctx, listWarehouses, arg.BusinessID, arg.Archived)
 	if err != nil {
 		return nil, err
 	}

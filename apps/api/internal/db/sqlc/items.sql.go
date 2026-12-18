@@ -253,17 +253,23 @@ func (q *Queries) InsertItemUnit(ctx context.Context, arg InsertItemUnitParams) 
 }
 
 const insertUnit = `-- name: InsertUnit :one
-INSERT INTO units (business_id, code, name) VALUES ($1, $2, $3) RETURNING id, business_id, code, name, is_archived, created_at
+INSERT INTO units (business_id, code, name, coretax_unit_code) VALUES ($1, $2, $3, $4) RETURNING id, business_id, code, name, is_archived, created_at, coretax_unit_code
 `
 
 type InsertUnitParams struct {
-	BusinessID uuid.UUID `json:"business_id"`
-	Code       string    `json:"code"`
-	Name       string    `json:"name"`
+	BusinessID      uuid.UUID `json:"business_id"`
+	Code            string    `json:"code"`
+	Name            string    `json:"name"`
+	CoretaxUnitCode *string   `json:"coretax_unit_code"`
 }
 
 func (q *Queries) InsertUnit(ctx context.Context, arg InsertUnitParams) (Unit, error) {
-	row := q.db.QueryRow(ctx, insertUnit, arg.BusinessID, arg.Code, arg.Name)
+	row := q.db.QueryRow(ctx, insertUnit,
+		arg.BusinessID,
+		arg.Code,
+		arg.Name,
+		arg.CoretaxUnitCode,
+	)
 	var i Unit
 	err := row.Scan(
 		&i.ID,
@@ -272,6 +278,7 @@ func (q *Queries) InsertUnit(ctx context.Context, arg InsertUnitParams) (Unit, e
 		&i.Name,
 		&i.IsArchived,
 		&i.CreatedAt,
+		&i.CoretaxUnitCode,
 	)
 	return i, err
 }
@@ -293,11 +300,18 @@ func (q *Queries) ItemHasMoves(ctx context.Context, arg ItemHasMovesParams) (boo
 }
 
 const listItemCategories = `-- name: ListItemCategories :many
-SELECT id, business_id, name, is_archived, created_at FROM item_categories WHERE business_id = $1 ORDER BY name
+SELECT id, business_id, name, is_archived, created_at FROM item_categories WHERE business_id = $1
+  AND ($2::boolean IS NULL OR is_archived = $2)
+ORDER BY name
 `
 
-func (q *Queries) ListItemCategories(ctx context.Context, businessID uuid.UUID) ([]ItemCategory, error) {
-	rows, err := q.db.Query(ctx, listItemCategories, businessID)
+type ListItemCategoriesParams struct {
+	BusinessID uuid.UUID `json:"business_id"`
+	Archived   *bool     `json:"archived"`
+}
+
+func (q *Queries) ListItemCategories(ctx context.Context, arg ListItemCategoriesParams) ([]ItemCategory, error) {
+	rows, err := q.db.Query(ctx, listItemCategories, arg.BusinessID, arg.Archived)
 	if err != nil {
 		return nil, err
 	}
@@ -441,11 +455,18 @@ func (q *Queries) ListItems(ctx context.Context, arg ListItemsParams) ([]Item, e
 }
 
 const listUnits = `-- name: ListUnits :many
-SELECT id, business_id, code, name, is_archived, created_at FROM units WHERE business_id = $1 ORDER BY code
+SELECT id, business_id, code, name, is_archived, created_at, coretax_unit_code FROM units WHERE business_id = $1
+  AND ($2::boolean IS NULL OR is_archived = $2)
+ORDER BY code
 `
 
-func (q *Queries) ListUnits(ctx context.Context, businessID uuid.UUID) ([]Unit, error) {
-	rows, err := q.db.Query(ctx, listUnits, businessID)
+type ListUnitsParams struct {
+	BusinessID uuid.UUID `json:"business_id"`
+	Archived   *bool     `json:"archived"`
+}
+
+func (q *Queries) ListUnits(ctx context.Context, arg ListUnitsParams) ([]Unit, error) {
+	rows, err := q.db.Query(ctx, listUnits, arg.BusinessID, arg.Archived)
 	if err != nil {
 		return nil, err
 	}
@@ -460,6 +481,7 @@ func (q *Queries) ListUnits(ctx context.Context, businessID uuid.UUID) ([]Unit, 
 			&i.Name,
 			&i.IsArchived,
 			&i.CreatedAt,
+			&i.CoretaxUnitCode,
 		); err != nil {
 			return nil, err
 		}
@@ -598,15 +620,16 @@ func (q *Queries) UpdateItemCategory(ctx context.Context, arg UpdateItemCategory
 }
 
 const updateUnit = `-- name: UpdateUnit :one
-UPDATE units SET code = $3, name = $4, is_archived = $5 WHERE business_id = $1 AND id = $2 RETURNING id, business_id, code, name, is_archived, created_at
+UPDATE units SET code = $3, name = $4, is_archived = $5, coretax_unit_code = $6 WHERE business_id = $1 AND id = $2 RETURNING id, business_id, code, name, is_archived, created_at, coretax_unit_code
 `
 
 type UpdateUnitParams struct {
-	BusinessID uuid.UUID `json:"business_id"`
-	ID         uuid.UUID `json:"id"`
-	Code       string    `json:"code"`
-	Name       string    `json:"name"`
-	IsArchived bool      `json:"is_archived"`
+	BusinessID      uuid.UUID `json:"business_id"`
+	ID              uuid.UUID `json:"id"`
+	Code            string    `json:"code"`
+	Name            string    `json:"name"`
+	IsArchived      bool      `json:"is_archived"`
+	CoretaxUnitCode *string   `json:"coretax_unit_code"`
 }
 
 func (q *Queries) UpdateUnit(ctx context.Context, arg UpdateUnitParams) (Unit, error) {
@@ -616,6 +639,7 @@ func (q *Queries) UpdateUnit(ctx context.Context, arg UpdateUnitParams) (Unit, e
 		arg.Code,
 		arg.Name,
 		arg.IsArchived,
+		arg.CoretaxUnitCode,
 	)
 	var i Unit
 	err := row.Scan(
@@ -625,6 +649,7 @@ func (q *Queries) UpdateUnit(ctx context.Context, arg UpdateUnitParams) (Unit, e
 		&i.Name,
 		&i.IsArchived,
 		&i.CreatedAt,
+		&i.CoretaxUnitCode,
 	)
 	return i, err
 }

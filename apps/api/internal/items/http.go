@@ -44,6 +44,7 @@ func Mount(r chi.Router, d *app.Deps) {
 	del := tenancy.Require(tenancy.ModInventory, tenancy.Delete)
 
 	r.With(view).Method("GET", "/units", httpjson.Handler(h.listUnits))
+	r.With(view).Method("GET", "/units/coretax-codes", httpjson.Handler(h.coretaxUnits))
 	r.With(create).Method("POST", "/units", httpjson.Handler(h.createUnit))
 	r.With(edit).Method("PUT", "/units/{id}", httpjson.Handler(h.updateUnit))
 	r.With(del).Method("DELETE", "/units/{id}", httpjson.Handler(h.deleteUnit))
@@ -89,6 +90,9 @@ type unitReq struct {
 	Code       string `json:"code"`
 	Name       string `json:"name"`
 	IsArchived bool   `json:"is_archived"`
+	// CoretaxUnitCode is the DJP unit code (coretax.Units, e.g. "UM.0021");
+	// null or "" clears it.
+	CoretaxUnitCode *string `json:"coretax_unit_code"`
 }
 
 func (u *unitReq) validate() error {
@@ -96,6 +100,16 @@ func (u *unitReq) validate() error {
 	f := map[string]string{}
 	if u.Code == "" {
 		f["code"] = "required"
+	}
+	if u.CoretaxUnitCode != nil {
+		v := strings.ToUpper(strings.TrimSpace(*u.CoretaxUnitCode))
+		if v == "" {
+			u.CoretaxUnitCode = nil
+		} else if _, ok := coretax.UnitByCode(v); !ok {
+			f["coretax_unit_code"] = "invalid_unit"
+		} else {
+			u.CoretaxUnitCode = &v
+		}
 	}
 	if u.Name == "" {
 		u.Name = u.Code
@@ -107,7 +121,11 @@ func (u *unitReq) validate() error {
 }
 
 func (h *handlers) listUnits(w http.ResponseWriter, r *http.Request) error {
-	rows, err := sqlc.New(h.d.Pool).ListUnits(r.Context(), tenancy.From(r.Context()).ID)
+	archived, err := ArchivedFilter(r)
+	if err != nil {
+		return err
+	}
+	rows, err := sqlc.New(h.d.Pool).ListUnits(r.Context(), sqlc.ListUnitsParams{BusinessID: tenancy.From(r.Context()).ID, Archived: archived})
 	if err != nil {
 		return err
 	}
@@ -126,7 +144,7 @@ func (h *handlers) createUnit(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	var u sqlc.Unit
 	err := dbx.WithTx(ctx, h.d.Pool, func(tx pgx.Tx) (err error) {
-		u, err = sqlc.New(tx).InsertUnit(ctx, sqlc.InsertUnitParams{BusinessID: tenancy.From(ctx).ID, Code: req.Code, Name: req.Name})
+		u, err = sqlc.New(tx).InsertUnit(ctx, sqlc.InsertUnitParams{BusinessID: tenancy.From(ctx).ID, Code: req.Code, Name: req.Name, CoretaxUnitCode: req.CoretaxUnitCode})
 		if err != nil {
 			return taken(err, "unit")
 		}
@@ -154,7 +172,7 @@ func (h *handlers) updateUnit(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	var u sqlc.Unit
 	err = dbx.WithTx(ctx, h.d.Pool, func(tx pgx.Tx) (err error) {
-		u, err = sqlc.New(tx).UpdateUnit(ctx, sqlc.UpdateUnitParams{BusinessID: tenancy.From(ctx).ID, ID: id, Code: req.Code, Name: req.Name, IsArchived: req.IsArchived})
+		u, err = sqlc.New(tx).UpdateUnit(ctx, sqlc.UpdateUnitParams{BusinessID: tenancy.From(ctx).ID, ID: id, Code: req.Code, Name: req.Name, IsArchived: req.IsArchived, CoretaxUnitCode: req.CoretaxUnitCode})
 		if dbx.IsNoRows(err) {
 			return httpjson.ErrNotFound
 		}
@@ -192,6 +210,28 @@ func (h *handlers) deleteUnit(w http.ResponseWriter, r *http.Request) error {
 	})
 }
 
+// coretaxUnits lists the DJP unit codes a unit can map to.
+func (h *handlers) coretaxUnits(w http.ResponseWriter, r *http.Request) error {
+	httpjson.OK(w, coretax.Units)
+	return nil
+}
+
+// ArchivedFilter reads ?archived: "1"/"true" only archived rows, "0"/"false"
+// only active ones; absent or "all" returns both (nil).
+func ArchivedFilter(r *http.Request) (*bool, error) {
+	switch r.URL.Query().Get("archived") {
+	case "", "all":
+		return nil, nil
+	case "1", "true":
+		v := true
+		return &v, nil
+	case "0", "false":
+		v := false
+		return &v, nil
+	}
+	return nil, httpjson.Invalid(map[string]string{"archived": "invalid"})
+}
+
 // --- categories ---
 
 type categoryReq struct {
@@ -200,7 +240,11 @@ type categoryReq struct {
 }
 
 func (h *handlers) listCategories(w http.ResponseWriter, r *http.Request) error {
-	rows, err := sqlc.New(h.d.Pool).ListItemCategories(r.Context(), tenancy.From(r.Context()).ID)
+	archived, err := ArchivedFilter(r)
+	if err != nil {
+		return err
+	}
+	rows, err := sqlc.New(h.d.Pool).ListItemCategories(r.Context(), sqlc.ListItemCategoriesParams{BusinessID: tenancy.From(r.Context()).ID, Archived: archived})
 	if err != nil {
 		return err
 	}
@@ -617,8 +661,43 @@ func (h *handlers) listItems(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	httpjson.OK(w, rows)
+	out, err := withUnits(r.Context(), h.d.Pool, rows)
+	if err != nil {
+		return err
+	}
+	httpjson.OK(w, out)
 	return nil
+}
+
+// withUnits attaches each item's secondary units with one query.
+func withUnits(ctx context.Context, q dbx.Querier, rows []sqlc.Item) ([]ItemView, error) {
+	out := make([]ItemView, len(rows))
+	ids := make([]uuid.UUID, len(rows))
+	idx := make(map[uuid.UUID]int, len(rows))
+	for i, it := range rows {
+		out[i] = ItemView{Item: it, Units: []sqlc.ListItemUnitsRow{}}
+		ids[i] = it.ID
+		idx[it.ID] = i
+	}
+	if len(rows) == 0 {
+		return out, nil
+	}
+	urows, err := q.Query(ctx, `SELECT iu.item_id, iu.business_id, iu.unit_id, iu.factor, iu.sell_price, u.code, u.name
+		FROM item_units iu JOIN units u ON u.id = iu.unit_id
+		WHERE iu.business_id = $1 AND iu.item_id = ANY($2) ORDER BY iu.item_id, iu.factor`, tenancy.From(ctx).ID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer urows.Close()
+	for urows.Next() {
+		var u sqlc.ListItemUnitsRow
+		if err := urows.Scan(&u.ItemID, &u.BusinessID, &u.UnitID, &u.Factor, &u.SellPrice, &u.UnitCode, &u.UnitName); err != nil {
+			return nil, err
+		}
+		i := idx[u.ItemID]
+		out[i].Units = append(out[i].Units, u)
+	}
+	return out, urows.Err()
 }
 
 func (h *handlers) deleteItem(w http.ResponseWriter, r *http.Request) error {

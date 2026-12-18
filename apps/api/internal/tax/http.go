@@ -1,6 +1,7 @@
 package tax
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -183,8 +184,54 @@ func (h *handlers) listTaxes(w http.ResponseWriter, r *http.Request) error {
 		}
 		rows = out
 	}
-	httpjson.OK(w, rows)
+	used, err := TaxesInUse(r.Context(), h.d.Pool, tenancy.From(r.Context()).ID)
+	if err != nil {
+		return err
+	}
+	views := make([]TaxView, len(rows))
+	for i, t := range rows {
+		views[i] = TaxView{Tax: t, InUse: used[t.ID]}
+	}
+	httpjson.OK(w, views)
 	return nil
+}
+
+// TaxView is a tax in GET /taxes. InUse is true when a tax group, item,
+// document line or withholding row references it (it can then only be
+// archived, not deleted).
+type TaxView struct {
+	sqlc.Tax
+	InUse bool `json:"in_use"`
+}
+
+// TaxesInUse returns the ids of the business's taxes that anything references.
+func TaxesInUse(ctx context.Context, q dbx.Querier, businessID uuid.UUID) (map[uuid.UUID]bool, error) {
+	parts := []string{
+		"SELECT sales_tax_id FROM items WHERE business_id = $1",
+		"SELECT purchase_tax_id FROM items WHERE business_id = $1",
+		"SELECT unnest(tax_ids) FROM tax_groups WHERE business_id = $1",
+	}
+	for _, t := range []string{"sales_quote_lines", "sales_order_lines", "delivery_lines", "sales_invoice_lines", "sales_return_lines",
+		"purchase_order_lines", "purchase_bill_lines", "expense_lines"} {
+		parts = append(parts, "SELECT unnest(tax_ids) FROM "+t+" WHERE business_id = $1")
+	}
+	for _, t := range []string{"purchase_bill_taxes", "purchase_withholdings", "expense_withholdings", "sales_withholdings"} {
+		parts = append(parts, "SELECT tax_id FROM "+t+" WHERE business_id = $1")
+	}
+	rows, err := q.Query(ctx, `SELECT DISTINCT id FROM (`+strings.Join(parts, " UNION ")+`) s(id) WHERE id IS NOT NULL`, businessID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[uuid.UUID]bool{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
 }
 
 func (h *handlers) getTax(w http.ResponseWriter, r *http.Request) error {
