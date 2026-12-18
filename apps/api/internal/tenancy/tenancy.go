@@ -6,6 +6,7 @@ package tenancy
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -31,6 +32,9 @@ type Business struct {
 	UserName string
 	Role     string
 	Grants   Grants
+	// BackdateLimitDays, when set, stops the member from changing documents
+	// dated more than this many days before today (WIB). Owners are exempt.
+	BackdateLimitDays *int
 	// Agent is set when the request comes through the MCP server.
 	Agent    string
 }
@@ -67,21 +71,16 @@ func Lookup(ctx context.Context) (Business, bool) {
 	return b, ok
 }
 
-// Load reads the business and the user's membership.
-func Load(ctx context.Context, q dbx.Querier, businessID, userID uuid.UUID) (Business, error) {
+const loadSelect = `
+		SELECT b.id, b.name, b.plan, b.plan_until, b.lock_date, b.locale, m.role, m.permissions, u.id, u.name, m.backdate_limit_days
+		FROM businesses b
+		JOIN memberships m ON m.business_id = b.id
+		JOIN users u ON u.id = m.user_id`
+
+func scanBusiness(row interface{ Scan(...any) error }) (Business, error) {
 	var b Business
 	var perms []byte
-	err := q.QueryRow(ctx, `
-		SELECT b.id, b.name, b.plan, b.plan_until, b.lock_date, b.locale, m.role, m.permissions, u.id, u.name
-		FROM businesses b
-		JOIN memberships m ON m.business_id = b.id AND m.user_id = $2
-		JOIN users u ON u.id = m.user_id
-		WHERE b.id = $1`, businessID, userID).
-		Scan(&b.ID, &b.Name, &b.Plan, &b.PlanUntil, &b.LockDate, &b.Locale, &b.Role, &perms, &b.UserID, &b.UserName)
-	if err != nil {
-		if dbx.IsNoRows(err) {
-			return Business{}, httpjson.ErrNotFound
-		}
+	if err := row.Scan(&b.ID, &b.Name, &b.Plan, &b.PlanUntil, &b.LockDate, &b.Locale, &b.Role, &perms, &b.UserID, &b.UserName, &b.BackdateLimitDays); err != nil {
 		return Business{}, err
 	}
 	b.Grants = RoleDefaults(b.Role)
@@ -94,6 +93,36 @@ func Load(ctx context.Context, q dbx.Querier, businessID, userID uuid.UUID) (Bus
 		}
 	}
 	return b, nil
+}
+
+// Load reads the business and the user's membership.
+func Load(ctx context.Context, q dbx.Querier, businessID, userID uuid.UUID) (Business, error) {
+	b, err := scanBusiness(q.QueryRow(ctx, loadSelect+` WHERE b.id = $1 AND m.user_id = $2`, businessID, userID))
+	if err != nil {
+		if dbx.IsNoRows(err) {
+			return Business{}, httpjson.ErrNotFound
+		}
+		return Business{}, err
+	}
+	return b, nil
+}
+
+// LoadAll returns every business the user is a member of, by name.
+func LoadAll(ctx context.Context, q dbx.Querier, userID uuid.UUID) ([]Business, error) {
+	rows, err := q.Query(ctx, loadSelect+` WHERE m.user_id = $1 ORDER BY lower(b.name), b.id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Business
+	for rows.Next() {
+		b, err := scanBusiness(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
 }
 
 // Middleware resolves {businessId} for an authenticated user. Non-members get
@@ -143,11 +172,36 @@ func Check(ctx context.Context, m Module, a Action) error {
 	return nil
 }
 
-// CheckLockDate rejects changes dated on or before the business lock date.
+// CheckLockDate rejects changes dated on or before the business lock date,
+// and, for a member with a backdate limit, dated before the earliest date
+// that member may still touch.
 func CheckLockDate(ctx context.Context, date time.Time) error {
 	b, ok := Lookup(ctx)
-	if ok && b.LockDate != nil && !date.After(*b.LockDate) {
+	if !ok {
+		return nil
+	}
+	if b.LockDate != nil && !date.After(*b.LockDate) {
 		return httpjson.Conflict("period_locked", "this date is in a locked period")
 	}
+	if min, limited := b.EarliestDate(Now()); limited && date.Before(min) {
+		return httpjson.Conflict("backdate_limit", fmt.Sprintf("you can only record or change transactions dated %s or later", min.Format("2006-01-02")))
+	}
 	return nil
+}
+
+// Now is the clock used for backdate limits; tests replace it.
+var Now = time.Now
+
+var wib = time.FixedZone("WIB", 7*3600)
+
+// EarliestDate returns the earliest document date the caller may create,
+// edit or void under their backdate limit, as of now. limited is false when
+// there is no limit (none set, or the caller is an owner).
+func (b Business) EarliestDate(now time.Time) (min time.Time, limited bool) {
+	if b.BackdateLimitDays == nil || b.Role == "owner" {
+		return time.Time{}, false
+	}
+	n := now.In(wib)
+	today := time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, time.UTC)
+	return today.AddDate(0, 0, -*b.BackdateLimitDays), true
 }

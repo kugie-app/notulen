@@ -65,6 +65,11 @@ func NewRouter(d *app.Deps, sessions *auth.SessionManager, extra Extra) http.Han
 			g.Group(func(authed chi.Router) {
 				authed.Use(auth.Authenticate(sessions, true))
 				businesses.UserRoutes(authed, d)
+				for _, m := range app.Modules() {
+					if m.User != nil {
+						m.User(authed, d)
+					}
+				}
 				authed.Route("/businesses/{businessId}", func(br chi.Router) {
 					br.Use(tenancy.Middleware(d.Pool))
 					br.Use(middleware.OptionalIdempotency(idem))

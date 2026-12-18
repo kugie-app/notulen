@@ -6,6 +6,7 @@ package modules
 import (
 	_ "github.com/kugie-app/notulen/apps/api/internal/actions"
 	_ "github.com/kugie-app/notulen/apps/api/internal/assets"
+	_ "github.com/kugie-app/notulen/apps/api/internal/backup"
 	_ "github.com/kugie-app/notulen/apps/api/internal/banking"
 	_ "github.com/kugie-app/notulen/apps/api/internal/contacts"
 	_ "github.com/kugie-app/notulen/apps/api/internal/emailx"
@@ -15,6 +16,7 @@ import (
 	_ "github.com/kugie-app/notulen/apps/api/internal/ledger"
 	_ "github.com/kugie-app/notulen/apps/api/internal/mcp"
 	_ "github.com/kugie-app/notulen/apps/api/internal/plans"
+	_ "github.com/kugie-app/notulen/apps/api/internal/portfolio"
 	_ "github.com/kugie-app/notulen/apps/api/internal/purchases"
 	_ "github.com/kugie-app/notulen/apps/api/internal/reports"
 	_ "github.com/kugie-app/notulen/apps/api/internal/sales"

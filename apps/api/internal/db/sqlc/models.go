@@ -306,6 +306,72 @@ type Contact struct {
 	UpdatedAt               time.Time       `json:"updated_at"`
 }
 
+type DataExport struct {
+	ID          uuid.UUID       `json:"id"`
+	BusinessID  uuid.UUID       `json:"business_id"`
+	Status      string          `json:"status"`
+	ObjectKey   string          `json:"object_key"`
+	SizeBytes   int64           `json:"size_bytes"`
+	Counts      json.RawMessage `json:"counts"`
+	Error       string          `json:"error"`
+	RequestedBy *uuid.UUID      `json:"requested_by"`
+	CreatedAt   time.Time       `json:"created_at"`
+	FinishedAt  *time.Time      `json:"finished_at"`
+}
+
+type Delivery struct {
+	ID              uuid.UUID  `json:"id"`
+	BusinessID      uuid.UUID  `json:"business_id"`
+	Number          string     `json:"number"`
+	Date            time.Time  `json:"date"`
+	ContactID       uuid.UUID  `json:"contact_id"`
+	OrderID         *uuid.UUID `json:"order_id"`
+	WarehouseID     *uuid.UUID `json:"warehouse_id"`
+	Reference       string     `json:"reference"`
+	Notes           string     `json:"notes"`
+	ShippingAddress string     `json:"shipping_address"`
+	Carrier         string     `json:"carrier"`
+	TrackingNumber  string     `json:"tracking_number"`
+	State           string     `json:"state"`
+	CreatedBy       *uuid.UUID `json:"created_by"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+}
+
+type DeliveryLine struct {
+	ID              uuid.UUID       `json:"id"`
+	BusinessID      uuid.UUID       `json:"business_id"`
+	DocID           uuid.UUID       `json:"doc_id"`
+	LineNo          int32           `json:"line_no"`
+	ItemID          *uuid.UUID      `json:"item_id"`
+	Description     string          `json:"description"`
+	Qty             decimal.Decimal `json:"qty"`
+	UnitID          *uuid.UUID      `json:"unit_id"`
+	BaseQty         decimal.Decimal `json:"base_qty"`
+	UnitPrice       decimal.Decimal `json:"unit_price"`
+	DiscountPercent decimal.Decimal `json:"discount_percent"`
+	DiscountAmount  decimal.Decimal `json:"discount_amount"`
+	TaxIds          []uuid.UUID     `json:"tax_ids"`
+	TaxGroupID      *uuid.UUID      `json:"tax_group_id"`
+	AccountID       *uuid.UUID      `json:"account_id"`
+	WarehouseID     *uuid.UUID      `json:"warehouse_id"`
+	Gross           decimal.Decimal `json:"gross"`
+	LineDiscount    decimal.Decimal `json:"line_discount"`
+	DocDiscount     decimal.Decimal `json:"doc_discount"`
+	Net             decimal.Decimal `json:"net"`
+	Dpp             decimal.Decimal `json:"dpp"`
+	OtherDpp        decimal.Decimal `json:"other_dpp"`
+	Ppn             decimal.Decimal `json:"ppn"`
+	Ppnbm           decimal.Decimal `json:"ppnbm"`
+	Total           decimal.Decimal `json:"total"`
+	Taxes           json.RawMessage `json:"taxes"`
+	Cost            decimal.Decimal `json:"cost"`
+	QuoteLineID     *uuid.UUID      `json:"quote_line_id"`
+	OrderLineID     *uuid.UUID      `json:"order_line_id"`
+	DeliveryLineID  *uuid.UUID      `json:"delivery_line_id"`
+	InvoiceLineID   *uuid.UUID      `json:"invoice_line_id"`
+}
+
 type EmailLog struct {
 	ID                uuid.UUID  `json:"id"`
 	BusinessID        uuid.UUID  `json:"business_id"`
@@ -516,6 +582,55 @@ type IdempotencyKey struct {
 	CreatedAt   time.Time `json:"created_at"`
 }
 
+type Import struct {
+	ID          uuid.UUID       `json:"id"`
+	BusinessID  uuid.UUID       `json:"business_id"`
+	Preset      string          `json:"preset"`
+	Status      string          `json:"status"`
+	Sheets      json.RawMessage `json:"sheets"`
+	Options     json.RawMessage `json:"options"`
+	Summary     json.RawMessage `json:"summary"`
+	Error       string          `json:"error"`
+	CreatedBy   *uuid.UUID      `json:"created_by"`
+	CreatedAt   time.Time       `json:"created_at"`
+	UpdatedAt   time.Time       `json:"updated_at"`
+	CommittedAt *time.Time      `json:"committed_at"`
+	UndoneAt    *time.Time      `json:"undone_at"`
+}
+
+type ImportFile struct {
+	ID         uuid.UUID `json:"id"`
+	BusinessID uuid.UUID `json:"business_id"`
+	ImportID   uuid.UUID `json:"import_id"`
+	FileNo     int32     `json:"file_no"`
+	Name       string    `json:"name"`
+	Data       []byte    `json:"data"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+type ImportLog struct {
+	ID         int64     `json:"id"`
+	BusinessID uuid.UUID `json:"business_id"`
+	ImportID   uuid.UUID `json:"import_id"`
+	Level      string    `json:"level"`
+	Sheet      string    `json:"sheet"`
+	RowNo      int32     `json:"row_no"`
+	Cell       string    `json:"cell"`
+	Code       string    `json:"code"`
+	Message    string    `json:"message"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+type ImportRecord struct {
+	BusinessID uuid.UUID `json:"business_id"`
+	ImportID   uuid.UUID `json:"import_id"`
+	Entity     string    `json:"entity"`
+	RowKey     string    `json:"row_key"`
+	EntityID   uuid.UUID `json:"entity_id"`
+	Seq        *int64    `json:"seq"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
 type InventorySetting struct {
 	BusinessID         uuid.UUID `json:"business_id"`
 	AllowNegativeStock bool      `json:"allow_negative_stock"`
@@ -678,13 +793,14 @@ type McpToken struct {
 }
 
 type Membership struct {
-	ID          uuid.UUID       `json:"id"`
-	BusinessID  uuid.UUID       `json:"business_id"`
-	UserID      uuid.UUID       `json:"user_id"`
-	Role        string          `json:"role"`
-	Permissions json.RawMessage `json:"permissions"`
-	CreatedAt   time.Time       `json:"created_at"`
-	UpdatedAt   time.Time       `json:"updated_at"`
+	ID                uuid.UUID       `json:"id"`
+	BusinessID        uuid.UUID       `json:"business_id"`
+	UserID            uuid.UUID       `json:"user_id"`
+	Role              string          `json:"role"`
+	Permissions       json.RawMessage `json:"permissions"`
+	CreatedAt         time.Time       `json:"created_at"`
+	UpdatedAt         time.Time       `json:"updated_at"`
+	BackdateLimitDays *int32          `json:"backdate_limit_days"`
 }
 
 type NumberSequence struct {
@@ -692,6 +808,35 @@ type NumberSequence struct {
 	DocType    string    `json:"doc_type"`
 	Period     string    `json:"period"`
 	LastValue  int32     `json:"last_value"`
+}
+
+type PaymentClaim struct {
+	ID               uuid.UUID       `json:"id"`
+	BusinessID       uuid.UUID       `json:"business_id"`
+	InvoiceID        uuid.UUID       `json:"invoice_id"`
+	PayerName        string          `json:"payer_name"`
+	Amount           decimal.Decimal `json:"amount"`
+	PaidDate         time.Time       `json:"paid_date"`
+	Note             string          `json:"note"`
+	ProofKey         string          `json:"proof_key"`
+	ProofFileName    string          `json:"proof_file_name"`
+	ProofContentType string          `json:"proof_content_type"`
+	ProofSize        int64           `json:"proof_size"`
+	Status           string          `json:"status"`
+	PaymentID        *uuid.UUID      `json:"payment_id"`
+	RejectReason     string          `json:"reject_reason"`
+	ReviewedBy       *uuid.UUID      `json:"reviewed_by"`
+	ReviewedAt       *time.Time      `json:"reviewed_at"`
+	ClientIp         string          `json:"client_ip"`
+	CreatedAt        time.Time       `json:"created_at"`
+}
+
+type PlatformBackup struct {
+	ID        uuid.UUID  `json:"id"`
+	ObjectKey string     `json:"object_key"`
+	SizeBytes int64      `json:"size_bytes"`
+	TakenAt   time.Time  `json:"taken_at"`
+	DeletedAt *time.Time `json:"deleted_at"`
 }
 
 type PurchaseBill struct {
@@ -934,6 +1079,372 @@ type PurchaseWithholding struct {
 	SlipDate   *time.Time      `json:"slip_date"`
 	CreatedAt  time.Time       `json:"created_at"`
 	UpdatedAt  time.Time       `json:"updated_at"`
+}
+
+type SalesDeposit struct {
+	ID         uuid.UUID       `json:"id"`
+	BusinessID uuid.UUID       `json:"business_id"`
+	Number     string          `json:"number"`
+	Date       time.Time       `json:"date"`
+	ContactID  uuid.UUID       `json:"contact_id"`
+	AccountID  *uuid.UUID      `json:"account_id"`
+	PaymentID  *uuid.UUID      `json:"payment_id"`
+	ReturnID   *uuid.UUID      `json:"return_id"`
+	Amount     decimal.Decimal `json:"amount"`
+	Notes      string          `json:"notes"`
+	State      string          `json:"state"`
+	CreatedBy  *uuid.UUID      `json:"created_by"`
+	CreatedAt  time.Time       `json:"created_at"`
+}
+
+type SalesDepositApplication struct {
+	ID         uuid.UUID       `json:"id"`
+	BusinessID uuid.UUID       `json:"business_id"`
+	DepositID  uuid.UUID       `json:"deposit_id"`
+	InvoiceID  uuid.UUID       `json:"invoice_id"`
+	Date       time.Time       `json:"date"`
+	Amount     decimal.Decimal `json:"amount"`
+	State      string          `json:"state"`
+	CreatedAt  time.Time       `json:"created_at"`
+}
+
+type SalesInvoice struct {
+	ID                uuid.UUID       `json:"id"`
+	BusinessID        uuid.UUID       `json:"business_id"`
+	Number            string          `json:"number"`
+	Date              time.Time       `json:"date"`
+	DueDate           time.Time       `json:"due_date"`
+	PaymentTermsDays  int32           `json:"payment_terms_days"`
+	OrderID           *uuid.UUID      `json:"order_id"`
+	DeliveryID        *uuid.UUID      `json:"delivery_id"`
+	State             string          `json:"state"`
+	PaidAmount        decimal.Decimal `json:"paid_amount"`
+	FakturNumber      string          `json:"faktur_number"`
+	FakturDate        *time.Time      `json:"faktur_date"`
+	FakturStatus      string          `json:"faktur_status"`
+	ReplacesInvoiceID *uuid.UUID      `json:"replaces_invoice_id"`
+	BuyerName         string          `json:"buyer_name"`
+	BuyerTaxIDType    string          `json:"buyer_tax_id_type"`
+	BuyerTaxIDNumber  string          `json:"buyer_tax_id_number"`
+	BuyerNitku        string          `json:"buyer_nitku"`
+	BuyerAddress      string          `json:"buyer_address"`
+	BuyerEmail        string          `json:"buyer_email"`
+	ShareToken        *string         `json:"share_token"`
+	FirstViewedAt     *time.Time      `json:"first_viewed_at"`
+	LastViewedAt      *time.Time      `json:"last_viewed_at"`
+	LastSentAt        *time.Time      `json:"last_sent_at"`
+	LastRemindedAt    *time.Time      `json:"last_reminded_at"`
+	ContactID         uuid.UUID       `json:"contact_id"`
+	Reference         string          `json:"reference"`
+	Notes             string          `json:"notes"`
+	Terms             string          `json:"terms"`
+	SalespersonID     *uuid.UUID      `json:"salesperson_id"`
+	WarehouseID       *uuid.UUID      `json:"warehouse_id"`
+	PricesIncludeTax  bool            `json:"prices_include_tax"`
+	TransactionType   string          `json:"transaction_type"`
+	TransactionCode   string          `json:"transaction_code"`
+	DiscountPercent   decimal.Decimal `json:"discount_percent"`
+	DiscountAmount    decimal.Decimal `json:"discount_amount"`
+	Subtotal          decimal.Decimal `json:"subtotal"`
+	DiscountTotal     decimal.Decimal `json:"discount_total"`
+	Dpp               decimal.Decimal `json:"dpp"`
+	OtherDpp          decimal.Decimal `json:"other_dpp"`
+	Ppn               decimal.Decimal `json:"ppn"`
+	Ppnbm             decimal.Decimal `json:"ppnbm"`
+	Total             decimal.Decimal `json:"total"`
+	Withholding       decimal.Decimal `json:"withholding"`
+	AmountDue         decimal.Decimal `json:"amount_due"`
+	Taxes             json.RawMessage `json:"taxes"`
+	CreatedBy         *uuid.UUID      `json:"created_by"`
+	CreatedAt         time.Time       `json:"created_at"`
+	UpdatedAt         time.Time       `json:"updated_at"`
+}
+
+type SalesInvoiceCredit struct {
+	BusinessID   uuid.UUID       `json:"business_id"`
+	InvoiceID    uuid.UUID       `json:"invoice_id"`
+	Date         time.Time       `json:"date"`
+	Amount       decimal.Decimal `json:"amount"`
+	SourceType   string          `json:"source_type"`
+	SourceID     uuid.UUID       `json:"source_id"`
+	SourceNumber string          `json:"source_number"`
+}
+
+type SalesInvoiceLine struct {
+	ID              uuid.UUID       `json:"id"`
+	BusinessID      uuid.UUID       `json:"business_id"`
+	DocID           uuid.UUID       `json:"doc_id"`
+	LineNo          int32           `json:"line_no"`
+	ItemID          *uuid.UUID      `json:"item_id"`
+	Description     string          `json:"description"`
+	Qty             decimal.Decimal `json:"qty"`
+	UnitID          *uuid.UUID      `json:"unit_id"`
+	BaseQty         decimal.Decimal `json:"base_qty"`
+	UnitPrice       decimal.Decimal `json:"unit_price"`
+	DiscountPercent decimal.Decimal `json:"discount_percent"`
+	DiscountAmount  decimal.Decimal `json:"discount_amount"`
+	TaxIds          []uuid.UUID     `json:"tax_ids"`
+	TaxGroupID      *uuid.UUID      `json:"tax_group_id"`
+	AccountID       *uuid.UUID      `json:"account_id"`
+	WarehouseID     *uuid.UUID      `json:"warehouse_id"`
+	Gross           decimal.Decimal `json:"gross"`
+	LineDiscount    decimal.Decimal `json:"line_discount"`
+	DocDiscount     decimal.Decimal `json:"doc_discount"`
+	Net             decimal.Decimal `json:"net"`
+	Dpp             decimal.Decimal `json:"dpp"`
+	OtherDpp        decimal.Decimal `json:"other_dpp"`
+	Ppn             decimal.Decimal `json:"ppn"`
+	Ppnbm           decimal.Decimal `json:"ppnbm"`
+	Total           decimal.Decimal `json:"total"`
+	Taxes           json.RawMessage `json:"taxes"`
+	Cost            decimal.Decimal `json:"cost"`
+	QuoteLineID     *uuid.UUID      `json:"quote_line_id"`
+	OrderLineID     *uuid.UUID      `json:"order_line_id"`
+	DeliveryLineID  *uuid.UUID      `json:"delivery_line_id"`
+	InvoiceLineID   *uuid.UUID      `json:"invoice_line_id"`
+}
+
+type SalesInvoiceReminder struct {
+	InvoiceID  uuid.UUID `json:"invoice_id"`
+	DaysOffset int32     `json:"days_offset"`
+	SentAt     time.Time `json:"sent_at"`
+}
+
+type SalesOrder struct {
+	ID               uuid.UUID       `json:"id"`
+	BusinessID       uuid.UUID       `json:"business_id"`
+	Number           string          `json:"number"`
+	Date             time.Time       `json:"date"`
+	ExpectedDate     *time.Time      `json:"expected_date"`
+	QuoteID          *uuid.UUID      `json:"quote_id"`
+	State            string          `json:"state"`
+	ContactID        uuid.UUID       `json:"contact_id"`
+	Reference        string          `json:"reference"`
+	Notes            string          `json:"notes"`
+	Terms            string          `json:"terms"`
+	SalespersonID    *uuid.UUID      `json:"salesperson_id"`
+	WarehouseID      *uuid.UUID      `json:"warehouse_id"`
+	PricesIncludeTax bool            `json:"prices_include_tax"`
+	TransactionType  string          `json:"transaction_type"`
+	TransactionCode  string          `json:"transaction_code"`
+	DiscountPercent  decimal.Decimal `json:"discount_percent"`
+	DiscountAmount   decimal.Decimal `json:"discount_amount"`
+	Subtotal         decimal.Decimal `json:"subtotal"`
+	DiscountTotal    decimal.Decimal `json:"discount_total"`
+	Dpp              decimal.Decimal `json:"dpp"`
+	OtherDpp         decimal.Decimal `json:"other_dpp"`
+	Ppn              decimal.Decimal `json:"ppn"`
+	Ppnbm            decimal.Decimal `json:"ppnbm"`
+	Total            decimal.Decimal `json:"total"`
+	Withholding      decimal.Decimal `json:"withholding"`
+	AmountDue        decimal.Decimal `json:"amount_due"`
+	Taxes            json.RawMessage `json:"taxes"`
+	CreatedBy        *uuid.UUID      `json:"created_by"`
+	CreatedAt        time.Time       `json:"created_at"`
+	UpdatedAt        time.Time       `json:"updated_at"`
+}
+
+type SalesOrderLine struct {
+	ID              uuid.UUID       `json:"id"`
+	BusinessID      uuid.UUID       `json:"business_id"`
+	DocID           uuid.UUID       `json:"doc_id"`
+	LineNo          int32           `json:"line_no"`
+	ItemID          *uuid.UUID      `json:"item_id"`
+	Description     string          `json:"description"`
+	Qty             decimal.Decimal `json:"qty"`
+	UnitID          *uuid.UUID      `json:"unit_id"`
+	BaseQty         decimal.Decimal `json:"base_qty"`
+	UnitPrice       decimal.Decimal `json:"unit_price"`
+	DiscountPercent decimal.Decimal `json:"discount_percent"`
+	DiscountAmount  decimal.Decimal `json:"discount_amount"`
+	TaxIds          []uuid.UUID     `json:"tax_ids"`
+	TaxGroupID      *uuid.UUID      `json:"tax_group_id"`
+	AccountID       *uuid.UUID      `json:"account_id"`
+	WarehouseID     *uuid.UUID      `json:"warehouse_id"`
+	Gross           decimal.Decimal `json:"gross"`
+	LineDiscount    decimal.Decimal `json:"line_discount"`
+	DocDiscount     decimal.Decimal `json:"doc_discount"`
+	Net             decimal.Decimal `json:"net"`
+	Dpp             decimal.Decimal `json:"dpp"`
+	OtherDpp        decimal.Decimal `json:"other_dpp"`
+	Ppn             decimal.Decimal `json:"ppn"`
+	Ppnbm           decimal.Decimal `json:"ppnbm"`
+	Total           decimal.Decimal `json:"total"`
+	Taxes           json.RawMessage `json:"taxes"`
+	Cost            decimal.Decimal `json:"cost"`
+	QuoteLineID     *uuid.UUID      `json:"quote_line_id"`
+	OrderLineID     *uuid.UUID      `json:"order_line_id"`
+	DeliveryLineID  *uuid.UUID      `json:"delivery_line_id"`
+	InvoiceLineID   *uuid.UUID      `json:"invoice_line_id"`
+}
+
+type SalesPayment struct {
+	ID            uuid.UUID       `json:"id"`
+	BusinessID    uuid.UUID       `json:"business_id"`
+	Number        string          `json:"number"`
+	Date          time.Time       `json:"date"`
+	ContactID     uuid.UUID       `json:"contact_id"`
+	AccountID     uuid.UUID       `json:"account_id"`
+	PaymentMethod string          `json:"payment_method"`
+	Amount        decimal.Decimal `json:"amount"`
+	Applied       decimal.Decimal `json:"applied"`
+	Withholding   decimal.Decimal `json:"withholding"`
+	BankCharges   decimal.Decimal `json:"bank_charges"`
+	Overpayment   decimal.Decimal `json:"overpayment"`
+	Reference     string          `json:"reference"`
+	Notes         string          `json:"notes"`
+	State         string          `json:"state"`
+	CreatedBy     *uuid.UUID      `json:"created_by"`
+	CreatedAt     time.Time       `json:"created_at"`
+	UpdatedAt     time.Time       `json:"updated_at"`
+}
+
+type SalesPaymentLine struct {
+	ID          uuid.UUID       `json:"id"`
+	BusinessID  uuid.UUID       `json:"business_id"`
+	PaymentID   uuid.UUID       `json:"payment_id"`
+	InvoiceID   uuid.UUID       `json:"invoice_id"`
+	Amount      decimal.Decimal `json:"amount"`
+	Withholding decimal.Decimal `json:"withholding"`
+}
+
+type SalesQuote struct {
+	ID               uuid.UUID       `json:"id"`
+	BusinessID       uuid.UUID       `json:"business_id"`
+	Number           string          `json:"number"`
+	Date             time.Time       `json:"date"`
+	ExpiryDate       *time.Time      `json:"expiry_date"`
+	State            string          `json:"state"`
+	ContactID        uuid.UUID       `json:"contact_id"`
+	Reference        string          `json:"reference"`
+	Notes            string          `json:"notes"`
+	Terms            string          `json:"terms"`
+	SalespersonID    *uuid.UUID      `json:"salesperson_id"`
+	WarehouseID      *uuid.UUID      `json:"warehouse_id"`
+	PricesIncludeTax bool            `json:"prices_include_tax"`
+	TransactionType  string          `json:"transaction_type"`
+	TransactionCode  string          `json:"transaction_code"`
+	DiscountPercent  decimal.Decimal `json:"discount_percent"`
+	DiscountAmount   decimal.Decimal `json:"discount_amount"`
+	Subtotal         decimal.Decimal `json:"subtotal"`
+	DiscountTotal    decimal.Decimal `json:"discount_total"`
+	Dpp              decimal.Decimal `json:"dpp"`
+	OtherDpp         decimal.Decimal `json:"other_dpp"`
+	Ppn              decimal.Decimal `json:"ppn"`
+	Ppnbm            decimal.Decimal `json:"ppnbm"`
+	Total            decimal.Decimal `json:"total"`
+	Withholding      decimal.Decimal `json:"withholding"`
+	AmountDue        decimal.Decimal `json:"amount_due"`
+	Taxes            json.RawMessage `json:"taxes"`
+	CreatedBy        *uuid.UUID      `json:"created_by"`
+	CreatedAt        time.Time       `json:"created_at"`
+	UpdatedAt        time.Time       `json:"updated_at"`
+}
+
+type SalesQuoteLine struct {
+	ID              uuid.UUID       `json:"id"`
+	BusinessID      uuid.UUID       `json:"business_id"`
+	DocID           uuid.UUID       `json:"doc_id"`
+	LineNo          int32           `json:"line_no"`
+	ItemID          *uuid.UUID      `json:"item_id"`
+	Description     string          `json:"description"`
+	Qty             decimal.Decimal `json:"qty"`
+	UnitID          *uuid.UUID      `json:"unit_id"`
+	BaseQty         decimal.Decimal `json:"base_qty"`
+	UnitPrice       decimal.Decimal `json:"unit_price"`
+	DiscountPercent decimal.Decimal `json:"discount_percent"`
+	DiscountAmount  decimal.Decimal `json:"discount_amount"`
+	TaxIds          []uuid.UUID     `json:"tax_ids"`
+	TaxGroupID      *uuid.UUID      `json:"tax_group_id"`
+	AccountID       *uuid.UUID      `json:"account_id"`
+	WarehouseID     *uuid.UUID      `json:"warehouse_id"`
+	Gross           decimal.Decimal `json:"gross"`
+	LineDiscount    decimal.Decimal `json:"line_discount"`
+	DocDiscount     decimal.Decimal `json:"doc_discount"`
+	Net             decimal.Decimal `json:"net"`
+	Dpp             decimal.Decimal `json:"dpp"`
+	OtherDpp        decimal.Decimal `json:"other_dpp"`
+	Ppn             decimal.Decimal `json:"ppn"`
+	Ppnbm           decimal.Decimal `json:"ppnbm"`
+	Total           decimal.Decimal `json:"total"`
+	Taxes           json.RawMessage `json:"taxes"`
+	Cost            decimal.Decimal `json:"cost"`
+	QuoteLineID     *uuid.UUID      `json:"quote_line_id"`
+	OrderLineID     *uuid.UUID      `json:"order_line_id"`
+	DeliveryLineID  *uuid.UUID      `json:"delivery_line_id"`
+	InvoiceLineID   *uuid.UUID      `json:"invoice_line_id"`
+}
+
+type SalesReturn struct {
+	ID              uuid.UUID       `json:"id"`
+	BusinessID      uuid.UUID       `json:"business_id"`
+	Number          string          `json:"number"`
+	Date            time.Time       `json:"date"`
+	ContactID       uuid.UUID       `json:"contact_id"`
+	InvoiceID       uuid.UUID       `json:"invoice_id"`
+	WarehouseID     *uuid.UUID      `json:"warehouse_id"`
+	Reason          string          `json:"reason"`
+	Dpp             decimal.Decimal `json:"dpp"`
+	Ppn             decimal.Decimal `json:"ppn"`
+	Ppnbm           decimal.Decimal `json:"ppnbm"`
+	Total           decimal.Decimal `json:"total"`
+	ArAmount        decimal.Decimal `json:"ar_amount"`
+	RefundAmount    decimal.Decimal `json:"refund_amount"`
+	CreditAmount    decimal.Decimal `json:"credit_amount"`
+	RefundAccountID *uuid.UUID      `json:"refund_account_id"`
+	State           string          `json:"state"`
+	CreatedBy       *uuid.UUID      `json:"created_by"`
+	CreatedAt       time.Time       `json:"created_at"`
+}
+
+type SalesReturnLine struct {
+	ID              uuid.UUID       `json:"id"`
+	BusinessID      uuid.UUID       `json:"business_id"`
+	DocID           uuid.UUID       `json:"doc_id"`
+	LineNo          int32           `json:"line_no"`
+	ItemID          *uuid.UUID      `json:"item_id"`
+	Description     string          `json:"description"`
+	Qty             decimal.Decimal `json:"qty"`
+	UnitID          *uuid.UUID      `json:"unit_id"`
+	BaseQty         decimal.Decimal `json:"base_qty"`
+	UnitPrice       decimal.Decimal `json:"unit_price"`
+	DiscountPercent decimal.Decimal `json:"discount_percent"`
+	DiscountAmount  decimal.Decimal `json:"discount_amount"`
+	TaxIds          []uuid.UUID     `json:"tax_ids"`
+	TaxGroupID      *uuid.UUID      `json:"tax_group_id"`
+	AccountID       *uuid.UUID      `json:"account_id"`
+	WarehouseID     *uuid.UUID      `json:"warehouse_id"`
+	Gross           decimal.Decimal `json:"gross"`
+	LineDiscount    decimal.Decimal `json:"line_discount"`
+	DocDiscount     decimal.Decimal `json:"doc_discount"`
+	Net             decimal.Decimal `json:"net"`
+	Dpp             decimal.Decimal `json:"dpp"`
+	OtherDpp        decimal.Decimal `json:"other_dpp"`
+	Ppn             decimal.Decimal `json:"ppn"`
+	Ppnbm           decimal.Decimal `json:"ppnbm"`
+	Total           decimal.Decimal `json:"total"`
+	Taxes           json.RawMessage `json:"taxes"`
+	Cost            decimal.Decimal `json:"cost"`
+	QuoteLineID     *uuid.UUID      `json:"quote_line_id"`
+	OrderLineID     *uuid.UUID      `json:"order_line_id"`
+	DeliveryLineID  *uuid.UUID      `json:"delivery_line_id"`
+	InvoiceLineID   *uuid.UUID      `json:"invoice_line_id"`
+}
+
+type SalesWithholding struct {
+	ID            uuid.UUID       `json:"id"`
+	BusinessID    uuid.UUID       `json:"business_id"`
+	PaymentID     uuid.UUID       `json:"payment_id"`
+	PaymentLineID uuid.UUID       `json:"payment_line_id"`
+	InvoiceID     uuid.UUID       `json:"invoice_id"`
+	TaxID         *uuid.UUID      `json:"tax_id"`
+	Kind          string          `json:"kind"`
+	Rate          decimal.Decimal `json:"rate"`
+	Base          decimal.Decimal `json:"base"`
+	Amount        decimal.Decimal `json:"amount"`
+	AccountID     uuid.UUID       `json:"account_id"`
+	SlipNumber    string          `json:"slip_number"`
+	SlipDate      *time.Time      `json:"slip_date"`
 }
 
 type Session struct {

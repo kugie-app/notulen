@@ -99,6 +99,9 @@ type Module struct {
 	Mount func(r chi.Router, d *Deps)
 	// Public routes (no session), mounted under /api/v1/public.
 	Public func(r chi.Router, d *Deps)
+	// User routes need a session but no business, mounted under /api/v1
+	// (e.g. /me/portfolio).
+	User func(r chi.Router, d *Deps)
 }
 
 var modules []Module

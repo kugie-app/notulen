@@ -54,6 +54,12 @@ type Config struct {
 	S3Bucket    string `envconfig:"S3_BUCKET" default:"notulen"`
 	S3Region    string `envconfig:"S3_REGION" default:"auto"`
 
+	// Nightly platform backup (pg_dump of the whole database to object
+	// storage, 14 daily + 8 weekly kept). Off by default.
+	BackupEnabled bool   `envconfig:"BACKUP_ENABLED" default:"false"`
+	BackupPrefix  string `envconfig:"BACKUP_PREFIX" default:"platform-backups"`
+	PgDumpPath    string `envconfig:"PG_DUMP_PATH" default:"pg_dump"`
+
 	// AdminEmails can switch businesses to Pro and see the admin console.
 	AdminEmails []string `envconfig:"ADMIN_EMAILS"`
 

@@ -293,8 +293,15 @@ func (h *handlers) updateMember(w http.ResponseWriter, r *http.Request) error {
 	var req struct {
 		Role        string          `json:"role"`
 		Permissions json.RawMessage `json:"permissions"`
+		// BackdateLimitDays: absent leaves it, null clears it, a number of
+		// days (0-3650) sets the member's transaction date lock.
+		BackdateLimitDays json.RawMessage `json:"backdate_limit_days"`
 	}
 	if err := httpjson.Decode(r, &req); err != nil {
+		return err
+	}
+	setBackdate, backdate, err := parseBackdate(req.BackdateLimitDays)
+	if err != nil {
 		return err
 	}
 	if !roles[req.Role] && req.Role != "owner" {
@@ -310,6 +317,9 @@ func (h *handlers) updateMember(w http.ResponseWriter, r *http.Request) error {
 		if json.Unmarshal(req.Permissions, &g) != nil {
 			return httpjson.Invalid(map[string]string{"permissions": "invalid"})
 		}
+		if f := tenancy.ValidateGrants(g); len(f) > 0 {
+			return httpjson.Invalid(f)
+		}
 		perms, _ = json.Marshal(g)
 	}
 	err = dbx.WithTx(r.Context(), h.d.Pool, func(tx pgx.Tx) error {
@@ -324,12 +334,38 @@ func (h *handlers) updateMember(w http.ResponseWriter, r *http.Request) error {
 		if n, err := q.CountOwners(r.Context(), b.ID); err != nil || n == 0 {
 			return httpjson.Conflict("last_owner", "a business needs at least one owner")
 		}
-		return audit.Record(r.Context(), tx, audit.Entry{Action: "update", Entity: "membership", EntityID: m.ID, Summary: "role " + req.Role})
+		summary := "role " + req.Role
+		if setBackdate {
+			if _, err := tx.Exec(r.Context(), `UPDATE memberships SET backdate_limit_days = $3 WHERE business_id = $1 AND id = $2`, b.ID, m.ID, backdate); err != nil {
+				return err
+			}
+			if backdate == nil {
+				summary += ", no backdate limit"
+			} else {
+				summary += fmt.Sprintf(", backdate limit %d days", *backdate)
+			}
+		}
+		return audit.Record(r.Context(), tx, audit.Entry{Action: "update", Entity: "membership", EntityID: m.ID, Summary: summary})
 	})
 	if err != nil {
 		return err
 	}
 	return h.listMembers(w, r)
+}
+
+// parseBackdate reads the optional backdate_limit_days field.
+func parseBackdate(raw json.RawMessage) (set bool, days *int, err error) {
+	if len(raw) == 0 {
+		return false, nil, nil
+	}
+	if string(raw) == "null" {
+		return true, nil, nil
+	}
+	var n int
+	if json.Unmarshal(raw, &n) != nil || n < 0 || n > 3650 {
+		return false, nil, httpjson.Invalid(map[string]string{"backdate_limit_days": "invalid"})
+	}
+	return true, &n, nil
 }
 
 func (h *handlers) removeMember(w http.ResponseWriter, r *http.Request) error {

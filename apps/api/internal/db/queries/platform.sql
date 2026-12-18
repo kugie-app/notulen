@@ -73,7 +73,7 @@ WHERE m.user_id = $1
 ORDER BY b.name;
 
 -- name: ListMembers :many
-SELECT m.id, m.user_id, m.role, m.permissions, m.created_at, u.email, u.name
+SELECT m.id, m.user_id, m.role, m.permissions, m.backdate_limit_days, m.created_at, u.email, u.name
 FROM memberships m JOIN users u ON u.id = m.user_id
 WHERE m.business_id = $1
 ORDER BY m.created_at;

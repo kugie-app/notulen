@@ -1,11 +1,16 @@
-// Command notulen runs one of three processes from the same image, picked by
+// Command notulen runs one of the processes from the same image, picked by
 // NOTULEN_PROCESS or the first argument: api (HTTP server), worker (River
-// background jobs) or migrate (database migrations, then exit).
+// background jobs), migrate (database migrations, then exit) or
+// restore-business (recreate a business from a data export, then exit):
+//
+//	notulen restore-business --file export.zip --into "PT Baru" --owner owner@example.com
 package main
 
 import (
+	"archive/zip"
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -14,10 +19,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
 
 	"github.com/kugie-app/notulen/apps/api/internal/app"
 	"github.com/kugie-app/notulen/apps/api/internal/auth"
+	"github.com/kugie-app/notulen/apps/api/internal/backup"
 	"github.com/kugie-app/notulen/apps/api/internal/buildinfo"
 	"github.com/kugie-app/notulen/apps/api/internal/config"
 	"github.com/kugie-app/notulen/apps/api/internal/db"
@@ -81,9 +88,11 @@ func run(ctx context.Context, process string, cfg *config.Config, log *slog.Logg
 		}
 		log.Info("migrations applied")
 		return nil
+	case "restore-business":
+		return restoreBusiness(ctx, cfg, pool, log, os.Args[2:])
 	case "api", "worker":
 	default:
-		return fmt.Errorf("unknown process %q (want api, worker or migrate)", process)
+		return fmt.Errorf("unknown process %q (want api, worker, migrate or restore-business)", process)
 	}
 
 	d := &app.Deps{Pool: pool, Log: log, Cfg: cfg}
@@ -158,4 +167,41 @@ func newMailer(cfg *config.Config, log *slog.Logger) (*email.Service, error) {
 	return email.New(t,
 		email.FromAddress{Email: cfg.InfobipFromAuthEmail, Name: cfg.InfobipFromAuthName},
 		email.FromAddress{Email: cfg.InfobipFromNotificationsEmail, Name: cfg.InfobipFromNotificationsName})
+}
+
+func restoreBusiness(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger, args []string) error {
+	fs := flag.NewFlagSet("restore-business", flag.ContinueOnError)
+	file := fs.String("file", "", "path to the export ZIP")
+	into := fs.String("into", "", "name of the new business (default: the exported name)")
+	owner := fs.String("owner", "", "email of the owner of the new business")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *file == "" || *owner == "" {
+		return fmt.Errorf("usage: notulen restore-business --file x.zip --into <new business name> --owner <email>")
+	}
+	if err := db.Migrate(ctx, pool, db.MigrateUp); err != nil {
+		return fmt.Errorf("migrate: %w", err)
+	}
+	zr, err := zip.OpenReader(*file)
+	if err != nil {
+		return err
+	}
+	defer zr.Close()
+	opt := backup.RestoreOptions{Name: *into, OwnerEmail: *owner}
+	if cfg.StorageConfigured() {
+		files, err := storage.New(ctx, storage.Config{Endpoint: cfg.S3EndpointHost(), AccessKey: cfg.S3AccessKey, SecretKey: cfg.S3SecretKey, Bucket: cfg.S3Bucket, Region: cfg.S3Region, UseSSL: cfg.S3UseSSL()})
+		if err != nil {
+			log.Warn("object storage unavailable; attachments are skipped", "err", err)
+		} else {
+			opt.Files = files
+		}
+	}
+	res, err := backup.Restore(ctx, pool, &zr.Reader, opt)
+	if err != nil {
+		return err
+	}
+	log.Info("business restored", "business_id", res.BusinessID, "owner_id", res.OwnerID, "files", res.Files)
+	fmt.Println(res.BusinessID)
+	return nil
 }

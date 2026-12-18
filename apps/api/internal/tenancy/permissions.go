@@ -17,10 +17,12 @@ const (
 	ModSettings   Module = "settings"
 	ModUsers      Module = "users"
 	ModImports    Module = "imports"
+	// ModBackups covers full data exports (download of every record).
+	ModBackups Module = "backups"
 )
 
 // AllModules lists every module in display order.
-var AllModules = []Module{ModSales, ModPurchases, ModExpenses, ModBank, ModContacts, ModInventory, ModAssets, ModLedger, ModTax, ModReports, ModSettings, ModUsers, ModImports}
+var AllModules = []Module{ModSales, ModPurchases, ModExpenses, ModBank, ModContacts, ModInventory, ModAssets, ModLedger, ModTax, ModReports, ModSettings, ModUsers, ModImports, ModBackups}
 
 // Action is what is being done.
 type Action string
@@ -65,6 +67,7 @@ func RoleDefaults(role string) Grants {
 		g := all(ModSales, ModPurchases, ModExpenses, ModBank, ModContacts, ModInventory, ModAssets, ModLedger, ModTax, ModReports, ModImports)
 		g[ModSettings] = []Action{View}
 		g[ModUsers] = []Action{View}
+		g[ModBackups] = []Action{View, Create}
 		return g
 	case "staff":
 		g := Grants{}
@@ -77,11 +80,45 @@ func RoleDefaults(role string) Grants {
 	case "viewer":
 		g := Grants{}
 		for _, m := range AllModules {
-			if m != ModUsers && m != ModSettings {
+			if m != ModUsers && m != ModSettings && m != ModBackups {
 				g[m] = []Action{View}
 			}
 		}
 		return g
 	}
 	return Grants{}
+}
+
+// AllActions lists every action in display order.
+func AllActions() []Action { return append([]Action(nil), allActions...) }
+
+// ValidateGrants checks a per-member override: known modules and actions
+// only, and any action other than view implies view. It returns field errors
+// keyed permissions.<module>.
+func ValidateGrants(g Grants) map[string]string {
+	known := map[Module]bool{}
+	for _, m := range AllModules {
+		known[m] = true
+	}
+	f := map[string]string{}
+	for m, acts := range g {
+		if !known[m] {
+			f["permissions."+string(m)] = "unknown_module"
+			continue
+		}
+		hasView := false
+		for _, a := range acts {
+			switch a {
+			case View:
+				hasView = true
+			case Create, Edit, Delete:
+			default:
+				f["permissions."+string(m)] = "unknown_action"
+			}
+		}
+		if len(acts) > 0 && !hasView && f["permissions."+string(m)] == "" {
+			f["permissions."+string(m)] = "view_required"
+		}
+	}
+	return f
 }
