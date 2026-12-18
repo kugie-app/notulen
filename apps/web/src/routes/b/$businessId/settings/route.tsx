@@ -23,6 +23,7 @@ const groups: Array<{ title: MessageKey; items: Item[] }> = [
       { key: 'invoice', to: '/b/$businessId/settings/invoice', label: 'settings.invoice', module: 'settings' },
       { key: 'users', to: '/b/$businessId/settings/users', label: 'settings.users', module: 'users' },
       { key: 'plan', to: '/b/$businessId/settings/plan', label: 'settings.plan', module: 'settings' },
+      { key: 'email', to: '/b/$businessId/settings/email', label: 'settings.emailLog', module: 'settings' },
     ],
   },
   {
