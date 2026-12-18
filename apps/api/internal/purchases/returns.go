@@ -17,6 +17,7 @@ import (
 	"github.com/kugie-app/notulen/apps/api/internal/numbering"
 	"github.com/kugie-app/notulen/apps/api/internal/tax"
 	"github.com/kugie-app/notulen/apps/api/internal/tenancy"
+	"github.com/kugie-app/notulen/apps/api/internal/vat"
 )
 
 // ReturnLine returns part of a bill line. Qty is in the bill line's unit.
@@ -75,6 +76,9 @@ func CreateReturn(ctx context.Context, q dbx.Querier, r *Return) error {
 		return httpjson.Invalid(f)
 	}
 	if err := tenancy.CheckLockDate(ctx, r.Date.Time); err != nil {
+		return err
+	}
+	if err := vat.CheckOpen(ctx, q, r.Date.Time); err != nil {
 		return err
 	}
 	var billStatus string

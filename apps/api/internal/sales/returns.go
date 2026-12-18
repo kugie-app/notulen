@@ -21,6 +21,7 @@ import (
 	"github.com/kugie-app/notulen/apps/api/internal/numbering"
 	"github.com/kugie-app/notulen/apps/api/internal/tax"
 	"github.com/kugie-app/notulen/apps/api/internal/tenancy"
+	"github.com/kugie-app/notulen/apps/api/internal/vat"
 )
 
 // ReturnLine picks an invoice line and the quantity returned.
@@ -95,6 +96,9 @@ func CreateReturn(ctx context.Context, q dbx.Querier, x *Return) error {
 		return httpjson.Invalid(f)
 	}
 	if err := tenancy.CheckLockDate(ctx, x.Date.Time); err != nil {
+		return err
+	}
+	if err := vat.CheckOpen(ctx, q, x.Date.Time); err != nil {
 		return err
 	}
 	b := tenancy.From(ctx)

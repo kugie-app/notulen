@@ -23,6 +23,7 @@ import (
 	"github.com/kugie-app/notulen/apps/api/internal/numbering"
 	"github.com/kugie-app/notulen/apps/api/internal/tax"
 	"github.com/kugie-app/notulen/apps/api/internal/tenancy"
+	"github.com/kugie-app/notulen/apps/api/internal/vat"
 )
 
 // Invoice is a sales invoice with the tax invoice (faktur pajak) fields the
@@ -96,6 +97,11 @@ func SaveInvoice(ctx context.Context, q dbx.Querier, inv *Invoice) error {
 	}
 	if err := tenancy.CheckLockDate(ctx, inv.Date.Time); err != nil {
 		return err
+	}
+	if !inv.Draft {
+		if err := vat.CheckOpen(ctx, q, inv.Date.Time); err != nil {
+			return err
+		}
 	}
 	if err := inv.loadContact(ctx, q); err != nil {
 		return err
@@ -397,6 +403,9 @@ func PostDraft(ctx context.Context, q dbx.Querier, id uuid.UUID) error {
 	if inv.State != "draft" {
 		return httpjson.Conflict("not_draft", "only a draft invoice can be posted")
 	}
+	if err := vat.CheckOpen(ctx, q, inv.Date.Time); err != nil {
+		return err
+	}
 	if _, _, _, err := lockOld(ctx, q, "sales_invoices", id); err != nil {
 		return err
 	}
@@ -576,6 +585,23 @@ func (h *handlers) updateInvoice(w http.ResponseWriter, r *http.Request) error {
 	}
 	x.ID = id
 	if err := h.saveInvoiceTx(r, &x); err != nil {
+		return err
+	}
+	return h.respondInvoice(w, r, id, http.StatusOK)
+}
+
+// setFaktur records the tax invoice number (NSFP) Coretax issued, its date
+// and status. Amounts do not change, so it works in a reported VAT period.
+func (h *handlers) setFaktur(w http.ResponseWriter, r *http.Request) error {
+	id, err := idParam(r)
+	if err != nil {
+		return err
+	}
+	var in vat.FakturInput
+	if err := httpjson.Decode(r, &in); err != nil {
+		return err
+	}
+	if err := h.tx(r, func(tx pgx.Tx) error { return vat.SetFaktur(r.Context(), tx, id, in) }); err != nil {
 		return err
 	}
 	return h.respondInvoice(w, r, id, http.StatusOK)
