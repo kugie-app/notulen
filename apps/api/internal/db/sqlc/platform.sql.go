@@ -241,7 +241,7 @@ func (q *Queries) CreateInvite(ctx context.Context, arg CreateInviteParams) (Inv
 const createMembership = `-- name: CreateMembership :one
 INSERT INTO memberships (business_id, user_id, role) VALUES ($1, $2, $3)
 ON CONFLICT (business_id, user_id) DO UPDATE SET role = EXCLUDED.role, updated_at = now()
-RETURNING id, business_id, user_id, role, permissions, created_at, updated_at
+RETURNING id, business_id, user_id, role, permissions, created_at, updated_at, backdate_limit_days
 `
 
 type CreateMembershipParams struct {
@@ -261,6 +261,7 @@ func (q *Queries) CreateMembership(ctx context.Context, arg CreateMembershipPara
 		&i.Permissions,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.BackdateLimitDays,
 	)
 	return i, err
 }
@@ -627,20 +628,21 @@ func (q *Queries) ListInvites(ctx context.Context, businessID uuid.UUID) ([]Invi
 }
 
 const listMembers = `-- name: ListMembers :many
-SELECT m.id, m.user_id, m.role, m.permissions, m.created_at, u.email, u.name
+SELECT m.id, m.user_id, m.role, m.permissions, m.backdate_limit_days, m.created_at, u.email, u.name
 FROM memberships m JOIN users u ON u.id = m.user_id
 WHERE m.business_id = $1
 ORDER BY m.created_at
 `
 
 type ListMembersRow struct {
-	ID          uuid.UUID       `json:"id"`
-	UserID      uuid.UUID       `json:"user_id"`
-	Role        string          `json:"role"`
-	Permissions json.RawMessage `json:"permissions"`
-	CreatedAt   time.Time       `json:"created_at"`
-	Email       string          `json:"email"`
-	Name        string          `json:"name"`
+	ID                uuid.UUID       `json:"id"`
+	UserID            uuid.UUID       `json:"user_id"`
+	Role              string          `json:"role"`
+	Permissions       json.RawMessage `json:"permissions"`
+	BackdateLimitDays *int32          `json:"backdate_limit_days"`
+	CreatedAt         time.Time       `json:"created_at"`
+	Email             string          `json:"email"`
+	Name              string          `json:"name"`
 }
 
 func (q *Queries) ListMembers(ctx context.Context, businessID uuid.UUID) ([]ListMembersRow, error) {
@@ -657,6 +659,7 @@ func (q *Queries) ListMembers(ctx context.Context, businessID uuid.UUID) ([]List
 			&i.UserID,
 			&i.Role,
 			&i.Permissions,
+			&i.BackdateLimitDays,
 			&i.CreatedAt,
 			&i.Email,
 			&i.Name,
@@ -1004,7 +1007,7 @@ func (q *Queries) UpdateInvoiceSettings(ctx context.Context, arg UpdateInvoiceSe
 
 const updateMembership = `-- name: UpdateMembership :one
 UPDATE memberships SET role = $3, permissions = $4, updated_at = now()
-WHERE business_id = $1 AND id = $2 RETURNING id, business_id, user_id, role, permissions, created_at, updated_at
+WHERE business_id = $1 AND id = $2 RETURNING id, business_id, user_id, role, permissions, created_at, updated_at, backdate_limit_days
 `
 
 type UpdateMembershipParams struct {
@@ -1030,6 +1033,7 @@ func (q *Queries) UpdateMembership(ctx context.Context, arg UpdateMembershipPara
 		&i.Permissions,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.BackdateLimitDays,
 	)
 	return i, err
 }

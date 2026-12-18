@@ -306,6 +306,19 @@ type Contact struct {
 	UpdatedAt               time.Time       `json:"updated_at"`
 }
 
+type DataExport struct {
+	ID          uuid.UUID       `json:"id"`
+	BusinessID  uuid.UUID       `json:"business_id"`
+	Status      string          `json:"status"`
+	ObjectKey   string          `json:"object_key"`
+	SizeBytes   int64           `json:"size_bytes"`
+	Counts      json.RawMessage `json:"counts"`
+	Error       string          `json:"error"`
+	RequestedBy *uuid.UUID      `json:"requested_by"`
+	CreatedAt   time.Time       `json:"created_at"`
+	FinishedAt  *time.Time      `json:"finished_at"`
+}
+
 type Delivery struct {
 	ID              uuid.UUID  `json:"id"`
 	BusinessID      uuid.UUID  `json:"business_id"`
@@ -569,6 +582,55 @@ type IdempotencyKey struct {
 	CreatedAt   time.Time `json:"created_at"`
 }
 
+type Import struct {
+	ID          uuid.UUID       `json:"id"`
+	BusinessID  uuid.UUID       `json:"business_id"`
+	Preset      string          `json:"preset"`
+	Status      string          `json:"status"`
+	Sheets      json.RawMessage `json:"sheets"`
+	Options     json.RawMessage `json:"options"`
+	Summary     json.RawMessage `json:"summary"`
+	Error       string          `json:"error"`
+	CreatedBy   *uuid.UUID      `json:"created_by"`
+	CreatedAt   time.Time       `json:"created_at"`
+	UpdatedAt   time.Time       `json:"updated_at"`
+	CommittedAt *time.Time      `json:"committed_at"`
+	UndoneAt    *time.Time      `json:"undone_at"`
+}
+
+type ImportFile struct {
+	ID         uuid.UUID `json:"id"`
+	BusinessID uuid.UUID `json:"business_id"`
+	ImportID   uuid.UUID `json:"import_id"`
+	FileNo     int32     `json:"file_no"`
+	Name       string    `json:"name"`
+	Data       []byte    `json:"data"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+type ImportLog struct {
+	ID         int64     `json:"id"`
+	BusinessID uuid.UUID `json:"business_id"`
+	ImportID   uuid.UUID `json:"import_id"`
+	Level      string    `json:"level"`
+	Sheet      string    `json:"sheet"`
+	RowNo      int32     `json:"row_no"`
+	Cell       string    `json:"cell"`
+	Code       string    `json:"code"`
+	Message    string    `json:"message"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+type ImportRecord struct {
+	BusinessID uuid.UUID `json:"business_id"`
+	ImportID   uuid.UUID `json:"import_id"`
+	Entity     string    `json:"entity"`
+	RowKey     string    `json:"row_key"`
+	EntityID   uuid.UUID `json:"entity_id"`
+	Seq        *int64    `json:"seq"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
 type InventorySetting struct {
 	BusinessID         uuid.UUID `json:"business_id"`
 	AllowNegativeStock bool      `json:"allow_negative_stock"`
@@ -731,13 +793,14 @@ type McpToken struct {
 }
 
 type Membership struct {
-	ID          uuid.UUID       `json:"id"`
-	BusinessID  uuid.UUID       `json:"business_id"`
-	UserID      uuid.UUID       `json:"user_id"`
-	Role        string          `json:"role"`
-	Permissions json.RawMessage `json:"permissions"`
-	CreatedAt   time.Time       `json:"created_at"`
-	UpdatedAt   time.Time       `json:"updated_at"`
+	ID                uuid.UUID       `json:"id"`
+	BusinessID        uuid.UUID       `json:"business_id"`
+	UserID            uuid.UUID       `json:"user_id"`
+	Role              string          `json:"role"`
+	Permissions       json.RawMessage `json:"permissions"`
+	CreatedAt         time.Time       `json:"created_at"`
+	UpdatedAt         time.Time       `json:"updated_at"`
+	BackdateLimitDays *int32          `json:"backdate_limit_days"`
 }
 
 type NumberSequence struct {
@@ -766,6 +829,14 @@ type PaymentClaim struct {
 	ReviewedAt       *time.Time      `json:"reviewed_at"`
 	ClientIp         string          `json:"client_ip"`
 	CreatedAt        time.Time       `json:"created_at"`
+}
+
+type PlatformBackup struct {
+	ID        uuid.UUID  `json:"id"`
+	ObjectKey string     `json:"object_key"`
+	SizeBytes int64      `json:"size_bytes"`
+	TakenAt   time.Time  `json:"taken_at"`
+	DeletedAt *time.Time `json:"deleted_at"`
 }
 
 type PurchaseBill struct {
