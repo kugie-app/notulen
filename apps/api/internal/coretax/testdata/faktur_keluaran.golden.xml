@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TaxInvoiceBulk xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="TaxInvoice.xsd">
+	<TIN>0010000000000001</TIN>
+	<ListOfTaxInvoice>
+		<TaxInvoice>
+			<TaxInvoiceDate>2026-11-03</TaxInvoiceDate>
+			<TaxInvoiceOpt>Normal</TaxInvoiceOpt>
+			<TrxCode>01</TrxCode>
+			<AddInfo></AddInfo>
+			<CustomDoc></CustomDoc>
+			<CustomDocMonthYear></CustomDocMonthYear>
+			<RefDesc>INV/2026/11/0001</RefDesc>
+			<FacilityStamp></FacilityStamp>
+			<SellerIDTKU>0010000000000001000000</SellerIDTKU>
+			<BuyerTin>0020000000000002</BuyerTin>
+			<BuyerDocument>TIN</BuyerDocument>
+			<BuyerCountry>IDN</BuyerCountry>
+			<BuyerDocumentNumber></BuyerDocumentNumber>
+			<BuyerName>PT Bumi &amp; Langit &lt;Cabang&gt;</BuyerName>
+			<BuyerAdress>Jl. Contoh No. 1, &#34;Gedung A&#34;</BuyerAdress>
+			<BuyerEmail>faktur@bumilangit.test</BuyerEmail>
+			<BuyerIDTKU>0020000000000002000001</BuyerIDTKU>
+			<ListOfGoodService>
+				<GoodService>
+					<Opt>A</Opt>
+					<Code>000000</Code>
+					<Name>Jam tangan &lt;Edisi &#34;Emas&#34;&gt; &amp; kotak</Name>
+					<Unit>UM.0021</Unit>
+					<Price>15000000</Price>
+					<Qty>2</Qty>
+					<TotalDiscount>500000</TotalDiscount>
+					<TaxBase>29500000</TaxBase>
+					<OtherTaxBase>29500000</OtherTaxBase>
+					<VATRate>12</VATRate>
+					<VAT>3540000</VAT>
+					<STLGRate>20</STLGRate>
+					<STLG>5900000</STLG>
+				</GoodService>
+			</ListOfGoodService>
+		</TaxInvoice>
+		<TaxInvoice>
+			<TaxInvoiceDate>2026-11-15</TaxInvoiceDate>
+			<TaxInvoiceOpt>Normal</TaxInvoiceOpt>
+			<TrxCode>04</TrxCode>
+			<AddInfo></AddInfo>
+			<CustomDoc></CustomDoc>
+			<CustomDocMonthYear></CustomDocMonthYear>
+			<RefDesc>INV/2026/11/0002</RefDesc>
+			<FacilityStamp></FacilityStamp>
+			<SellerIDTKU>0010000000000001000000</SellerIDTKU>
+			<BuyerTin>0020000000000002</BuyerTin>
+			<BuyerDocument>TIN</BuyerDocument>
+			<BuyerCountry>IDN</BuyerCountry>
+			<BuyerDocumentNumber></BuyerDocumentNumber>
+			<BuyerName>PT Bumi &amp; Langit &lt;Cabang&gt;</BuyerName>
+			<BuyerAdress>Jl. Contoh No. 1, &#34;Gedung A&#34;</BuyerAdress>
+			<BuyerEmail>faktur@bumilangit.test</BuyerEmail>
+			<BuyerIDTKU>0020000000000002000001</BuyerIDTKU>
+			<ListOfGoodService>
+				<GoodService>
+					<Opt>B</Opt>
+					<Code>000000</Code>
+					<Name>Jasa konsultasi pajak</Name>
+					<Unit>UM.0027</Unit>
+					<Price>1009008.96</Price>
+					<Qty>12.5</Qty>
+					<TotalDiscount>0</TotalDiscount>
+					<TaxBase>12612612</TaxBase>
+					<OtherTaxBase>11561561</OtherTaxBase>
+					<VATRate>12</VATRate>
+					<VAT>1387387</VAT>
+					<STLGRate>0</STLGRate>
+					<STLG>0</STLG>
+				</GoodService>
+				<GoodService>
+					<Opt>A</Opt>
+					<Code>000000</Code>
+					<Name>Kertas A4 80gsm</Name>
+					<Unit>UM.0022</Unit>
+					<Price>50049.96</Price>
+					<Qty>3</Qty>
+					<TotalDiscount>900.88</TotalDiscount>
+					<TaxBase>149249</TaxBase>
+					<OtherTaxBase>136811</OtherTaxBase>
+					<VATRate>12</VATRate>
+					<VAT>16417</VAT>
+					<STLGRate>0</STLGRate>
+					<STLG>0</STLG>
+				</GoodService>
+			</ListOfGoodService>
+		</TaxInvoice>
+		<TaxInvoice>
+			<TaxInvoiceDate>2026-11-20</TaxInvoiceDate>
+			<TaxInvoiceOpt>Normal</TaxInvoiceOpt>
+			<TrxCode>07</TrxCode>
+			<AddInfo>TD.00501</AddInfo>
+			<CustomDoc>KB-0001/2026</CustomDoc>
+			<CustomDocMonthYear>112026</CustomDocMonthYear>
+			<RefDesc>INV/2026/11/0003</RefDesc>
+			<FacilityStamp>TD.01101</FacilityStamp>
+			<SellerIDTKU>0010000000000001000000</SellerIDTKU>
+			<BuyerTin>0020000000000002</BuyerTin>
+			<BuyerDocument>TIN</BuyerDocument>
+			<BuyerCountry>IDN</BuyerCountry>
+			<BuyerDocumentNumber></BuyerDocumentNumber>
+			<BuyerName>PT Bumi &amp; Langit &lt;Cabang&gt;</BuyerName>
+			<BuyerAdress>Jl. Contoh No. 1, &#34;Gedung A&#34;</BuyerAdress>
+			<BuyerEmail>faktur@bumilangit.test</BuyerEmail>
+			<BuyerIDTKU>0020000000000002000001</BuyerIDTKU>
+			<ListOfGoodService>
+				<GoodService>
+					<Opt>A</Opt>
+					<Code>000000</Code>
+					<Name>Suku cadang mesin</Name>
+					<Unit>UM.0018</Unit>
+					<Price>2500000.5</Price>
+					<Qty>4</Qty>
+					<TotalDiscount>0</TotalDiscount>
+					<TaxBase>10000002</TaxBase>
+					<OtherTaxBase>10000002</OtherTaxBase>
+					<VATRate>12</VATRate>
+					<VAT>1200000</VAT>
+					<STLGRate>0</STLGRate>
+					<STLG>0</STLG>
+				</GoodService>
+			</ListOfGoodService>
+		</TaxInvoice>
+		<TaxInvoice>
+			<TaxInvoiceDate>2026-11-28</TaxInvoiceDate>
+			<TaxInvoiceOpt>Normal</TaxInvoiceOpt>
+			<TrxCode>04</TrxCode>
+			<AddInfo></AddInfo>
+			<CustomDoc></CustomDoc>
+			<CustomDocMonthYear></CustomDocMonthYear>
+			<RefDesc>INV/2026/11/0004</RefDesc>
+			<FacilityStamp></FacilityStamp>
+			<SellerIDTKU>0010000000000001000000</SellerIDTKU>
+			<BuyerTin>0000000000000000</BuyerTin>
+			<BuyerDocument>National ID</BuyerDocument>
+			<BuyerCountry>IDN</BuyerCountry>
+			<BuyerDocumentNumber>3171000000000009</BuyerDocumentNumber>
+			<BuyerName>Budi Santoso</BuyerName>
+			<BuyerAdress>Bandung</BuyerAdress>
+			<BuyerEmail></BuyerEmail>
+			<BuyerIDTKU>000000</BuyerIDTKU>
+			<ListOfGoodService>
+				<GoodService>
+					<Opt>A</Opt>
+					<Code>000000</Code>
+					<Name>Sepeda listrik</Name>
+					<Unit>UM.0018</Unit>
+					<Price>9999999.99</Price>
+					<Qty>1</Qty>
+					<TotalDiscount>0.99</TotalDiscount>
+					<TaxBase>9999999</TaxBase>
+					<OtherTaxBase>9166665</OtherTaxBase>
+					<VATRate>12</VATRate>
+					<VAT>1099999</VAT>
+					<STLGRate>20</STLGRate>
+					<STLG>1999999</STLG>
+				</GoodService>
+			</ListOfGoodService>
+		</TaxInvoice>
+	</ListOfTaxInvoice>
+</TaxInvoiceBulk>

@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  NOT AN OFFICIAL DJP SCHEMA. DJP's sample files name "TaxInvoice.xsd" but the
+  XSD itself could not be obtained (see ../SOURCES.md). Notulen wrote this
+  schema from:
+    - the element order of DJP's "Sample Faktur PK Template v.1.4.xml"
+      (vendored here as djp_sample_faktur_pk_v1.4.xml, which must validate);
+    - the field guide in DJP's "Referensi Pengisian XML untuk Faktur
+      Keluaran" workbook (16-digit TIN, 22-digit NITKU, 6-digit codes,
+      UM.nnnn units, max 2 decimals for Qty and discount, Opt A/B).
+  It checks structure and formats only. Cross-field rules live in Go.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified">
+  <xs:simpleType name="Tin"><xs:restriction base="xs:string"><xs:pattern value="[0-9]{16}"/></xs:restriction></xs:simpleType>
+  <xs:simpleType name="Idtku"><xs:restriction base="xs:string"><xs:pattern value="[0-9]{22}|000000"/></xs:restriction></xs:simpleType>
+  <xs:simpleType name="Amount"><xs:restriction base="xs:decimal"><xs:minInclusive value="0"/><xs:fractionDigits value="2"/></xs:restriction></xs:simpleType>
+  <xs:simpleType name="Rate"><xs:restriction base="xs:decimal"><xs:minInclusive value="0"/><xs:maxInclusive value="100"/></xs:restriction></xs:simpleType>
+  <xs:simpleType name="AddInfo"><xs:restriction base="xs:string"><xs:pattern value="(TD\.005[0-9]{2})?"/></xs:restriction></xs:simpleType>
+  <xs:simpleType name="Stamp"><xs:restriction base="xs:string"><xs:pattern value="(TD\.011[0-9]{2})?"/></xs:restriction></xs:simpleType>
+
+  <xs:element name="TaxInvoiceBulk">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="TIN" type="Tin"/>
+        <xs:element name="ListOfTaxInvoice">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="TaxInvoice" maxOccurs="1000">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="TaxInvoiceDate" type="xs:date"/>
+                    <xs:element name="TaxInvoiceOpt">
+                      <xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="Normal"/></xs:restriction></xs:simpleType>
+                    </xs:element>
+                    <xs:element name="TrxCode">
+                      <xs:simpleType><xs:restriction base="xs:string"><xs:pattern value="0[1-9]|10"/></xs:restriction></xs:simpleType>
+                    </xs:element>
+                    <xs:element name="AddInfo" type="AddInfo"/>
+                    <xs:element name="CustomDoc" type="xs:string"/>
+                    <xs:element name="CustomDocMonthYear">
+                      <xs:simpleType><xs:restriction base="xs:string"><xs:pattern value="((0[1-9]|1[0-2])[0-9]{4})?"/></xs:restriction></xs:simpleType>
+                    </xs:element>
+                    <xs:element name="RefDesc" type="xs:string"/>
+                    <xs:element name="FacilityStamp" type="Stamp"/>
+                    <xs:element name="SellerIDTKU">
+                      <xs:simpleType><xs:restriction base="xs:string"><xs:pattern value="[0-9]{22}"/></xs:restriction></xs:simpleType>
+                    </xs:element>
+                    <xs:element name="BuyerTin" type="Tin"/>
+                    <xs:element name="BuyerDocument">
+                      <xs:simpleType>
+                        <xs:restriction base="xs:string">
+                          <xs:enumeration value="TIN"/>
+                          <xs:enumeration value="National ID"/>
+                          <xs:enumeration value="Passport"/>
+                          <xs:enumeration value="Other ID"/>
+                        </xs:restriction>
+                      </xs:simpleType>
+                    </xs:element>
+                    <xs:element name="BuyerCountry">
+                      <xs:simpleType><xs:restriction base="xs:string"><xs:pattern value="[A-Z]{3}"/></xs:restriction></xs:simpleType>
+                    </xs:element>
+                    <xs:element name="BuyerDocumentNumber" type="xs:string"/>
+                    <xs:element name="BuyerName" type="xs:string"/>
+                    <xs:element name="BuyerAdress" type="xs:string"/>
+                    <xs:element name="BuyerEmail" type="xs:string"/>
+                    <xs:element name="BuyerIDTKU" type="Idtku"/>
+                    <xs:element name="ListOfGoodService">
+                      <xs:complexType>
+                        <xs:sequence>
+                          <xs:element name="GoodService" maxOccurs="unbounded">
+                            <xs:complexType>
+                              <xs:sequence>
+                                <xs:element name="Opt">
+                                  <xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="A"/><xs:enumeration value="B"/></xs:restriction></xs:simpleType>
+                                </xs:element>
+                                <xs:element name="Code">
+                                  <xs:simpleType><xs:restriction base="xs:string"><xs:pattern value="[0-9]{6}"/></xs:restriction></xs:simpleType>
+                                </xs:element>
+                                <xs:element name="Name">
+                                  <xs:simpleType><xs:restriction base="xs:string"><xs:minLength value="1"/></xs:restriction></xs:simpleType>
+                                </xs:element>
+                                <xs:element name="Unit">
+                                  <xs:simpleType><xs:restriction base="xs:string"><xs:pattern value="UM\.[0-9]{4}"/></xs:restriction></xs:simpleType>
+                                </xs:element>
+                                <xs:element name="Price" type="Amount"/>
+                                <xs:element name="Qty" type="Amount"/>
+                                <xs:element name="TotalDiscount" type="Amount"/>
+                                <xs:element name="TaxBase" type="Amount"/>
+                                <xs:element name="OtherTaxBase" type="Amount"/>
+                                <xs:element name="VATRate" type="Rate"/>
+                                <xs:element name="VAT" type="Amount"/>
+                                <xs:element name="STLGRate" type="Rate"/>
+                                <xs:element name="STLG" type="Amount"/>
+                              </xs:sequence>
+                            </xs:complexType>
+                          </xs:element>
+                        </xs:sequence>
+                      </xs:complexType>
+                    </xs:element>
+                  </xs:sequence>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>
