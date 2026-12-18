@@ -1,5 +1,10 @@
 package coretax
 
+import (
+	"sort"
+	"strings"
+)
+
 // Unit is a DJP unit-of-measure code for GoodService/Unit.
 type Unit struct {
 	Code string `json:"code"`
@@ -93,4 +98,28 @@ func UnitByCode(code string) (Unit, bool) {
 func GoodsServiceCode(kind ItemKind, code string) (string, bool) {
 	d, ok := goodsServiceCodes[kind][code]
 	return d, ok
+}
+
+// CodeRef is one DJP goods or service reference code.
+type CodeRef struct {
+	Kind        ItemKind `json:"kind"`
+	Code        string   `json:"code"`
+	Description string   `json:"description"`
+}
+
+// SearchGoodsServiceCodes returns up to limit codes of kind whose code starts
+// with q or whose description contains q (case-insensitive), sorted by code.
+func SearchGoodsServiceCodes(kind ItemKind, q string, limit int) []CodeRef {
+	q = strings.ToLower(strings.TrimSpace(q))
+	out := []CodeRef{}
+	for code, desc := range goodsServiceCodes[kind] {
+		if q == "" || strings.HasPrefix(code, q) || strings.Contains(strings.ToLower(desc), q) {
+			out = append(out, CodeRef{Kind: kind, Code: code, Description: desc})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Code < out[j].Code })
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out
 }

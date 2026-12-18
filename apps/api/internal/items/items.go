@@ -3,10 +3,9 @@
 // service code, account overrides and costing method.
 //
 // Coretax reference codes: an item carries the 6-digit DJP goods/service code
-// (kode barang/jasa) that every Coretax e-Faktur XML line needs. Only the
-// format is validated here. TODO: load the official DJP reference list
-// (published with the Coretax e-Faktur import templates) as static data and
-// validate against it; Notulen does not ship a hand-made list.
+// (kode barang/jasa) that every Coretax e-Faktur XML line needs. Codes are
+// validated against DJP's official reference list shipped in internal/coretax
+// (see its SOURCES.md); GET /items/coretax-codes searches it for the item form.
 package items
 
 import (

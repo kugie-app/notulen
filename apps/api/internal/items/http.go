@@ -3,6 +3,7 @@ package items
 import (
 	"context"
 	"fmt"
+	"github.com/kugie-app/notulen/apps/api/internal/coretax"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -52,6 +53,7 @@ func Mount(r chi.Router, d *app.Deps) {
 	r.With(edit).Method("PUT", "/item-categories/{id}", httpjson.Handler(h.updateCategory))
 	r.With(del).Method("DELETE", "/item-categories/{id}", httpjson.Handler(h.deleteCategory))
 
+	r.With(view).Method("GET", "/items/coretax-codes", httpjson.Handler(h.coretaxCodes))
 	r.With(view).Method("GET", "/items", httpjson.Handler(h.listItems))
 	r.With(create).Method("POST", "/items", httpjson.Handler(h.createItem))
 	r.With(view).Method("GET", "/items/{id}", httpjson.Handler(h.getItem))
@@ -370,6 +372,10 @@ func (req *ItemReq) normalize(ctx context.Context, q dbx.Querier) (sqlc.UpdateIt
 	req.CoretaxCode = strings.TrimSpace(req.CoretaxCode)
 	if req.CoretaxCode != "" && !sixDigits.MatchString(req.CoretaxCode) {
 		f["coretax_code"] = "invalid_coretax_code"
+	} else if req.CoretaxCode != "" && f["coretax_kind"] == "" {
+		if _, ok := coretax.GoodsServiceCode(coretaxKind(req.CoretaxKind), req.CoretaxCode); !ok {
+			f["coretax_code"] = "unknown_coretax_code"
+		}
 	}
 	if req.SellPrice.IsNegative() {
 		f["sell_price"] = "negative"
@@ -644,4 +650,18 @@ func (h *handlers) deleteItem(w http.ResponseWriter, r *http.Request) error {
 		httpjson.OK(w, map[string]bool{"ok": true})
 		return nil
 	})
+}
+
+func coretaxKind(k string) coretax.ItemKind {
+	if k == "service" {
+		return coretax.Services
+	}
+	return coretax.Goods
+}
+
+// coretaxCodes serves the DJP goods/service reference list for the item form:
+// GET /items/coretax-codes?kind=goods|service&q=.
+func (h *handlers) coretaxCodes(w http.ResponseWriter, r *http.Request) error {
+	httpjson.OK(w, coretax.SearchGoodsServiceCodes(coretaxKind(r.URL.Query().Get("kind")), r.URL.Query().Get("q"), 50))
+	return nil
 }
