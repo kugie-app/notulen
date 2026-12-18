@@ -152,9 +152,11 @@ func unmatchedSource(ctx context.Context, q dbx.Querier) ([]app.Action, error) {
 		}
 		out = append(out, app.Action{
 			Key: "bank_unmatched:" + id.String(), Kind: "bank_unmatched", Tone: "warning", Priority: 20, Count: n, Amount: &amt, DueDate: &oldest,
-			Title:  fmt.Sprintf("%d mutasi %s belum dicocokkan", n, name),
-			Detail: "Total Rp " + export.FormatAmount(amt, 0, "id") + " sejak " + oldest.Format("02/01/2006"),
-			Label:  "Cocokkan", Entity: "account", EntityID: &id, Path: "/bank/" + id.String() + "/reconcile", Module: tenancy.ModBank,
+			Title:    fmt.Sprintf("%d mutasi %s belum dicocokkan", n, name),
+			Detail:   "Total Rp " + export.FormatAmount(amt, 0, "id") + " sejak " + oldest.Format("02/01/2006"),
+			TitleEn:  fmt.Sprintf("%d unmatched %s lines", n, name),
+			DetailEn: "Total Rp " + export.FormatAmount(amt, 0, "en") + " since " + oldest.Format("02/01/2006"),
+			Label:    "Cocokkan", LabelEn: "Match", Entity: "account", EntityID: &id, Path: "/bank/" + id.String() + "/reconcile", Module: tenancy.ModBank,
 		})
 	}
 	return out, rows.Err()
@@ -180,5 +182,6 @@ func giroDueSource(ctx context.Context, q dbx.Querier) ([]app.Action, error) {
 	}
 	return []app.Action{{Key: "giro_due", Kind: "giro_due", Tone: tone, Priority: 15, Count: n, Amount: &amt, DueDate: due,
 		Title: fmt.Sprintf("%d giro jatuh tempo", n), Detail: "Total Rp " + export.FormatAmount(amt, 0, "id"), Label: "Cairkan",
+		TitleEn: fmt.Sprintf("%d %s due", n, map[bool]string{true: "giro", false: "giros"}[n == 1]), DetailEn: "Total Rp " + export.FormatAmount(amt, 0, "en"), LabelEn: "Clear",
 		Entity: "giro", Path: "/bank/giros", Module: tenancy.ModBank}}, nil
 }

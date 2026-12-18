@@ -104,7 +104,7 @@ func (q *Queries) DeleteStatementMatches(ctx context.Context, arg DeleteStatemen
 }
 
 const getActionState = `-- name: GetActionState :one
-SELECT business_id, key, snoozed_until, dismissed_at, updated_by, updated_at FROM action_states WHERE business_id = $1 AND key = $2
+SELECT business_id, key, snoozed_until, dismissed_at, updated_by, updated_at, status, last_seen_at, resolved_at, snapshot FROM action_states WHERE business_id = $1 AND key = $2
 `
 
 type GetActionStateParams struct {
@@ -122,6 +122,10 @@ func (q *Queries) GetActionState(ctx context.Context, arg GetActionStateParams) 
 		&i.DismissedAt,
 		&i.UpdatedBy,
 		&i.UpdatedAt,
+		&i.Status,
+		&i.LastSeenAt,
+		&i.ResolvedAt,
+		&i.Snapshot,
 	)
 	return i, err
 }
@@ -813,7 +817,7 @@ func (q *Queries) LatestCompletedReconciliation(ctx context.Context, arg LatestC
 }
 
 const listActionStates = `-- name: ListActionStates :many
-SELECT business_id, key, snoozed_until, dismissed_at, updated_by, updated_at FROM action_states WHERE business_id = $1
+SELECT business_id, key, snoozed_until, dismissed_at, updated_by, updated_at, status, last_seen_at, resolved_at, snapshot FROM action_states WHERE business_id = $1
 `
 
 func (q *Queries) ListActionStates(ctx context.Context, businessID uuid.UUID) ([]ActionState, error) {
@@ -832,6 +836,10 @@ func (q *Queries) ListActionStates(ctx context.Context, businessID uuid.UUID) ([
 			&i.DismissedAt,
 			&i.UpdatedBy,
 			&i.UpdatedAt,
+			&i.Status,
+			&i.LastSeenAt,
+			&i.ResolvedAt,
+			&i.Snapshot,
 		); err != nil {
 			return nil, err
 		}
@@ -1341,7 +1349,7 @@ INSERT INTO action_states (business_id, key, snoozed_until, dismissed_at, update
 VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (business_id, key) DO UPDATE SET snoozed_until = EXCLUDED.snoozed_until, dismissed_at = EXCLUDED.dismissed_at,
   updated_by = EXCLUDED.updated_by, updated_at = now()
-RETURNING business_id, key, snoozed_until, dismissed_at, updated_by, updated_at
+RETURNING business_id, key, snoozed_until, dismissed_at, updated_by, updated_at, status, last_seen_at, resolved_at, snapshot
 `
 
 type UpsertActionStateParams struct {
@@ -1368,6 +1376,10 @@ func (q *Queries) UpsertActionState(ctx context.Context, arg UpsertActionStatePa
 		&i.DismissedAt,
 		&i.UpdatedBy,
 		&i.UpdatedAt,
+		&i.Status,
+		&i.LastSeenAt,
+		&i.ResolvedAt,
+		&i.Snapshot,
 	)
 	return i, err
 }

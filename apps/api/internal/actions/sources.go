@@ -23,6 +23,15 @@ const DefaultTermsDays = 30
 
 func rp(d decimal.Decimal) string { return "Rp " + export.FormatAmount(d, 0, "id") }
 
+func rpEn(d decimal.Decimal) string { return "Rp " + export.FormatAmount(d, 0, "en") }
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
 // Overdue is a contact's overdue open balance computed from the ledger.
 type Overdue struct {
 	ContactID uuid.UUID
@@ -135,11 +144,15 @@ func overdueAction(kind string, list []Overdue, today time.Time) []app.Action {
 		}
 	}
 	a := app.Action{Key: kind, Kind: kind, Tone: "negative", Priority: 10, Count: len(list), Amount: &total, DueDate: &oldest,
-		Detail: "Total " + rp(total) + fmt.Sprintf(", tertua %d hari", int(today.Sub(oldest).Hours()/24))}
+		Detail:   "Total " + rp(total) + fmt.Sprintf(", tertua %d hari", int(today.Sub(oldest).Hours()/24)),
+		DetailEn: "Total " + rpEn(total) + fmt.Sprintf(", oldest %d days", int(today.Sub(oldest).Hours()/24))}
+	n := len(list)
 	if kind == "receivables_overdue" {
-		a.Title, a.Label, a.Path, a.Module = fmt.Sprintf("%d pelanggan lewat jatuh tempo", len(list)), "Ingatkan", "/contacts?filter=overdue_receivable", tenancy.ModSales
+		a.Title, a.Label, a.Path, a.Module = fmt.Sprintf("%d pelanggan lewat jatuh tempo", n), "Ingatkan", "/contacts?filter=overdue_receivable", tenancy.ModSales
+		a.TitleEn, a.LabelEn = fmt.Sprintf("%d %s overdue", n, plural(n, "customer", "customers")), "Remind"
 	} else {
-		a.Title, a.Label, a.Path, a.Module = fmt.Sprintf("%d utang ke supplier lewat jatuh tempo", len(list)), "Bayar", "/contacts?filter=overdue_payable", tenancy.ModPurchases
+		a.Title, a.Label, a.Path, a.Module = fmt.Sprintf("%d utang ke supplier lewat jatuh tempo", n), "Bayar", "/contacts?filter=overdue_payable", tenancy.ModPurchases
+		a.TitleEn, a.LabelEn = fmt.Sprintf("%d supplier %s overdue", n, plural(n, "bill", "bills")), "Pay"
 	}
 	return []app.Action{a}
 }
@@ -183,6 +196,8 @@ func depreciationDue(ctx context.Context, q dbx.Querier) ([]app.Action, error) {
 		Count: len(due), Amount: &total, DueDate: &end,
 		Title:  fmt.Sprintf("Penyusutan %d aset belum dicatat", len(due)),
 		Detail: fmt.Sprintf("s.d. %s · %s", through.String(), rp(total)), Label: "Catat penyusutan",
+		TitleEn:  fmt.Sprintf("Depreciation of %d %s not recorded", len(due), plural(len(due), "asset", "assets")),
+		DetailEn: fmt.Sprintf("through %s · %s", through.String(), rpEn(total)), LabelEn: "Record depreciation",
 		Entity: "fixed_asset", Path: "/assets/depreciation", Module: tenancy.ModAssets}}, nil
 }
 
@@ -207,21 +222,24 @@ func mappingsMissing(ctx context.Context, q dbx.Querier) ([]app.Action, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	var missing []string
+	var missing, missingEn []string
 	for _, k := range ledger.MappingKeys {
 		if !ok[k.Key] {
 			missing = append(missing, k.Label)
+			missingEn = append(missingEn, k.LabelEn)
 		}
 	}
 	if len(missing) == 0 {
 		return nil, nil
 	}
-	detail := missing[0]
+	detail, detailEn := missing[0], missingEn[0]
 	if len(missing) > 1 {
 		detail += fmt.Sprintf(" dan %d lainnya", len(missing)-1)
+		detailEn += fmt.Sprintf(" and %d more", len(missing)-1)
 	}
 	return []app.Action{{Key: "mappings_missing", Kind: "mappings_missing", Tone: "warning", Priority: 30, Count: len(missing),
 		Title: fmt.Sprintf("%d pemetaan akun belum diatur", len(missing)), Detail: detail, Label: "Atur akun",
+		TitleEn: fmt.Sprintf("%d account %s not set", len(missing), plural(len(missing), "mapping", "mappings")), DetailEn: detailEn, LabelEn: "Set accounts",
 		Path: "/settings/account-mapping", Module: tenancy.ModLedger}}, nil
 }
 
@@ -251,5 +269,6 @@ func closeMonth(ctx context.Context, q dbx.Querier) ([]app.Action, error) {
 	month := idMonths[lastEnd.Month()] + " " + fmt.Sprint(lastEnd.Year())
 	return []app.Action{{Key: "close_month:" + lastEnd.Format("2006-01"), Kind: "close_month", Tone: "neutral", Priority: 50, DueDate: &lastEnd,
 		Title: "Tutup buku " + month, Detail: "Cocokkan bank, catat penyusutan, lalu kunci periode", Label: "Tutup buku",
+		TitleEn: "Close the books for " + lastEnd.Format("January 2006"), DetailEn: "Match the bank, record depreciation, then lock the period", LabelEn: "Close the books",
 		Path: "/settings/lock-date", Module: tenancy.ModLedger}}, nil
 }
