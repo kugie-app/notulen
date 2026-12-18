@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { formatDate, useLocale, useT, type MessageKey } from '@notulen/i18n'
-import { Amount, Breadcrumb, buttonClasses, DateRangePicker, EmptyState, PageContent, PageHeading, PageSpinner, SearchField, StatCard, sumAmounts, Table, Tabs, TBody, TD, TH, THead, TopBar, TR, formatIDR } from '@notulen/ui'
+import { Amount, Breadcrumb, Button, buttonClasses, DateRangePicker, EmptyState, PageContent, PageHeading, PageSpinner, SearchField, sumAmounts, toCents, Table, Tabs, TBody, TD, TH, THead, TopBar, TR, formatIDR, cx } from '@notulen/ui'
 import { ExpenseStatusBadge, ExpenseTabs } from '../../../../components/expenses/ExpenseTabs'
 import { today, withMonthDefault } from '../../../../lib/dates'
 import { isOverdue, useExpenses } from '../../../../lib/expenses'
@@ -62,7 +62,11 @@ function ExpensesPage() {
         title={<Breadcrumb items={[t('nav.expenses')]} />}
         actions={
           <>
-            <DateRangePicker value={range.from ? range : withMonthDefault({})} onChange={(r) => void navigate({ search: (s) => ({ ...s, ...r }) })} />
+            {range.from ? (
+              <DateRangePicker value={range} onChange={(r) => void navigate({ search: (s) => ({ ...s, ...r }) })} />
+            ) : (
+              <Button variant="secondary" size="sm" label={t('expenses.status.anyDate')} onClick={() => void navigate({ search: (s) => ({ ...s, ...withMonthDefault({}) }) })} />
+            )}
             {newButton}
           </>
         }
@@ -71,9 +75,9 @@ function ExpensesPage() {
         <PageHeading title={t('nav.expenses')} subtitle={t('expenses.subtitle')} />
         <ExpenseTabs businessId={businessId} />
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <StatCard label={t('expenses.stat.period')} value={formatIDR(stats.spent)} />
-          <StatCard label={t('expenses.stat.unpaid')} value={formatIDR(stats.unpaid)} />
-          <StatCard label={t('expenses.stat.overdue')} value={formatIDR(stats.overdue)} />
+          <Stat label={t('expenses.stat.period')} value={stats.spent} loading={list.isPending} />
+          <Stat label={t('expenses.stat.unpaid')} value={stats.unpaid} loading={list.isPending} />
+          <Stat label={t('expenses.stat.overdue')} value={stats.overdue} loading={list.isPending} tone={(toCents(stats.overdue) ?? 0n) > 0n ? 'text-negative' : undefined} />
         </div>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <Tabs
@@ -152,5 +156,14 @@ function ExpensesPage() {
         </div>
       </PageContent>
     </>
+  )
+}
+
+function Stat({ label, value, loading, tone }: { label: string; value: string; loading?: boolean; tone?: string }) {
+  return (
+    <div className="flex flex-col gap-1 rounded-[10px] border border-border px-5 py-4">
+      <p className="text-[12px] text-ink-faint">{label}</p>
+      <p className={cx('font-mono text-[20px] leading-7 font-semibold text-ink', tone)}>{loading ? '…' : formatIDR(value)}</p>
+    </div>
   )
 }

@@ -17,6 +17,7 @@ describe('actions', () => {
     expect(actionBand({ priority: 20, tone: 'warning' })).toBe('soon')
     expect(actionBand({ priority: 30, tone: 'negative' })).toBe('late')
     expect(actionBand({ priority: 50, tone: 'neutral' })).toBe('later')
+    expect(actionBand({ priority: 50, tone: 'neutral', due_date: '2026-11-30T00:00:00Z' }, '2026-12-18')).toBe('late')
     const g = groupActions([
       { priority: 50, tone: 'neutral' },
       { priority: 20, tone: 'warning' },

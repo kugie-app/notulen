@@ -196,7 +196,10 @@ function RecurringDrawer({ businessId, recurring, onClose }: { businessId: strin
         <DateInput label={recurring ? t('expenses.rec.nextRun') : t('expenses.rec.start')} value={meta.start_date} onChange={(v) => setMeta((m) => ({ ...m, start_date: v }))} />
         <DateInput label={t('expenses.rec.end')} value={meta.end_date} min={meta.start_date} onChange={(v) => setMeta((m) => ({ ...m, end_date: v }))} helper={t('expenses.rec.end.help')} />
       </div>
-      <Switch checked={meta.active} onChange={(v) => setMeta((m) => ({ ...m, active: v }))} label={t('expenses.rec.active')} />
+      <div className="flex items-center gap-2.5">
+        <Switch checked={meta.active} onChange={(v) => setMeta((m) => ({ ...m, active: v }))} label={t('expenses.rec.active')} />
+        <span className="text-[13px] text-ink">{meta.active ? t('expenses.rec.active') : t('expenses.rec.paused')}</span>
+      </div>
       <p className="mt-2 text-[14px] font-semibold text-ink">{t('expenses.rec.template')}</p>
       <ExpenseFields businessId={businessId} form={form} set={set} errors={errors} template />
       <ExpenseTotals businessId={businessId} form={form} />

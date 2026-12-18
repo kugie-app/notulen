@@ -57,17 +57,19 @@ export function actionState(a: Pick<ActionView, 'snoozed_until' | 'dismissed'>):
 /** Priority bands of the page: overdue money (<20), this week (20–39), later (40+). */
 export type ActionBand = 'late' | 'soon' | 'later'
 
-export function actionBand(a: Pick<ActionView, 'priority' | 'tone'>): ActionBand {
+export function actionBand(a: Pick<ActionView, 'priority' | 'tone'> & { due_date?: string | null }, today?: string): ActionBand {
   if (a.priority < 20 || a.tone === 'negative') return 'late'
+  // Past its due date counts as late whatever the priority (e.g. an unclosed month).
+  if (today && a.due_date && a.due_date.slice(0, 10) < today) return 'late'
   if (a.priority < 40) return 'soon'
   return 'later'
 }
 
 /** Groups actions by band, keeping the server's order (priority first) inside each band. */
-export function groupActions<T extends Pick<ActionView, 'priority' | 'tone'>>(list: T[]): Array<{ band: ActionBand; items: T[] }> {
+export function groupActions<T extends Pick<ActionView, 'priority' | 'tone'> & { due_date?: string | null }>(list: T[], today?: string): Array<{ band: ActionBand; items: T[] }> {
   const bands: ActionBand[] = ['late', 'soon', 'later']
   const sorted = [...list].sort((a, b) => a.priority - b.priority)
-  return bands.map((band) => ({ band, items: sorted.filter((a) => actionBand(a) === band) })).filter((g) => g.items.length > 0)
+  return bands.map((band) => ({ band, items: sorted.filter((a) => actionBand(a, today) === band) })).filter((g) => g.items.length > 0)
 }
 
 /**

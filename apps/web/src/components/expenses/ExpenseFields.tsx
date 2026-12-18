@@ -208,12 +208,14 @@ export function ExpenseTotals({ businessId, form }: { businessId: string; form: 
   const r = calc.data
   const money = (v: string | undefined) => formatIDR(v ?? '0')
   const hasWh = r && (toCents(r.withholding) ?? 0n) !== 0n
+  // DPP nilai lain (11/12) applies when the server's other_dpp differs from the plain DPP.
+  const otherDpp = Boolean(r && r.other_dpp !== r.dpp && (toCents(r.other_dpp) ?? 0n) !== (toCents(r.dpp) ?? 0n))
   return (
     <div className="flex flex-col gap-2.5 rounded-[12px] bg-canvas p-5">
       <TotalRow label={t('expenses.totals.subtotal')} value={r ? money(r.subtotal) : money(linesSubtotal(form.lines))} />
       {r && (toCents(r.ppn) ?? 0n) !== 0n && (
         <>
-          <TotalRow label={t('expenses.totals.dpp')} value={money((toCents(r.other_dpp) ?? 0n) !== 0n ? r.other_dpp : r.dpp)} hint={(toCents(r.other_dpp) ?? 0n) !== 0n ? '11/12' : undefined} />
+          <TotalRow label={t('expenses.totals.dpp')} value={money(otherDpp ? r.other_dpp : r.dpp)} hint={otherDpp ? '11/12' : undefined} />
           <TotalRow label={t('expenses.totals.ppn')} value={money(r.ppn)} />
         </>
       )}

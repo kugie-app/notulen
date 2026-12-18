@@ -2,6 +2,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useT, type MessageKey } from '@notulen/i18n'
 import { cx, EmptyState, PageSpinner, Tabs, TopBar } from '@notulen/ui'
 import { ActionRow } from '../../../components/actions/ActionRow'
+import { today } from '../../../lib/dates'
 import { actionState, groupActions, useActions, type ActionBand, type ActionState } from '../../../lib/actions'
 
 type TabKey = 'open' | 'snoozed' | 'dismissed'
@@ -60,7 +61,7 @@ function ActionsPage() {
           ) : shown.length === 0 ? (
             <EmptyState title={t(emptyLabel[tab])} description={tab === 'open' ? t('actions.empty.openBody') : undefined} />
           ) : tab === 'open' ? (
-            groupActions(shown).map((g, gi) => (
+            groupActions(shown, today()).map((g, gi) => (
               <section key={g.band} className="flex flex-col gap-2">
                 <div className="flex items-center gap-2 px-1">
                   <p className={cx('text-[12px] font-medium', bandStyle[g.band].cls)}>{t(bandStyle[g.band].label)}</p>

@@ -1,6 +1,7 @@
 // expenses screens (PRO-1995). Indonesian is the source of truth; en must have the same keys.
 
 export const expensesId = {
+  "error.vat_period_closed": "Masa PPN untuk tanggal ini sudah ditutup. Pakai tanggal di masa yang masih terbuka atau buka lagi masanya.",
   "expenses.tab.list": "Daftar biaya",
   "expenses.tab.recurring": "Biaya berulang",
   "expenses.subtitle": "Pengeluaran langsung: listrik, sewa, ongkos kirim, langganan. Bayar langsung dari kas atau bank, atau catat sebagai utang.",
@@ -8,8 +9,9 @@ export const expensesId = {
   "expenses.edit": "Ubah biaya",
   "expenses.stat.unpaid": "Belum dibayar",
   "expenses.stat.overdue": "Lewat jatuh tempo",
-  "expenses.stat.period": "Biaya periode ini",
+  "expenses.stat.period": "Total biaya",
   "expenses.status.all": "Semua",
+  "expenses.status.anyDate": "Semua tanggal",
   "expenses.status.open": "Belum lunas",
   "expenses.status.unpaid": "Belum dibayar",
   "expenses.status.partial": "Dibayar sebagian",
@@ -146,6 +148,7 @@ export const expensesId = {
 }
 
 export const expensesEn: Record<keyof typeof expensesId, string> = {
+  "error.vat_period_closed": "The VAT period for this date is closed. Use a date in an open period or reopen it.",
   "expenses.tab.list": "Expenses",
   "expenses.tab.recurring": "Recurring",
   "expenses.subtitle": "Direct spending: utilities, rent, shipping, subscriptions. Pay at once from cash or bank, or record it as a payable.",
@@ -153,8 +156,9 @@ export const expensesEn: Record<keyof typeof expensesId, string> = {
   "expenses.edit": "Edit expense",
   "expenses.stat.unpaid": "Unpaid",
   "expenses.stat.overdue": "Overdue",
-  "expenses.stat.period": "Spent this period",
+  "expenses.stat.period": "Total spent",
   "expenses.status.all": "All",
+  "expenses.status.anyDate": "Any date",
   "expenses.status.open": "Open",
   "expenses.status.unpaid": "Unpaid",
   "expenses.status.partial": "Partly paid",
