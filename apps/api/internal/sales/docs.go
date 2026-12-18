@@ -190,6 +190,31 @@ type Quote struct {
 	ExpiryDate datex.Date `json:"expiry_date"`
 	State      string     `json:"state"`  // open, accepted, declined, void
 	Status     string     `json:"status"` // state, or ordered / partially_ordered
+	// Progress is how much of each line was ordered (or invoiced through
+	// POST /quotes/{id}/invoice) and what is left.
+	Progress []LineRemaining `json:"progress"`
+}
+
+// LineRemaining is how much of a quote or delivery line later documents
+// took (Used: ordered for a quote line, invoiced for a delivery line) and
+// what is left to convert.
+type LineRemaining struct {
+	LineID    uuid.UUID `json:"line_id"`
+	Qty       money.D   `json:"qty"`
+	Used      money.D   `json:"used"`
+	Remaining money.D   `json:"remaining"`
+}
+
+func lineRemaining(lines []Line, remaining map[uuid.UUID]money.D) []LineRemaining {
+	out := make([]LineRemaining, len(lines))
+	for i, l := range lines {
+		r, ok := remaining[l.ID]
+		if !ok {
+			r = l.Qty
+		}
+		out[i] = LineRemaining{LineID: l.ID, Qty: l.Qty, Used: l.Qty.Sub(r), Remaining: r}
+	}
+	return out
 }
 
 // SaveQuote creates (q.ID == Nil) or updates a quote.
@@ -266,11 +291,12 @@ func GetQuote(ctx context.Context, q dbx.Querier, id uuid.UUID) (*Quote, error) 
 		return nil, err
 	}
 	x.Status = x.State
+	rem, err := quoteRemaining(ctx, q, x, uuid.Nil)
+	if err != nil {
+		return nil, err
+	}
+	x.Progress = lineRemaining(x.Lines, rem)
 	if x.State != "void" {
-		rem, err := quoteRemaining(ctx, q, x, uuid.Nil)
-		if err != nil {
-			return nil, err
-		}
 		x.Status = progress(x.State, x.Lines, rem, "ordered")
 	}
 	return x, nil
@@ -724,6 +750,41 @@ func (h *handlers) quoteToOrder(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return h.respondOrder(w, r, o.ID, http.StatusCreated)
+}
+
+// QuoteToInvoice invoices a quote's remaining lines in one go. It goes
+// through an order made from the quote (QuoteToOrder, then OrderToInvoice),
+// so the quote, order and invoice lines stay linked and the remaining
+// quantities of each stay right. Draft makes the invoice a draft.
+func QuoteToInvoice(ctx context.Context, q dbx.Querier, quoteID uuid.UUID, req ConvertRequest) (*Invoice, *Order, error) {
+	orderReq := req
+	orderReq.Draft = false
+	o, err := QuoteToOrder(ctx, q, quoteID, orderReq)
+	if err != nil {
+		return nil, nil, err
+	}
+	invReq := ConvertRequest{Date: req.Date, Reference: req.Reference, Notes: req.Notes, Draft: req.Draft}
+	inv, err := OrderToInvoice(ctx, q, o.ID, invReq)
+	if err != nil {
+		return nil, nil, err
+	}
+	return inv, o, nil
+}
+
+func (h *handlers) quoteToInvoice(w http.ResponseWriter, r *http.Request) error {
+	id, err := idParam(r)
+	if err != nil {
+		return err
+	}
+	req, err := decodeConvert(r)
+	if err != nil {
+		return err
+	}
+	var inv *Invoice
+	if err := h.tx(r, func(tx pgx.Tx) error { inv, _, err = QuoteToInvoice(r.Context(), tx, id, req); return err }); err != nil {
+		return err
+	}
+	return h.respondInvoice(w, r, inv.ID, http.StatusCreated)
 }
 
 func (h *handlers) listOrders(w http.ResponseWriter, r *http.Request) error {

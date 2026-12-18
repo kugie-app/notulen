@@ -43,6 +43,31 @@ type Action struct {
 	Path     string     `json:"path,omitempty"`
 	// Module is the permission module needed to see the action ("" = any member).
 	Module tenancy.Module `json:"module,omitempty"`
+
+	// TitleEn, DetailEn and LabelEn are the English words. GET /actions
+	// returns them in Title/Detail/Label when the caller asks for English;
+	// an empty one falls back to the Indonesian text.
+	TitleEn  string `json:"-"`
+	DetailEn string `json:"-"`
+	LabelEn  string `json:"-"`
+}
+
+// In returns the action with Title, Detail and Label in lang ("en" or
+// "id"; anything else is Indonesian).
+func (a Action) In(lang string) Action {
+	if lang != "en" {
+		return a
+	}
+	if a.TitleEn != "" {
+		a.Title = a.TitleEn
+	}
+	if a.DetailEn != "" {
+		a.Detail = a.DetailEn
+	}
+	if a.LabelEn != "" {
+		a.Label = a.LabelEn
+	}
+	return a
 }
 
 // ActionSource lists the current actions for the business in ctx

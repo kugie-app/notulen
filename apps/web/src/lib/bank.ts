@@ -70,6 +70,18 @@ export interface BankRule {
   active: boolean
   created_at: string
   updated_at: string
+  /** GET /bank-rules only. */
+  contact_name?: string
+  bank_account_code?: string
+  bank_account_name?: string
+  target_account_code?: string
+  target_account_name?: string
+}
+
+/** "1-1101 · Bank BCA" from a row's account code and name; '' when the row has none. */
+export function accountText(code: string | null | undefined, name: string | null | undefined): string {
+  if (!code && !name) return ''
+  return [code, name].filter(Boolean).join(' · ')
 }
 
 export interface RuleInput {
@@ -89,6 +101,29 @@ export interface Suggestion {
   reason: 'amount_date' | 'reference' | 'rule'
   candidate?: Candidate
   rule?: BankRule
+  /** Days between the bank line and the book line (match suggestions). */
+  days_apart?: number
+}
+
+/** A page of statement lines (GET statement-lines?paged=1). */
+export interface LinePage {
+  items: LineView[] | null
+  total: number
+  limit: number
+  offset: number
+}
+
+/** POST statement-imports?dry_run=1: what an import would do. */
+export interface ImportPreview {
+  dry_run: true
+  file_name: string
+  format: string
+  header_row: number
+  rows_read: number
+  new: number
+  duplicates: number
+  skipped: number
+  lines: Array<{ row: number; date: string; description: string; reference: string; amount: string; balance: string | null; duplicate: boolean }> | null
 }
 
 export interface LineView extends StatementLineRow {
@@ -199,6 +234,10 @@ export interface BankTransaction {
   voided_at: string | null
   created_at: string
   updated_at: string
+  /** List rows only. */
+  contact_name?: string
+  account_code?: string
+  account_name?: string
 }
 
 export interface BankTransactionLine {
@@ -241,6 +280,11 @@ export interface Giro {
   memo: string
   created_at: string
   updated_at: string
+  contact_name?: string
+  counter_account_code?: string
+  counter_account_name?: string
+  deposit_account_code?: string
+  deposit_account_name?: string
 }
 
 export interface GiroInput {
@@ -280,6 +324,22 @@ export const useStatementLines = (businessId: string, accountId: string, status 
     queryKey: bankKeys.lines(businessId, accountId, status),
     queryFn: ({ signal }) => api.get<LineView[]>(biz(businessId, `/bank-accounts/${accountId}/statement-lines`), { status: status || undefined, limit: 1000 }, signal),
   })
+
+/** Statement lines newest first, one page at a time. */
+export const useStatementPage = (businessId: string, accountId: string, offset: number, limit = STATEMENT_PAGE) =>
+  useQuery({
+    queryKey: [...bankKeys.lines(businessId, accountId, ''), 'page', offset, limit],
+    queryFn: ({ signal }) => api.get<LinePage>(biz(businessId, `/bank-accounts/${accountId}/statement-lines`), { paged: 1, order: 'desc', limit, offset }, signal),
+    placeholderData: (prev) => prev,
+  })
+
+/** Lines per inbox page. */
+export const STATEMENT_PAGE = 100
+
+/** Range shown on a page ("1–100") and whether there are pages before and after. */
+export function pageRange(offset: number, count: number, total: number): { from: number; to: number; prev: boolean; next: boolean } {
+  return { from: count ? offset + 1 : 0, to: offset + count, prev: offset > 0, next: offset + count < total }
+}
 
 export const useBookLines = (businessId: string, accountId: string, enabled = true) =>
   useQuery({

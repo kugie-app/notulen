@@ -129,6 +129,8 @@ func overdueSource(ctx context.Context, q dbx.Querier) ([]app.Action, error) {
 		Key: "expenses_overdue", Kind: "expenses_overdue", Tone: "negative", Priority: 10, Count: n, Amount: &total, DueDate: oldest,
 		Title:  fmt.Sprintf("%d biaya lewat jatuh tempo", n),
 		Detail: "Total Rp " + export.FormatAmount(total, 0, "id"), Label: "Bayar",
+		TitleEn:  fmt.Sprintf("%d overdue %s", n, map[bool]string{true: "expense", false: "expenses"}[n == 1]),
+		DetailEn: "Total Rp " + export.FormatAmount(total, 0, "en"), LabelEn: "Pay",
 		Entity: "expense", Path: "/expenses?status=open", Module: tenancy.ModExpenses,
 	}}, nil
 }

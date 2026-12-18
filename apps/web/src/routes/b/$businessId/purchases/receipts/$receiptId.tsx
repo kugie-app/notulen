@@ -4,7 +4,7 @@ import { Amount, Button, Card, EmptyState, PageContent, PageSpinner, Table, TBod
 import { ConfirmAction, CrumbLink, Facts, PurchasesCrumb, StatusBadge } from '../../../../../components/purchases/common'
 import { can } from '../../../../../lib/grants'
 import { useWarehouseOptions } from '../../../../../lib/inventory'
-import { usePurchaseDoc, type Receipt } from '../../../../../lib/purchases'
+import { differentUnit, usePurchaseDoc, type Receipt } from '../../../../../lib/purchases'
 import { formatQty } from '../../../../../lib/qty'
 import { useBusiness } from '../../../../../lib/queries'
 
@@ -109,6 +109,9 @@ function ReceiptPage() {
                   </TD>
                   <TD align="right" mono muted>
                     {formatQty(l.qty_billed ?? '0', locale)}
+                    {differentUnit(l) && l.base_qty_billed != null && (
+                      <span className="block text-[11px] text-ink-faint">{t('purchases.receipt.baseQty', { n: formatQty(l.base_qty_billed, locale) })}</span>
+                    )}
                   </TD>
                   <TD align="right" mono>
                     <Amount value={l.unit_cost} symbol={false} />

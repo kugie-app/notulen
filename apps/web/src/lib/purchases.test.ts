@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { creditablePpn, differentUnit, receiptUnbilled } from './purchases'
+import { billSettlements } from '../components/purchases/BillDetail'
 import { addDays, allocationSummary, autoAllocate, billStats, isOverdue, matchesBillTab, remainingQty, statusView, sumMoney } from './purchases'
 
 describe('bill status', () => {
@@ -69,5 +71,38 @@ describe('allocation', () => {
     expect(remainingQty('10.0000', '2.5000')).toBe('7.5')
     expect(remainingQty('3', '5')).toBe('0')
     expect(remainingQty('4', null)).toBe('4')
+  })
+})
+
+describe('bill list PPN', () => {
+  it('adds creditable PPN of live bills', () => {
+    expect(creditablePpn([{ status: 'open', ppn: '110' }, { status: 'void', ppn: '50' }, { status: 'paid', ppn: '20', ppn_creditable: false }, { status: 'paid', ppn: '11.5', ppn_creditable: true }, { status: 'draft' }])).toBe('121.50')
+  })
+})
+
+describe('receipt lines', () => {
+  it('prefers the API unbilled quantity', () => {
+    expect(receiptUnbilled({ qty: '10', qty_billed: '4', qty_unbilled: '6' })).toBe('6')
+    expect(receiptUnbilled({ qty: '10', qty_billed: '4' })).toBe('6')
+    expect(receiptUnbilled({ qty: '10', qty_billed: '12', qty_unbilled: '-2' })).toBe('0')
+  })
+  it('tells when the line is in another unit', () => {
+    expect(differentUnit({ qty: '2', base_qty: '24' })).toBe(true)
+    expect(differentUnit({ qty: '2', base_qty: '2.0000' })).toBe(false)
+    expect(differentUnit({ qty: '2' })).toBe(false)
+  })
+})
+
+describe('bill settlements', () => {
+  it('drops void ones and sorts by date', () => {
+    const got = billSettlements({
+      settlements: [
+        { type: 'return', id: 'r', number: 'R-1', date: '2026-12-05', amount: '5', discount: '0', state: 'posted' },
+        { type: 'payment', id: 'p', number: 'P-1', date: '2026-12-01', amount: '10', discount: '1', state: 'posted' },
+        { type: 'deposit', id: 'd', number: 'D-1', date: '2026-12-02', amount: '3', discount: '0', state: 'void' },
+      ],
+    })
+    expect(got.map((s) => s.id)).toEqual(['p', 'r'])
+    expect(billSettlements({})).toEqual([])
   })
 })

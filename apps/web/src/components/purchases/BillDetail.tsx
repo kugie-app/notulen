@@ -1,4 +1,3 @@
-import { useQueries } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
 import { formatDate, useLocale, useT } from '@notulen/i18n'
@@ -7,7 +6,7 @@ import { api, biz } from '../../lib/api'
 import { today } from '../../lib/dates'
 import { useAccountOptions } from '../../lib/ledger'
 import { useSave } from '../../lib/mutation'
-import { purKeys, sumMoney, usePurchaseList, type Bill, type Deposit, type Payment, type PurchaseReturn } from '../../lib/purchases'
+import { purKeys, sumMoney, type Bill, type Payment } from '../../lib/purchases'
 import { Notice } from '../AuthLayout'
 import { usePayFromOptions } from './common'
 import { errorMessage } from '../../lib/errors'
@@ -87,9 +86,6 @@ function JournalLine({ label, side, value }: { label: string; side: 'D' | 'K'; v
   )
 }
 
-/** Max documents fetched one by one to find what settled a bill. */
-const SETTLE_CAP = 20
-
 export interface Settlement {
   kind: 'payment' | 'deposit' | 'return'
   id: string
@@ -98,72 +94,28 @@ export interface Settlement {
   amount: string
 }
 
-/**
- * Payments, down payment applications and returns that settled a bill.
- * GET /purchase-bills/{id} only carries the totals (paid, credited), so this
- * lists the supplier's documents and reads up to SETTLE_CAP of each.
- */
-export function useBillSettlements(businessId: string, bill: Bill) {
-  const filter = { supplier_id: bill.supplier_id, from: bill.date.slice(0, 10) }
-  const pays = usePurchaseList(businessId, 'purchase-payments', filter)
-  const deps = usePurchaseList(businessId, 'purchase-deposits', { supplier_id: bill.supplier_id })
-  const rets = usePurchaseList(businessId, 'purchase-returns', filter)
-  const pick = (rows: { id: string; status: string }[] | undefined) => (rows ?? []).filter((r) => r.status !== 'void').slice(0, SETTLE_CAP)
-  const pq = useQueries({
-    queries: pick(pays.data).map((r) => ({
-      queryKey: purKeys.doc(businessId, 'purchase-payments', r.id),
-      queryFn: ({ signal }: { signal: AbortSignal }) => api.get<Payment>(biz(businessId, `/purchase-payments/${r.id}`), undefined, signal),
-    })),
-  })
-  const dq = useQueries({
-    queries: pick(deps.data).map((r) => ({
-      queryKey: purKeys.doc(businessId, 'purchase-deposits', r.id),
-      queryFn: ({ signal }: { signal: AbortSignal }) => api.get<Deposit>(biz(businessId, `/purchase-deposits/${r.id}`), undefined, signal),
-    })),
-  })
-  const rq = useQueries({
-    queries: pick(rets.data).map((r) => ({
-      queryKey: purKeys.doc(businessId, 'purchase-returns', r.id),
-      queryFn: ({ signal }: { signal: AbortSignal }) => api.get<PurchaseReturn>(biz(businessId, `/purchase-returns/${r.id}`), undefined, signal),
-    })),
-  })
-  const pending = pays.isPending || deps.isPending || rets.isPending || [...pq, ...dq, ...rq].some((q) => q.isPending)
-  const truncated = [pays.data, deps.data, rets.data].some((d) => (d?.length ?? 0) > SETTLE_CAP)
-  const items: Settlement[] = []
-  for (const q of pq) {
-    const p = q.data
-    if (!p || p.status === 'void') continue
-    for (const a of p.allocations ?? []) if (a.bill_id === bill.id) items.push({ kind: 'payment', id: p.id, number: p.number, date: p.date, amount: sumMoney([a.amount, a.discount]) })
-  }
-  for (const q of dq) {
-    const d = q.data
-    if (!d || d.status === 'void') continue
-    for (const a of d.applications ?? []) if (a.bill_id === bill.id) items.push({ kind: 'deposit', id: d.id, number: d.number, date: a.date, amount: a.amount })
-  }
-  for (const q of rq) {
-    const r = q.data
-    if (r && r.status !== 'void' && r.bill_id === bill.id) items.push({ kind: 'return', id: r.id, number: r.number, date: r.date, amount: r.applied_to_bill })
-  }
-  items.sort((a, b) => a.date.localeCompare(b.date))
-  return { items, pending, truncated }
+/** Payments, down payment applications and returns that settled a bill (from GET /purchase-bills/{id}). */
+export function billSettlements(bill: Pick<Bill, 'settlements'>): Settlement[] {
+  return (bill.settlements ?? [])
+    .filter((s) => s.state !== 'void')
+    .map((s) => ({ kind: s.type, id: s.id, number: s.number, date: s.date, amount: s.amount }))
+    .sort((a, b) => a.date.localeCompare(b.date))
 }
 
 /** List of what settled the bill, under the totals. */
 export function BillSettlements({ businessId, bill }: { businessId: string; bill: Bill }) {
   const t = useT()
   const { locale } = useLocale()
-  const s = useBillSettlements(businessId, bill)
+  const items = useMemo(() => billSettlements(bill), [bill])
   const settled = useMemo(() => sumMoney([bill.paid, bill.credited]), [bill.paid, bill.credited])
-  if (!toCents(settled) && !s.items.length) return null
+  if (!toCents(settled) && !items.length) return null
   return (
     <div className="flex flex-col gap-2 rounded-[10px] border border-border p-4">
       <p className="text-[13px] font-medium text-ink">{t('purchases.settle.title')}</p>
-      {s.pending ? (
-        <p className="text-[12px] text-ink-faint">{t('common.loading')}</p>
-      ) : s.items.length === 0 ? (
+      {items.length === 0 ? (
         <p className="text-[12px] text-ink-faint">{t('purchases.settle.none')}</p>
       ) : (
-        s.items.map((x) => (
+        items.map((x) => (
           <div key={`${x.kind}-${x.id}-${x.date}`} className="flex items-baseline gap-3 text-[13px]">
             <span className="w-24 shrink-0 text-ink-dim">{formatDate(x.date, locale)}</span>
             <span className="w-28 shrink-0 text-ink-faint">{t(`purchases.settle.${x.kind}`)}</span>
@@ -185,7 +137,6 @@ export function BillSettlements({ businessId, bill }: { businessId: string; bill
           </div>
         ))
       )}
-      {s.truncated && <p className="text-[11px] text-ink-faint">{t('purchases.settle.truncated', { n: SETTLE_CAP })}</p>}
     </div>
   )
 }

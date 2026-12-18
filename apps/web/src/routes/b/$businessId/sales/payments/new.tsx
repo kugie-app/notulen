@@ -25,7 +25,7 @@ import { InvoiceStatusBadge, useBankOptions, useCustomerOptions } from '../../..
 import { api, biz } from '../../../../../lib/api'
 import { today } from '../../../../../lib/dates'
 import { useSave } from '../../../../../lib/mutation'
-import { PAYMENT_METHODS, salesKeys, useInvoice, useInvoices, withholdingAmount, type InvoiceRow, type Payment, type PaymentInput, type PaymentMethod } from '../../../../../lib/sales'
+import { PAYMENT_METHODS, pphBaseLeft, salesKeys, useInvoice, useInvoices, withholdingAmount, type InvoiceRow, type Payment, type PaymentInput, type PaymentMethod } from '../../../../../lib/sales'
 import { formatRate, useTaxes } from '../../../../../lib/tax'
 
 export const Route = createFileRoute('/b/$businessId/sales/payments/new')({
@@ -262,11 +262,12 @@ function InvoiceLine({
     if (('tax_id' in p || 'base' in p) && rate && wh.base) wh.amount = withholdingAmount(wh.base, rate)
     onChange({ wh })
   }
-  // Base defaults to the invoice DPP once the invoice is loaded.
+  // Base defaults to the invoice DPP less the bases already withheld on earlier payments.
   useEffect(() => {
     if (row.wh.on && !row.wh.base && detail.data) {
+      const base = pphBaseLeft(detail.data.dpp, detail.data.settlements)
       const rate = pph.find((x) => x.id === row.wh.tax_id)?.rate
-      onChange({ wh: { ...row.wh, base: detail.data.dpp, amount: rate ? withholdingAmount(detail.data.dpp, rate) : row.wh.amount } })
+      onChange({ wh: { ...row.wh, base, amount: rate ? withholdingAmount(base, rate) : row.wh.amount } })
     }
   }, [detail.data, row.wh, pph, onChange])
 

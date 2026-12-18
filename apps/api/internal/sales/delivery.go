@@ -42,6 +42,8 @@ type Delivery struct {
 	State           string     `json:"state"`  // posted, void
 	Status          string     `json:"status"` // posted, partially_invoiced, invoiced, void
 	Lines           []Line     `json:"lines"`
+	// Progress is how much of each line was invoiced and what is left.
+	Progress []LineRemaining `json:"progress"`
 }
 
 // warehouseFor picks the line's warehouse, else the document's, else the default.
@@ -202,11 +204,12 @@ func GetDelivery(ctx context.Context, q dbx.Querier, id uuid.UUID) (*Delivery, e
 		return nil, err
 	}
 	x.Status = x.State
+	rem, err := deliveryRemaining(ctx, q, x.Lines, uuid.Nil)
+	if err != nil {
+		return nil, err
+	}
+	x.Progress = lineRemaining(x.Lines, rem)
 	if x.State == "posted" {
-		rem, err := deliveryRemaining(ctx, q, x.Lines, uuid.Nil)
-		if err != nil {
-			return nil, err
-		}
 		x.Status = progress("posted", x.Lines, rem, "invoiced")
 	}
 	return x, nil

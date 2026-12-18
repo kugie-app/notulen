@@ -7,7 +7,7 @@ import { useContactOptions } from '../../lib/contacts'
 import { today as todayIso } from '../../lib/dates'
 import { useWarehouseOptions } from '../../lib/inventory'
 import { useSave } from '../../lib/mutation'
-import { addDays, noDiscount, purKeys, remainingQty, type Bill, type Discount, type Order, type Receipt } from '../../lib/purchases'
+import { addDays, noDiscount, purKeys, receiptUnbilled, remainingQty, type Bill, type Discount, type Order, type Receipt } from '../../lib/purchases'
 import { formatRate, useTaxes, type CalcRequest, type Tax, type TaxAmount } from '../../lib/tax'
 import { Notice } from '../AuthLayout'
 import { CrumbLink, FieldGroupTitle, PurchasesCrumb, StatusBadge, SupplierPicker, useTaxCalc } from './common'
@@ -99,7 +99,7 @@ function linesFromReceipt(r: Receipt, o: Order | undefined, taxes: Map<string, T
         receipt_line_id: l.id ?? null,
         order_line_id: l.order_line_id,
         description: l.description,
-        qty: remainingQty(l.qty, l.qty_billed),
+        qty: receiptUnbilled(l),
         unit_id: l.unit_id,
         unit_price: ol ? ol.unit_price : l.unit_cost,
       }

@@ -107,6 +107,9 @@ type Bill struct {
 	Taxes                 []tax.TaxAmount `json:"taxes"`
 	// Withholdings: on input, only tax_id, slip_number and slip_date are read.
 	Withholdings []Withholding `json:"withholdings"`
+	// Settlements are the payments, down payments and returns on the bill
+	// (response only).
+	Settlements []Settlement `json:"settlements"`
 }
 
 type receiptLineRef struct {
@@ -847,6 +850,9 @@ func GetBill(ctx context.Context, q dbx.Querier, id uuid.UUID) (Bill, error) {
 	}
 	for _, w := range ws {
 		bill.Withholdings = append(bill.Withholdings, w.Withholding)
+	}
+	if bill.Settlements, err = BillSettlements(ctx, q, id); err != nil {
+		return bill, err
 	}
 	return bill, nil
 }

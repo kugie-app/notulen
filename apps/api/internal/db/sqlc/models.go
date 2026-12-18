@@ -40,12 +40,16 @@ type AccountMapping struct {
 }
 
 type ActionState struct {
-	BusinessID   uuid.UUID  `json:"business_id"`
-	Key          string     `json:"key"`
-	SnoozedUntil *time.Time `json:"snoozed_until"`
-	DismissedAt  *time.Time `json:"dismissed_at"`
-	UpdatedBy    *uuid.UUID `json:"updated_by"`
-	UpdatedAt    time.Time  `json:"updated_at"`
+	BusinessID   uuid.UUID       `json:"business_id"`
+	Key          string          `json:"key"`
+	SnoozedUntil *time.Time      `json:"snoozed_until"`
+	DismissedAt  *time.Time      `json:"dismissed_at"`
+	UpdatedBy    *uuid.UUID      `json:"updated_by"`
+	UpdatedAt    time.Time       `json:"updated_at"`
+	Status       string          `json:"status"`
+	LastSeenAt   *time.Time      `json:"last_seen_at"`
+	ResolvedAt   *time.Time      `json:"resolved_at"`
+	Snapshot     json.RawMessage `json:"snapshot"`
 }
 
 type AssetCategory struct {

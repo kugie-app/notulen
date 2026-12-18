@@ -37,17 +37,30 @@ func init() {
 
 func rp(d money.D) string { return "Rp " + export.FormatAmount(d, 0, "id") }
 
+func rpEn(d money.D) string { return "Rp " + export.FormatAmount(d, 0, "en") }
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
 // overdue builds one action from per-contact overdue amounts.
 func overdue(kind string, contacts map[uuid.UUID]bool, total money.D, oldest time.Time, today time.Time) []app.Action {
 	if len(contacts) == 0 {
 		return nil
 	}
 	a := app.Action{Key: kind, Kind: kind, Tone: "negative", Priority: 10, Count: len(contacts), Amount: &total, DueDate: &oldest,
-		Detail: "Total " + rp(total) + fmt.Sprintf(", tertua %d hari", int(today.Sub(oldest).Hours()/24))}
+		Detail:   "Total " + rp(total) + fmt.Sprintf(", tertua %d hari", int(today.Sub(oldest).Hours()/24)),
+		DetailEn: "Total " + rpEn(total) + fmt.Sprintf(", oldest %d days", int(today.Sub(oldest).Hours()/24))}
+	n := len(contacts)
 	if kind == "receivables_overdue" {
-		a.Title, a.Label, a.Path, a.Module = fmt.Sprintf("%d pelanggan lewat jatuh tempo", len(contacts)), "Ingatkan", "/sales/invoices?status=overdue", tenancy.ModSales
+		a.Title, a.Label, a.Path, a.Module = fmt.Sprintf("%d pelanggan lewat jatuh tempo", n), "Ingatkan", "/sales/invoices?status=overdue", tenancy.ModSales
+		a.TitleEn, a.LabelEn = fmt.Sprintf("%d %s overdue", n, plural(n, "customer", "customers")), "Remind"
 	} else {
-		a.Title, a.Label, a.Path, a.Module = fmt.Sprintf("%d utang ke supplier lewat jatuh tempo", len(contacts)), "Bayar", "/purchases/bills?overdue=true", tenancy.ModPurchases
+		a.Title, a.Label, a.Path, a.Module = fmt.Sprintf("%d utang ke supplier lewat jatuh tempo", n), "Bayar", "/purchases/bills?overdue=true", tenancy.ModPurchases
+		a.TitleEn, a.LabelEn = fmt.Sprintf("%d supplier %s overdue", n, plural(n, "bill", "bills")), "Pay"
 	}
 	return []app.Action{a}
 }
@@ -112,7 +125,9 @@ func PaymentClaims(ctx context.Context, q dbx.Querier) ([]app.Action, error) {
 	}
 	return []app.Action{{Key: "payment_claims", Kind: "payment_claims", Tone: "warning", Priority: 10, Count: n, Amount: &total, DueDate: oldest,
 		Title: fmt.Sprintf("%d konfirmasi pembayaran dari pelanggan", n), Detail: "Total " + rp(total) + ", cek mutasi bank lalu terima",
-		Label: "Periksa", Entity: "payment_claim", Path: "/sales/payment-claims", Module: tenancy.ModSales}}, nil
+		TitleEn:  fmt.Sprintf("%d payment %s from customers", n, plural(n, "confirmation", "confirmations")),
+		DetailEn: "Total " + rpEn(total) + ", check the bank statement, then accept",
+		Label:    "Periksa", LabelEn: "Review", Entity: "payment_claim", Path: "/sales/payment-claims", Module: tenancy.ModSales}}, nil
 }
 
 var idMonths = []string{"", "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"}
@@ -143,7 +158,8 @@ func VATPeriodDue(ctx context.Context, q dbx.Querier) ([]app.Action, error) {
 	month := idMonths[p.Start.Month()] + " " + fmt.Sprint(p.Start.Year())
 	return []app.Action{{Key: "vat_period_due:" + p.String(), Kind: "vat_period_due", Tone: "warning", Priority: 30, DueDate: &due,
 		Title: "Laporkan PPN " + month, Detail: "Ekspor faktur ke Coretax, cocokkan pajak masukan, lalu tutup masa PPN",
-		Label: "Buka rekap PPN", Entity: "vat_period", Path: "/tax/vat/" + p.String(), Module: tenancy.ModTax}}, nil
+		TitleEn: "Report VAT for " + p.Start.Format("January 2006"), DetailEn: "Export tax invoices to Coretax, check input VAT, then close the VAT period",
+		Label: "Buka rekap PPN", LabelEn: "Open VAT summary", Entity: "vat_period", Path: "/tax/vat/" + p.String(), Module: tenancy.ModTax}}, nil
 }
 
 // WithholdingSlipsMissing counts PPh withheld on bills and expenses that
@@ -167,5 +183,7 @@ func WithholdingSlipsMissing(ctx context.Context, q dbx.Querier) ([]app.Action, 
 	}
 	return []app.Action{{Key: "withholding_slips_missing", Kind: "withholding_slips_missing", Tone: "neutral", Priority: 30, Count: n, Amount: &total, DueDate: oldest,
 		Title: fmt.Sprintf("%d potongan PPh belum ada nomor bukti potong", n), Detail: "Total " + rp(total) + ", ekspor BPPU ke Coretax lalu catat nomornya",
-		Label: "Lengkapi", Path: "/tax/pph?missing_slip=1", Module: tenancy.ModTax}}, nil
+		TitleEn:  fmt.Sprintf("%d PPh %s without a withholding slip number", n, plural(n, "withholding", "withholdings")),
+		DetailEn: "Total " + rpEn(total) + ", export the slips to Coretax, then record their numbers",
+		Label:    "Lengkapi", LabelEn: "Complete", Path: "/tax/pph?missing_slip=1", Module: tenancy.ModTax}}, nil
 }

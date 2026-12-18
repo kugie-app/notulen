@@ -181,9 +181,14 @@ type PublicLine struct {
 	Unit        string  `json:"unit"`
 	UnitPrice   money.D `json:"unit_price"`
 	Discount    money.D `json:"discount"`
-	DPP         money.D `json:"dpp"`
-	PPN         money.D `json:"ppn"`
-	Total       money.D `json:"total"`
+	// Subtotal is the line amount before tax and before the document
+	// discount (qty x price - line discount, tax taken out when prices
+	// include tax).
+	Subtotal money.D `json:"subtotal"`
+	DPP      money.D `json:"dpp"`
+	OtherDPP money.D `json:"other_dpp"`
+	PPN      money.D `json:"ppn"`
+	Total    money.D `json:"total"`
 }
 
 // PublicInvoice is GET /public/invoices/{token}.
@@ -280,7 +285,7 @@ func (h *handlers) publicInvoice(w http.ResponseWriter, r *http.Request) error {
 	iv.Lines = []PublicLine{}
 	for _, l := range inv.Lines {
 		iv.Lines = append(iv.Lines, PublicLine{Description: l.Description, Qty: l.Qty, Unit: units[nz(l.UnitID)], UnitPrice: l.UnitPrice,
-			Discount: l.LineDiscount, DPP: l.DPP, PPN: l.PPN, Total: l.Total})
+			Discount: l.LineDiscount, Subtotal: preTaxSubtotal(l, inv.inclusive()), DPP: l.DPP, OtherDPP: l.OtherDPP, PPN: l.PPN, Total: l.Total})
 	}
 	iv.Subtotal, iv.Discount, iv.DPP, iv.OtherDPP, iv.PPN, iv.PPnBM = inv.Subtotal, inv.DiscountTotal, inv.DPP, inv.OtherDPP, inv.PPN, inv.PPnBM
 	iv.Total, iv.PaidAmount, iv.Balance = inv.Total, inv.PaidAmount, inv.Balance
@@ -638,4 +643,12 @@ func (h *handlers) rejectClaim(w http.ResponseWriter, r *http.Request) error {
 	}
 	httpjson.OK(w, map[string]string{"status": "rejected"})
 	return nil
+}
+
+// preTaxSubtotal is a line's amount before tax and the document discount.
+func preTaxSubtotal(l Line, inclusive bool) money.D {
+	if !inclusive {
+		return l.Gross.Sub(l.LineDiscount)
+	}
+	return exclusiveBeforeDocDiscount(l, true)
 }

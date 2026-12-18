@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -774,6 +775,11 @@ func (h *handlers) listDeposits(w http.ResponseWriter, r *http.Request) error {
 	if p.contactID != nil {
 		args = append(args, *p.contactID)
 		where = " AND d.contact_id = $2"
+	}
+	if p.search != "" {
+		args = append(args, "%"+p.search+"%")
+		n := strconv.Itoa(len(args))
+		where += " AND (d.number ILIKE $" + n + " OR d.notes ILIKE $" + n + " OR EXISTS (SELECT 1 FROM contacts c WHERE c.id = d.contact_id AND c.name ILIKE $" + n + "))"
 	}
 	if r.URL.Query().Get("open") == "true" {
 		where += " AND d.state = 'posted' AND d.amount > COALESCE((SELECT sum(amount) FROM sales_deposit_applications a WHERE a.deposit_id = d.id AND a.state = 'posted'), 0)"

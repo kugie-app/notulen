@@ -37,6 +37,10 @@ export interface DocRow {
   total: string
   /** Bills: what is still owed. Deposits: what is left. */
   balance?: string | null
+  /** Bills: tax base, PPN and whether that PPN is creditable. */
+  dpp?: string | null
+  ppn?: string | null
+  ppn_creditable?: boolean | null
 }
 
 export interface OrderLine {
@@ -93,8 +97,13 @@ export interface ReceiptLine {
   base_qty?: string
   unit_cost: string
   total?: string
+  /** Billed so far, in the line's unit. */
   qty_billed?: string
   value_billed?: string
+  /** Response only: billed and still to bill, in base units and in the line's unit. */
+  base_qty_billed?: string
+  qty_unbilled?: string
+  base_qty_unbilled?: string
 }
 
 export interface Receipt {
@@ -189,6 +198,26 @@ export interface Bill {
   lines: BillLine[]
   taxes: TaxAmount[] | null
   withholdings: Withholding[] | null
+  /** Payments, down payments and returns on the bill (response only). */
+  settlements?: BillSettlement[]
+}
+
+/** One thing that settled a bill. id is the document to open. */
+export interface BillSettlement {
+  type: 'payment' | 'deposit' | 'return'
+  id: string
+  application_id?: string
+  number: string
+  date: string
+  /** Cleared on the bill, early-payment discount included. */
+  amount: string
+  discount: string
+  state: 'posted' | 'void' | string
+}
+
+/** PPN masukan in a list of bill rows: live bills whose PPN is creditable. */
+export function creditablePpn(rows: Array<Pick<DocRow, 'status' | 'ppn' | 'ppn_creditable'>>): string {
+  return sumMoney(rows.filter((r) => r.status !== 'void' && r.ppn_creditable !== false).map((r) => r.ppn ?? '0'))
 }
 
 export interface WithholdingRow extends Withholding {
@@ -565,6 +594,16 @@ export function remainingQty(ordered: string, done: string | null | undefined): 
   if (r <= 0n) return '0'
   const frac = (r % 10000n).toString().padStart(4, '0').replace(/0+$/, '')
   return `${r / 10000n}${frac ? '.' + frac : ''}`
+}
+
+/** What of a receipt line is still to bill, in the line's unit (the API's qty_unbilled when present). */
+export function receiptUnbilled(l: Pick<ReceiptLine, 'qty' | 'qty_billed' | 'qty_unbilled'>): string {
+  return l.qty_unbilled != null ? remainingQty(l.qty_unbilled, '0') : remainingQty(l.qty, l.qty_billed)
+}
+
+/** True when a receipt line is in another unit than the item's base unit. */
+export function differentUnit(l: Pick<ReceiptLine, 'qty' | 'base_qty'>): boolean {
+  return l.base_qty != null && remainingQty(l.base_qty, '0') !== remainingQty(l.qty, '0')
 }
 
 /** A blank money string from the API ("0", "0.00") reads as empty in forms. */

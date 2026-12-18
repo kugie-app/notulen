@@ -29,6 +29,7 @@ describe('actions', () => {
     expect(actionState({})).toBe('open')
     expect(actionState({ snoozed_until: '2026-12-20' })).toBe('snoozed')
     expect(actionState({ dismissed: true, snoozed_until: '2026-12-20' })).toBe('dismissed')
+    expect(actionState({ done: true, dismissed: true })).toBe('done')
   })
   it('computes age chips', () => {
     expect(daysUntil('2026-12-20', '2026-12-18')).toBe(2)

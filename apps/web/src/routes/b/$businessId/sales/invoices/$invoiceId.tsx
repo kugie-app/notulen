@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react'
-import { useQueries } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { formatDate, hasKey, useLocale, useT } from '@notulen/i18n'
 import { Badge, Breadcrumb, Button, buttonClasses, Card, DateInput, EmptyState, formatIDR, PageContent, PageSpinner, toCents, TextField, TopBar, useToast } from '@notulen/ui'
@@ -15,14 +14,12 @@ import { useBusiness } from '../../../../../lib/queries'
 import {
   publicInvoiceUrl,
   salesKeys,
+  settlementEvents,
   useClaims,
-  useDeposits,
   useInvoice,
-  usePayments,
-  useReturns,
   type Invoice,
-  type Payment,
   type PaymentClaim,
+  type SettlementEvent,
 } from '../../../../../lib/sales'
 
 export const Route = createFileRoute('/b/$businessId/sales/invoices/$invoiceId')({ component: InvoicePage })
@@ -282,66 +279,26 @@ function fakturLabel(t: ReturnType<typeof useT>, status: string): string {
   return hasKey(key) ? t(key) : status
 }
 
-interface Event {
-  date: string
-  title: string
-  detail?: string
-  to?: { kind: 'payment' | 'return' | 'deposit'; id: string }
-  done: boolean
-}
+type Event = SettlementEvent
 
 /**
- * The invoice's history: issued, sent, opened, payments, deposits used and
- * returns. There is no per-invoice payment endpoint, so payments are found
- * among the customer's recent payments (see the API gaps in the report).
+ * The invoice's history: issued, sent, opened, then the payments, deposits
+ * used, returns and pending claims the API lists in invoice.settlements.
  */
 function InvoiceHistory({ businessId, invoice }: { businessId: string; invoice: Invoice }) {
   const t = useT()
-  const { locale } = useLocale()
   const posted = invoice.state !== 'draft'
-  const payments = usePayments(businessId, { contact_id: invoice.contact_id, from: invoice.date, limit: 20 })
-  const details = useQueries({
-    queries: (posted ? (payments.data ?? []) : []).slice(0, 20).map((p) => ({
-      queryKey: salesKeys.one(businessId, 'payments', p.id),
-      queryFn: ({ signal }: { signal: AbortSignal }) => api.get<Payment>(biz(businessId, `/sales/payments/${p.id}`), undefined, signal),
-      staleTime: 30_000,
-    })),
-  })
-  const deposits = useDeposits(businessId, { contact_id: invoice.contact_id }, posted)
-  const returns = useReturns(businessId, { contact_id: invoice.contact_id })
   const events = useMemo(() => {
     const out: Event[] = [{ date: invoice.date, title: t(posted ? 'sales.history.issued' : 'sales.history.drafted'), done: true }]
     if (invoice.last_sent_at) out.push({ date: invoice.last_sent_at, title: t('sales.history.sent'), done: true })
     if (invoice.first_viewed_at) out.push({ date: invoice.first_viewed_at, title: t('sales.history.viewed'), done: true })
-    for (const d of details) {
-      const p = d.data
-      if (!p) continue
-      for (const l of p.lines ?? []) {
-        if (l.invoice_id !== invoice.id) continue
-        out.push({
-          date: p.date,
-          title: t('sales.history.payment', { amount: formatIDR(l.amount), number: p.number }),
-          detail: p.state === 'void' ? statusLabel(t, 'void') : (toCents(l.withholding ?? '0') ?? 0n) > 0n ? t('sales.history.withheld', { amount: formatIDR(l.withholding ?? '0') }) : undefined,
-          to: { kind: 'payment', id: p.id },
-          done: p.state !== 'void',
-        })
-      }
-    }
-    for (const d of deposits.data ?? []) {
-      for (const a of d.applications ?? []) {
-        if (a.invoice_id !== invoice.id) continue
-        out.push({ date: a.date, title: t('sales.history.deposit', { amount: formatIDR(a.amount), number: d.number }), to: { kind: 'deposit', id: d.id }, done: a.state !== 'void' })
-      }
-    }
-    for (const r of returns.data ?? []) {
-      if (r.invoice_id !== invoice.id) continue
-      out.push({ date: r.date, title: t('sales.history.return', { amount: formatIDR(r.total), number: r.number }), to: { kind: 'return', id: r.id }, done: r.state !== 'void' })
-    }
+    out.push(...settlementEvents(invoice.settlements, t))
     if (invoice.status === 'paid') out.push({ date: '9999', title: t('sales.history.paid'), done: true })
     else if (posted && invoice.state !== 'void') out.push({ date: '9999', title: t('sales.history.waiting'), done: false })
     if (invoice.state === 'void') out.push({ date: '9999', title: statusLabel(t, 'void'), done: true })
     return out.sort((a, b) => a.date.localeCompare(b.date))
-  }, [invoice, details, deposits.data, returns.data, posted, t])
+  }, [invoice, posted, t])
+  const { locale } = useLocale()
 
   return (
     <Card title={t('sales.history')} padded>

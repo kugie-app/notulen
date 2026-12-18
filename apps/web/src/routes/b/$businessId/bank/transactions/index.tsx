@@ -2,8 +2,7 @@ import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { formatDate, useLocale, useT } from '@notulen/i18n'
 import { Amount, Badge, buttonClasses, DateRangePicker, EmptyState, PageContent, PageSpinner, SegmentedControl, Table, TBody, TD, TH, THead, TopBar, TR } from '@notulen/ui'
 import { BankCrumb, BankTabs, useAccountLabel, VoidBadge } from '../../../../../components/bank/BankCommon'
-import { useBankTransactions, type TxKind } from '../../../../../lib/bank'
-import { useContactOptions } from '../../../../../lib/contacts'
+import { accountText, useBankTransactions, type TxKind } from '../../../../../lib/bank'
 import { rangeSearch, withMonthDefault } from '../../../../../lib/dates'
 import { can } from '../../../../../lib/grants'
 import { useBusiness } from '../../../../../lib/queries'
@@ -29,7 +28,6 @@ function Transactions() {
   const grants = useBusiness(businessId).data?.grants
   const q = useBankTransactions(businessId, from, to, kind)
   const accountLabel = useAccountLabel(businessId)
-  const contacts = useContactOptions(businessId)
   const rows = q.data ?? []
   return (
     <>
@@ -91,9 +89,9 @@ function Transactions() {
                       <TD>
                         <Badge tone={r.kind === 'receive' ? 'positive' : 'neutral'}>{t(`bank.tx.kind.${r.kind}`)}</Badge>
                       </TD>
-                      <TD className="max-w-[220px] truncate">{accountLabel(r.account_id)}</TD>
+                      <TD className="max-w-[220px] truncate">{accountText(r.account_code, r.account_name) || accountLabel(r.account_id)}</TD>
                       <TD className="max-w-[200px] truncate" muted>
-                        {r.contact_id ? (contacts.byId.get(r.contact_id)?.name ?? '…') : '–'}
+                        {r.contact_name || '–'}
                       </TD>
                       <TD align="right" mono>
                         {r.voided_at ? <VoidBadge /> : <Amount value={r.total} className={r.kind === 'receive' ? 'text-positive' : ''} />}

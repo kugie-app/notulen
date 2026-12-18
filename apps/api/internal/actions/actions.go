@@ -52,6 +52,9 @@ type View struct {
 	app.Action
 	SnoozedUntil *time.Time `json:"snoozed_until,omitempty"`
 	Dismissed    bool       `json:"dismissed,omitempty"`
+	// Done and ResolvedAt are set in the done list (GET /actions?status=done).
+	Done       bool       `json:"done,omitempty"`
+	ResolvedAt *time.Time `json:"resolved_at,omitempty"`
 }
 
 // List returns the actions for the business in ctx. With all, snoozed and
@@ -61,6 +64,10 @@ func List(ctx context.Context, q dbx.Querier, all bool) ([]View, error) {
 	if err != nil {
 		return nil, err
 	}
+	return withStates(ctx, q, list, all)
+}
+
+func withStates(ctx context.Context, q dbx.Querier, list []app.Action, all bool) ([]View, error) {
 	states, err := sqlc.New(q).ListActionStates(ctx, tenancy.From(ctx).ID)
 	if err != nil {
 		return nil, err
@@ -132,12 +139,35 @@ func userID(b tenancy.Business) *uuid.UUID {
 // member may call them; each action is shown only to callers who may view
 // its module.
 func Mount(r chi.Router, d *app.Deps) {
+	// GET /actions: open actions; all=true adds snoozed and dismissed ones;
+	// status=done lists the ones resolved in the last 7 days. lang=en|id
+	// picks the language of title, detail and label (default: the
+	// business locale). Every call records what is open so keys that
+	// disappear can be listed as done.
 	r.Method("GET", "/actions", httpjson.Handler(func(w http.ResponseWriter, r *http.Request) error {
-		out, err := List(r.Context(), d.Pool, r.URL.Query().Get("all") == "true")
+		ctx := r.Context()
+		qv := r.URL.Query()
+		lang := Lang(ctx, qv.Get("lang"))
+		list, err := app.CollectActions(ctx, d.Pool)
 		if err != nil {
 			return err
 		}
-		httpjson.OK(w, out)
+		if err := dbx.WithTx(ctx, d.Pool, func(tx pgx.Tx) error { return Track(ctx, tx, list) }); err != nil {
+			d.Log.WarnContext(ctx, "action history not recorded", "err", err)
+		}
+		var out []View
+		switch qv.Get("status") {
+		case "done":
+			out, err = Done(ctx, d.Pool)
+		case "", "open":
+			out, err = withStates(ctx, d.Pool, list, qv.Get("all") == "true")
+		default:
+			return httpjson.Invalid(map[string]string{"status": "invalid"})
+		}
+		if err != nil {
+			return err
+		}
+		httpjson.OK(w, Localize(out, lang))
 		return nil
 	}))
 	type keyReq struct {
@@ -196,7 +226,8 @@ func Mount(r chi.Router, d *app.Deps) {
 }
 
 type mcpIn struct {
-	IncludeSnoozed bool `json:"include_snoozed,omitempty" jsonschema:"Also list snoozed and dismissed items"`
+	IncludeSnoozed bool   `json:"include_snoozed,omitempty" jsonschema:"Also list snoozed and dismissed items"`
+	Lang           string `json:"lang,omitempty" jsonschema:"Language of titles and details: id or en (default: the business locale)"`
 }
 
 func mcpGetActions(ctx context.Context, d *app.Deps, in mcpIn) (map[string]any, error) {
@@ -204,5 +235,5 @@ func mcpGetActions(ctx context.Context, d *app.Deps, in mcpIn) (map[string]any, 
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"today": Today().Format(datex.Layout), "actions": out}, nil
+	return map[string]any{"today": Today().Format(datex.Layout), "actions": Localize(out, Lang(ctx, in.Lang))}, nil
 }

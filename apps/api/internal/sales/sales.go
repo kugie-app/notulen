@@ -91,6 +91,7 @@ func Mount(r chi.Router, d *app.Deps) {
 		r.With(edit).Method("POST", "/quotes/{id}/state", httpjson.Handler(h.setQuoteState))
 		r.With(del).Method("POST", "/quotes/{id}/void", httpjson.Handler(h.voidQuote))
 		r.With(create).Method("POST", "/quotes/{id}/order", httpjson.Handler(h.quoteToOrder))
+		r.With(create).Method("POST", "/quotes/{id}/invoice", httpjson.Handler(h.quoteToInvoice))
 		r.With(view).Method("GET", "/quotes/{id}/pdf", httpjson.Handler(h.quotePDF))
 
 		r.With(view).Method("GET", "/orders", httpjson.Handler(h.listOrders))

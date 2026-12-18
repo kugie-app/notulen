@@ -11,7 +11,7 @@ import { useUnits, useWarehouseOptions } from '../../../../../lib/inventory'
 import { useSave } from '../../../../../lib/mutation'
 import { formatQty } from '../../../../../lib/qty'
 import { useBusiness } from '../../../../../lib/queries'
-import { salesKeys, useDelivery, useOrder, type ConvertRequest, type Delivery, type Invoice } from '../../../../../lib/sales'
+import { convertSources, salesKeys, useDelivery, useOrder, type ConvertRequest, type Delivery, type Invoice } from '../../../../../lib/sales'
 
 export const Route = createFileRoute('/b/$businessId/sales/deliveries/$deliveryId')({ component: DeliveryPage })
 
@@ -45,9 +45,7 @@ function DeliveryPage() {
   if (q.isPending) return <PageSpinner />
   if (q.error || !d) return <EmptyState title={t('error.title')} description={errorMessage(q.error, t)} />
   const posted = d.state === 'posted'
-  // The order's progress tells what of each delivered line is not invoiced yet.
-  const progress = new Map((order.data?.progress ?? []).map((p) => [p.line_id, p]))
-  const sources = (d.lines ?? []).map((line) => ({ line, remaining: line.order_line_id ? (progress.get(line.order_line_id)?.delivered_not_invoiced ?? null) : null }))
+  const sources = convertSources(d.lines, d.progress)
   const canInvoice = posted && d.status !== 'invoiced' && can(grants, 'sales', 'create')
 
   return (

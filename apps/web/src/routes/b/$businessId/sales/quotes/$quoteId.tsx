@@ -11,7 +11,7 @@ import { errorMessage } from '../../../../../lib/errors'
 import { can } from '../../../../../lib/grants'
 import { useSave } from '../../../../../lib/mutation'
 import { useBusiness } from '../../../../../lib/queries'
-import { salesKeys, useQuote, type ConvertRequest, type Invoice, type Order, type Quote } from '../../../../../lib/sales'
+import { convertSources, salesKeys, useQuote, type ConvertRequest, type Invoice, type Order, type Quote } from '../../../../../lib/sales'
 
 export const Route = createFileRoute('/b/$businessId/sales/quotes/$quoteId')({ component: QuotePage })
 
@@ -48,12 +48,9 @@ function QuotePage() {
     quietCodes: ['exceeds_remaining', 'nothing_remaining'],
     onSuccess: (o) => void navigate({ to: '/b/$businessId/sales/orders/$orderId', params: { businessId, orderId: o.id } }),
   })
-  // Quote → invoice in one step: the API converts through an order (quote → order → invoice).
+  // Quote → invoice in one step (the API links it through an order in the same transaction).
   const toInvoice = useSave({
-    mutationFn: async (req: ConvertRequest, ctx) => {
-      const o = await api.post<Order>(biz(businessId, `/sales/quotes/${quoteId}/order`), { ...req, draft: undefined }, ctx)
-      return api.post<Invoice>(biz(businessId, `/sales/orders/${o.id}/invoice`), { date: req.date, lines: [], draft: req.draft }, { idempotencyKey: `${ctx.idempotencyKey}-inv` })
-    },
+    mutationFn: (req: ConvertRequest, ctx) => api.post<Invoice>(biz(businessId, `/sales/quotes/${quoteId}/invoice`), req, ctx),
     invalidate: () => inv,
     success: 'sales.invoice.created',
     quietCodes: ['exceeds_remaining', 'nothing_remaining'],
@@ -65,7 +62,7 @@ function QuotePage() {
   const quote = q.data
   const live = quote.state === 'open' || quote.state === 'accepted'
   const convertible = live && quote.status !== 'ordered'
-  const sources = (quote.lines ?? []).map((line) => ({ line, remaining: null }))
+  const sources = convertSources(quote.lines, quote.progress)
 
   return (
     <>

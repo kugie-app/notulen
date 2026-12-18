@@ -47,29 +47,9 @@ type ImportResult struct {
 func Import(ctx context.Context, q dbx.Querier, in ImportInput) (ImportResult, error) {
 	b := tenancy.From(ctx)
 	var res ImportResult
-	if _, err := BankAccount(ctx, q, in.AccountID, "account_id"); err != nil {
+	parsed, err := parseImport(ctx, q, in)
+	if err != nil {
 		return res, err
-	}
-	format := strings.ToLower(strings.TrimSpace(in.Format))
-	if format == "" {
-		format = "auto"
-	}
-	if _, ok := statement.Profiles[format]; !ok && format != "auto" && format != "custom" {
-		return res, httpjson.Invalid(map[string]string{"format": "invalid_format"})
-	}
-	if format == "custom" && in.Mapping == nil {
-		return res, httpjson.Invalid(map[string]string{"mapping": "required"})
-	}
-	rows, xlsx, err := statement.Read(in.FileName, in.Data)
-	if err != nil {
-		return res, httpjson.Invalid(map[string]string{"file": "unreadable"})
-	}
-	parsed, err := statement.Parse(rows, format, in.Mapping, statement.Options{XLSX: xlsx, Year: in.Year})
-	if err != nil {
-		return res, httpjson.Invalid(map[string]string{"file": "header_not_found"})
-	}
-	if len(parsed.Lines) == 0 {
-		return res, httpjson.Invalid(map[string]string{"file": "no_lines"})
 	}
 	qs := sqlc.New(q)
 	var createdBy *uuid.UUID
@@ -102,6 +82,107 @@ func Import(ctx context.Context, q dbx.Querier, in ImportInput) (ImportResult, e
 	res = ImportResult{BankStatementImport: imp, Skipped: parsed.Skipped}
 	return res, audit.Record(ctx, q, audit.Entry{Action: "import", Entity: "bank_statement", EntityID: imp.ID,
 		Summary: fmt.Sprintf("%s: %d baris baru, %d duplikat", in.FileName, imported, dup)})
+}
+
+// parseImport validates the account and format and parses the file.
+func parseImport(ctx context.Context, q dbx.Querier, in ImportInput) (statement.Result, error) {
+	var parsed statement.Result
+	if _, err := BankAccount(ctx, q, in.AccountID, "account_id"); err != nil {
+		return parsed, err
+	}
+	format := strings.ToLower(strings.TrimSpace(in.Format))
+	if format == "" {
+		format = "auto"
+	}
+	if _, ok := statement.Profiles[format]; !ok && format != "auto" && format != "custom" {
+		return parsed, httpjson.Invalid(map[string]string{"format": "invalid_format"})
+	}
+	if format == "custom" && in.Mapping == nil {
+		return parsed, httpjson.Invalid(map[string]string{"mapping": "required"})
+	}
+	rows, xlsx, err := statement.Read(in.FileName, in.Data)
+	if err != nil {
+		return parsed, httpjson.Invalid(map[string]string{"file": "unreadable"})
+	}
+	parsed, err = statement.Parse(rows, format, in.Mapping, statement.Options{XLSX: xlsx, Year: in.Year})
+	if err != nil {
+		return parsed, httpjson.Invalid(map[string]string{"file": "header_not_found"})
+	}
+	if len(parsed.Lines) == 0 {
+		return parsed, httpjson.Invalid(map[string]string{"file": "no_lines"})
+	}
+	return parsed, nil
+}
+
+// PreviewLine is a parsed statement line in an import preview. Duplicate
+// means it is already imported (or repeats an earlier row of the file) and
+// would be skipped.
+type PreviewLine struct {
+	Row         int              `json:"row"`
+	Date        datex.Date       `json:"date"`
+	Description string           `json:"description"`
+	Reference   string           `json:"reference"`
+	Amount      decimal.Decimal  `json:"amount"`
+	Balance     *decimal.Decimal `json:"balance"`
+	Duplicate   bool             `json:"duplicate"`
+}
+
+// ImportPreview is what an import would do, without saving anything.
+type ImportPreview struct {
+	DryRun     bool          `json:"dry_run"`
+	FileName   string        `json:"file_name"`
+	Format     string        `json:"format"` // the detected (or chosen) format
+	HeaderRow  int           `json:"header_row"`
+	RowsRead   int           `json:"rows_read"`
+	New        int           `json:"new"`
+	Duplicates int           `json:"duplicates"`
+	Skipped    int           `json:"skipped"` // rows that were not transactions
+	Lines      []PreviewLine `json:"lines"`
+}
+
+// PreviewImport parses a statement file and reports its lines, the format
+// detected and how many are already imported. It writes nothing.
+func PreviewImport(ctx context.Context, q dbx.Querier, in ImportInput) (ImportPreview, error) {
+	out := ImportPreview{DryRun: true, FileName: in.FileName, Lines: []PreviewLine{}}
+	parsed, err := parseImport(ctx, q, in)
+	if err != nil {
+		return out, err
+	}
+	hashes := make([]string, len(parsed.Lines))
+	for i, l := range parsed.Lines {
+		hashes[i] = l.Hash
+	}
+	rows, err := q.Query(ctx, `SELECT hash FROM bank_statement_lines WHERE business_id = $1 AND account_id = $2 AND hash = ANY($3)`,
+		tenancy.From(ctx).ID, in.AccountID, hashes)
+	if err != nil {
+		return out, err
+	}
+	seen := map[string]bool{}
+	for rows.Next() {
+		var h string
+		if err := rows.Scan(&h); err != nil {
+			rows.Close()
+			return out, err
+		}
+		seen[h] = true
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return out, err
+	}
+	out.Format, out.HeaderRow, out.RowsRead, out.Skipped = parsed.Format, parsed.HeaderRow, len(parsed.Lines), parsed.Skipped
+	for _, l := range parsed.Lines {
+		dup := seen[l.Hash]
+		seen[l.Hash] = true
+		if dup {
+			out.Duplicates++
+		} else {
+			out.New++
+		}
+		out.Lines = append(out.Lines, PreviewLine{Row: l.Row, Date: datex.Of(l.Date), Description: l.Description, Reference: l.Reference,
+			Amount: l.Amount, Balance: l.Balance, Duplicate: dup})
+	}
+	return out, nil
 }
 
 func nullDec(d *decimal.Decimal) decimal.NullDecimal {
@@ -172,6 +253,9 @@ type Suggestion struct {
 	Reason    string         `json:"reason"` // amount_date, reference, rule
 	Candidate *Candidate     `json:"candidate,omitempty"`
 	Rule      *sqlc.BankRule `json:"rule,omitempty"`
+	// DaysApart is the days between the statement line and the book line
+	// (match suggestions only).
+	DaysApart *int `json:"days_apart,omitempty"`
 }
 
 func compact(s string) string {
@@ -210,14 +294,14 @@ func suggest(l sqlc.BankStatementLine, cands []Candidate, rules []sqlc.BankRule)
 		ref := mentions(l.Description, *c)
 		switch {
 		case days <= MatchWindowDays:
-			s := Suggestion{Kind: "match", Score: 90 - 10*days, Reason: "amount_date", Candidate: c}
+			s := Suggestion{Kind: "match", Score: 90 - 10*days, Reason: "amount_date", Candidate: c, DaysApart: &days}
 			if ref {
 				s.Score += 10
 				s.Reason = "reference"
 			}
 			out = append(out, s)
 		case ref && days <= 60:
-			out = append(out, Suggestion{Kind: "match", Score: 50, Reason: "reference", Candidate: c})
+			out = append(out, Suggestion{Kind: "match", Score: 50, Reason: "reference", Candidate: c, DaysApart: &days})
 		}
 	}
 	desc := strings.ToUpper(l.Description)
@@ -252,15 +336,52 @@ type LineFilter struct {
 	From, To  *time.Time
 	Limit     int
 	Offset    int
+	// Desc lists newest first (default: oldest first).
+	Desc bool
+}
+
+// LinePage is a page of statement lines (GET statement-lines?paged=1).
+type LinePage struct {
+	Items  []LineView `json:"items"`
+	Total  int        `json:"total"`
+	Limit  int        `json:"limit"`
+	Offset int        `json:"offset"`
+}
+
+func lineOrder(desc bool) string {
+	if desc {
+		return "date DESC, created_at DESC, id DESC"
+	}
+	return "date, created_at, id"
+}
+
+func effectiveLimit(l int) int {
+	if l <= 0 || l > 1000 {
+		return 200
+	}
+	return l
+}
+
+// CountLines counts the statement lines matching f (limit and offset
+// ignored).
+func CountLines(ctx context.Context, q dbx.Querier, f LineFilter) (int, error) {
+	var status *string
+	if f.Status != "" {
+		status = &f.Status
+	}
+	var n int
+	err := q.QueryRow(ctx, `SELECT count(*) FROM bank_statement_lines
+		WHERE business_id = $1 AND account_id = $2 AND ($3::text IS NULL OR status = $3)
+		  AND ($4::date IS NULL OR date >= $4) AND ($5::date IS NULL OR date <= $5)`,
+		tenancy.From(ctx).ID, f.AccountID, status, f.From, f.To).Scan(&n)
+	return n, err
 }
 
 // ListLines returns statement lines of an account with suggestions for the
 // unmatched ones and the matched book lines for the others.
 func ListLines(ctx context.Context, q dbx.Querier, f LineFilter) ([]LineView, error) {
 	b := tenancy.From(ctx)
-	if f.Limit <= 0 || f.Limit > 1000 {
-		f.Limit = 200
-	}
+	f.Limit = effectiveLimit(f.Limit)
 	var status *string
 	if f.Status != "" {
 		status = &f.Status
@@ -271,7 +392,7 @@ func ListLines(ctx context.Context, q dbx.Querier, f LineFilter) ([]LineView, er
 		FROM bank_statement_lines
 		WHERE business_id = $1 AND account_id = $2 AND ($3::text IS NULL OR status = $3)
 		  AND ($4::date IS NULL OR date >= $4) AND ($5::date IS NULL OR date <= $5)
-		ORDER BY date, created_at, id LIMIT $6 OFFSET $7`, b.ID, f.AccountID, status, f.From, f.To, f.Limit, max(f.Offset, 0))
+		ORDER BY `+lineOrder(f.Desc)+` LIMIT $6 OFFSET $7`, b.ID, f.AccountID, status, f.From, f.To, f.Limit, max(f.Offset, 0))
 	if err != nil {
 		return nil, err
 	}

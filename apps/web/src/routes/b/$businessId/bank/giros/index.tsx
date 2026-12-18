@@ -34,7 +34,6 @@ function Giros() {
   const navigate = useNavigate({ from: Route.fullPath })
   const grants = useBusiness(businessId).data?.grants
   const q = useGiros(businessId, status)
-  const contacts = useContactOptions(businessId)
   const [creating, setCreating] = useState(false)
   const [act, setAct] = useState<Act | null>(null)
   const rows = q.data ?? []
@@ -90,7 +89,7 @@ function Giros() {
                             <span className="text-[12px] text-ink-faint">{g.bank_name}</span>
                           </div>
                         </TD>
-                        <TD className="max-w-[200px] truncate">{g.contact_id ? (contacts.byId.get(g.contact_id)?.name ?? '…') : '–'}</TD>
+                        <TD className="max-w-[200px] truncate">{g.contact_name || '–'}</TD>
                         <TD muted>{formatDate(g.received_date, locale)}</TD>
                         <TD className={overdue ? 'font-medium text-warning' : 'text-ink-dim'}>{formatDate(g.due_date, locale)}</TD>
                         <TD align="right" mono>

@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import type { TFunction } from '@notulen/i18n'
+import { convertSources, isPositiveQty, pphBaseLeft, settlementEvents, type InvoiceSettlement } from './sales'
+import { publicLineAmount } from './publicInvoice'
 import { fromTaxValue, taxValue } from '../components/SalesLines'
 import { topReceivables } from '../components/SalesDashboard'
 import { recentInvoice } from './dashboard'
@@ -158,5 +161,54 @@ describe('dashboard', () => {
   it('maps invoice rows for the recent invoices card', () => {
     expect(recentInvoice(row({ status: 'awaiting_bank' })).status).toBe('claimed')
     expect(recentInvoice(row({ status: 'overdue' }))).toMatchObject({ overdue: true, status: 'overdue', due: '2026-12-31', amount: '100' })
+  })
+})
+
+describe('conversion sources', () => {
+  const lines = [{ id: 'a' }, { id: 'b' }, { id: 'c' }]
+  it('reads positive quantities', () => {
+    expect(isPositiveQty('0.5')).toBe(true)
+    expect(isPositiveQty('0.0000')).toBe(false)
+    expect(isPositiveQty('-1')).toBe(false)
+    expect(isPositiveQty(undefined)).toBe(false)
+  })
+  it('keeps only lines with something left', () => {
+    const got = convertSources(lines, [
+      { line_id: 'a', qty: '5', used: '5', remaining: '0' },
+      { line_id: 'b', qty: '5', used: '2', remaining: '3' },
+    ])
+    expect(got).toEqual([{ line: { id: 'b' }, remaining: '3' }])
+  })
+  it('offers every line when the API sent no progress', () => {
+    expect(convertSources(lines, undefined).map((x) => x.remaining)).toEqual([null, null, null])
+    expect(convertSources(null, [])).toEqual([])
+  })
+})
+
+describe('invoice settlements', () => {
+  const t = ((k: string, p?: Record<string, unknown>) => (p ? `${k} ${JSON.stringify(p)}` : k)) as unknown as TFunction
+  const s = (o: Partial<InvoiceSettlement>): InvoiceSettlement => ({ type: 'payment', id: 'p1', number: 'PAY-1', date: '2026-12-01', amount: '100', withholding: '0', withholding_base: '0', state: 'posted', ...o })
+  it('turns settlements into history lines', () => {
+    const ev = settlementEvents([s({ withholding: '2', withholding_base: '100' }), s({ type: 'deposit', id: 'd1', state: 'void' }), s({ type: 'claim', state: 'pending' })], t)
+    expect(ev[0]).toMatchObject({ to: { kind: 'payment', id: 'p1' }, done: true })
+    expect(ev[0]!.detail).toContain('sales.history.withheld')
+    expect(ev[1]).toMatchObject({ to: { kind: 'deposit', id: 'd1' }, done: false, detail: 'sales.status.void' })
+    expect(ev[2]!.done).toBe(false)
+    expect(ev[2]!.to).toBeUndefined()
+    expect(settlementEvents(undefined, t)).toEqual([])
+  })
+  it('leaves the PPh base not yet withheld on live payments', () => {
+    expect(pphBaseLeft('1000', [s({ withholding_base: '400' }), s({ withholding_base: '500', state: 'void' }), s({ type: 'return', withholding_base: '100' })])).toBe('600.00')
+    expect(pphBaseLeft('1000', [s({ withholding_base: '1500' })])).toBe('0.00')
+    expect(pphBaseLeft('1000', undefined)).toBe('1000.00')
+  })
+})
+
+describe('public invoice lines', () => {
+  const l = { total: '111', dpp: '90', subtotal: '100' }
+  it('shows the pre-tax subtotal, or the total when prices include tax', () => {
+    expect(publicLineAmount(l as never, false)).toBe('100')
+    expect(publicLineAmount(l as never, true)).toBe('111')
+    expect(publicLineAmount({ ...l, subtotal: undefined } as never, false)).toBe('90')
   })
 })
