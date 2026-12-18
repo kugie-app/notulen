@@ -56,6 +56,9 @@ type Invoice struct {
 	PublicURL     string     `json:"public_url,omitempty"`
 	FirstViewedAt *time.Time `json:"first_viewed_at"`
 	LastSentAt    *time.Time `json:"last_sent_at"`
+	// Settlements are the payments, applied down payments, returns and
+	// pending claims on this invoice (GET /invoices/{id} only).
+	Settlements []Settlement `json:"settlements,omitempty"`
 
 	shareToken string
 }
@@ -479,6 +482,9 @@ func (h *handlers) respondInvoice(w http.ResponseWriter, r *http.Request, id uui
 		return err
 	}
 	x.PublicURL = h.publicURL(x.shareToken)
+	if x.Settlements, err = InvoiceSettlements(r.Context(), h.d.Pool, id); err != nil {
+		return err
+	}
 	httpjson.Write(w, status, x)
 	return nil
 }
@@ -492,6 +498,8 @@ type InvoiceRow struct {
 	ContactID    uuid.UUID  `json:"contact_id"`
 	ContactName  string     `json:"contact_name"`
 	Reference    string     `json:"reference"`
+	DPP          money.D    `json:"dpp"`
+	PPN          money.D    `json:"ppn"`
 	Total        money.D    `json:"total"`
 	PaidAmount   money.D    `json:"paid_amount"`
 	Balance      money.D    `json:"balance"`
@@ -513,7 +521,7 @@ func ListInvoices(ctx context.Context, q dbx.Querier, p listParams) ([]InvoiceRo
 	}
 	args = append(args, p.limit, p.offset)
 	rows, err := q.Query(ctx, fmt.Sprintf(`
-		SELECT h.id, h.number, h.date, h.due_date, h.contact_id, c.name, h.reference, h.total, h.paid_amount, h.state, (%s), h.faktur_number
+		SELECT h.id, h.number, h.date, h.due_date, h.contact_id, c.name, h.reference, h.dpp, h.ppn, h.total, h.paid_amount, h.state, (%s), h.faktur_number
 		FROM sales_invoices h JOIN contacts c ON c.id = h.contact_id
 		WHERE h.business_id = $1%s ORDER BY h.date DESC, h.number DESC LIMIT $%d OFFSET $%d`, statusExpr, where, len(args)-1, len(args)), args...)
 	if err != nil {
@@ -523,7 +531,7 @@ func ListInvoices(ctx context.Context, q dbx.Querier, p listParams) ([]InvoiceRo
 	out := []InvoiceRow{}
 	for rows.Next() {
 		var x InvoiceRow
-		if err := rows.Scan(&x.ID, &x.Number, &x.Date.Time, &x.DueDate.Time, &x.ContactID, &x.ContactName, &x.Reference, &x.Total, &x.PaidAmount, &x.State, &x.Status, &x.FakturNumber); err != nil {
+		if err := rows.Scan(&x.ID, &x.Number, &x.Date.Time, &x.DueDate.Time, &x.ContactID, &x.ContactName, &x.Reference, &x.DPP, &x.PPN, &x.Total, &x.PaidAmount, &x.State, &x.Status, &x.FakturNumber); err != nil {
 			return nil, err
 		}
 		x.Balance = x.Total.Sub(x.PaidAmount)
