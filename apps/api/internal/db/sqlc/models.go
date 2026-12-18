@@ -39,6 +39,15 @@ type AccountMapping struct {
 	UpdatedAt  time.Time  `json:"updated_at"`
 }
 
+type ActionState struct {
+	BusinessID   uuid.UUID  `json:"business_id"`
+	Key          string     `json:"key"`
+	SnoozedUntil *time.Time `json:"snoozed_until"`
+	DismissedAt  *time.Time `json:"dismissed_at"`
+	UpdatedBy    *uuid.UUID `json:"updated_by"`
+	UpdatedAt    time.Time  `json:"updated_at"`
+}
+
 type AssetCategory struct {
 	ID                   uuid.UUID  `json:"id"`
 	BusinessID           uuid.UUID  `json:"business_id"`
@@ -102,6 +111,124 @@ type AuthToken struct {
 	ExpiresAt time.Time  `json:"expires_at"`
 	UsedAt    *time.Time `json:"used_at"`
 	CreatedAt time.Time  `json:"created_at"`
+}
+
+type BankReconciliation struct {
+	ID                  uuid.UUID       `json:"id"`
+	BusinessID          uuid.UUID       `json:"business_id"`
+	AccountID           uuid.UUID       `json:"account_id"`
+	StatementEndDate    time.Time       `json:"statement_end_date"`
+	StatementEndBalance decimal.Decimal `json:"statement_end_balance"`
+	Status              string          `json:"status"`
+	ClearedBalance      decimal.Decimal `json:"cleared_balance"`
+	Difference          decimal.Decimal `json:"difference"`
+	CompletedAt         *time.Time      `json:"completed_at"`
+	CreatedBy           *uuid.UUID      `json:"created_by"`
+	CreatedAt           time.Time       `json:"created_at"`
+	UpdatedAt           time.Time       `json:"updated_at"`
+}
+
+type BankReconciliationLine struct {
+	ReconciliationID uuid.UUID `json:"reconciliation_id"`
+	BusinessID       uuid.UUID `json:"business_id"`
+	JournalLineID    uuid.UUID `json:"journal_line_id"`
+}
+
+type BankRule struct {
+	ID              uuid.UUID  `json:"id"`
+	BusinessID      uuid.UUID  `json:"business_id"`
+	Name            string     `json:"name"`
+	BankAccountID   *uuid.UUID `json:"bank_account_id"`
+	Contains        string     `json:"contains"`
+	Direction       string     `json:"direction"`
+	TargetAccountID uuid.UUID  `json:"target_account_id"`
+	ContactID       *uuid.UUID `json:"contact_id"`
+	Priority        int32      `json:"priority"`
+	Active          bool       `json:"active"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+}
+
+type BankStatementImport struct {
+	ID            uuid.UUID  `json:"id"`
+	BusinessID    uuid.UUID  `json:"business_id"`
+	AccountID     uuid.UUID  `json:"account_id"`
+	AttachmentID  *uuid.UUID `json:"attachment_id"`
+	FileName      string     `json:"file_name"`
+	Format        string     `json:"format"`
+	RowsRead      int32      `json:"rows_read"`
+	RowsImported  int32      `json:"rows_imported"`
+	RowsDuplicate int32      `json:"rows_duplicate"`
+	CreatedBy     *uuid.UUID `json:"created_by"`
+	CreatedAt     time.Time  `json:"created_at"`
+}
+
+type BankStatementLine struct {
+	ID                uuid.UUID           `json:"id"`
+	BusinessID        uuid.UUID           `json:"business_id"`
+	AccountID         uuid.UUID           `json:"account_id"`
+	ImportID          *uuid.UUID          `json:"import_id"`
+	Date              time.Time           `json:"date"`
+	Description       string              `json:"description"`
+	Reference         string              `json:"reference"`
+	Amount            decimal.Decimal     `json:"amount"`
+	Balance           decimal.NullDecimal `json:"balance"`
+	Hash              string              `json:"hash"`
+	Status            string              `json:"status"`
+	CreatedSourceType string              `json:"created_source_type"`
+	CreatedSourceID   *uuid.UUID          `json:"created_source_id"`
+	CreatedAt         time.Time           `json:"created_at"`
+	UpdatedAt         time.Time           `json:"updated_at"`
+}
+
+type BankStatementMatch struct {
+	ID              uuid.UUID  `json:"id"`
+	BusinessID      uuid.UUID  `json:"business_id"`
+	StatementLineID uuid.UUID  `json:"statement_line_id"`
+	JournalLineID   uuid.UUID  `json:"journal_line_id"`
+	CreatedBy       *uuid.UUID `json:"created_by"`
+	CreatedAt       time.Time  `json:"created_at"`
+}
+
+type BankTransaction struct {
+	ID         uuid.UUID       `json:"id"`
+	BusinessID uuid.UUID       `json:"business_id"`
+	Kind       string          `json:"kind"`
+	Number     string          `json:"number"`
+	Date       time.Time       `json:"date"`
+	AccountID  uuid.UUID       `json:"account_id"`
+	ContactID  *uuid.UUID      `json:"contact_id"`
+	Memo       string          `json:"memo"`
+	Total      decimal.Decimal `json:"total"`
+	VoidedAt   *time.Time      `json:"voided_at"`
+	CreatedAt  time.Time       `json:"created_at"`
+	UpdatedAt  time.Time       `json:"updated_at"`
+}
+
+type BankTransactionLine struct {
+	ID            uuid.UUID       `json:"id"`
+	BusinessID    uuid.UUID       `json:"business_id"`
+	TransactionID uuid.UUID       `json:"transaction_id"`
+	LineNo        int32           `json:"line_no"`
+	AccountID     uuid.UUID       `json:"account_id"`
+	Description   string          `json:"description"`
+	Amount        decimal.Decimal `json:"amount"`
+}
+
+type BankTransfer struct {
+	ID            uuid.UUID       `json:"id"`
+	BusinessID    uuid.UUID       `json:"business_id"`
+	Number        string          `json:"number"`
+	Date          time.Time       `json:"date"`
+	FromAccountID uuid.UUID       `json:"from_account_id"`
+	ToAccountID   uuid.UUID       `json:"to_account_id"`
+	Amount        decimal.Decimal `json:"amount"`
+	Fee           decimal.Decimal `json:"fee"`
+	FeeAccountID  *uuid.UUID      `json:"fee_account_id"`
+	Memo          string          `json:"memo"`
+	VoidedAt      *time.Time      `json:"voided_at"`
+	CreatedAt     time.Time       `json:"created_at"`
+	UpdatedAt     time.Time       `json:"updated_at"`
 }
 
 type Business struct {
@@ -197,6 +324,93 @@ type EmailLog struct {
 	SentAt            *time.Time `json:"sent_at"`
 }
 
+type Expense struct {
+	ID               uuid.UUID       `json:"id"`
+	BusinessID       uuid.UUID       `json:"business_id"`
+	Number           string          `json:"number"`
+	Date             time.Time       `json:"date"`
+	ContactID        *uuid.UUID      `json:"contact_id"`
+	PayLater         bool            `json:"pay_later"`
+	PayFromAccountID *uuid.UUID      `json:"pay_from_account_id"`
+	PaymentMethod    string          `json:"payment_method"`
+	DueDate          *time.Time      `json:"due_date"`
+	PaymentTermsDays int32           `json:"payment_terms_days"`
+	PricesIncludeTax bool            `json:"prices_include_tax"`
+	TransactionCode  string          `json:"transaction_code"`
+	Memo             string          `json:"memo"`
+	Subtotal         decimal.Decimal `json:"subtotal"`
+	Dpp              decimal.Decimal `json:"dpp"`
+	Ppn              decimal.Decimal `json:"ppn"`
+	Total            decimal.Decimal `json:"total"`
+	Withholding      decimal.Decimal `json:"withholding"`
+	AmountDue        decimal.Decimal `json:"amount_due"`
+	AmountPaid       decimal.Decimal `json:"amount_paid"`
+	Status           string          `json:"status"`
+	RecurringID      *uuid.UUID      `json:"recurring_id"`
+	CreatedBy        *uuid.UUID      `json:"created_by"`
+	VoidedAt         *time.Time      `json:"voided_at"`
+	CreatedAt        time.Time       `json:"created_at"`
+	UpdatedAt        time.Time       `json:"updated_at"`
+}
+
+type ExpenseLine struct {
+	ID            uuid.UUID       `json:"id"`
+	BusinessID    uuid.UUID       `json:"business_id"`
+	ExpenseID     uuid.UUID       `json:"expense_id"`
+	LineNo        int32           `json:"line_no"`
+	AccountID     uuid.UUID       `json:"account_id"`
+	Description   string          `json:"description"`
+	Amount        decimal.Decimal `json:"amount"`
+	TaxIds        []uuid.UUID     `json:"tax_ids"`
+	PpnCreditable bool            `json:"ppn_creditable"`
+	Dpp           decimal.Decimal `json:"dpp"`
+	Ppn           decimal.Decimal `json:"ppn"`
+	Total         decimal.Decimal `json:"total"`
+}
+
+type ExpensePayment struct {
+	ID         uuid.UUID       `json:"id"`
+	BusinessID uuid.UUID       `json:"business_id"`
+	Number     string          `json:"number"`
+	ExpenseID  uuid.UUID       `json:"expense_id"`
+	Date       time.Time       `json:"date"`
+	AccountID  uuid.UUID       `json:"account_id"`
+	Amount     decimal.Decimal `json:"amount"`
+	Memo       string          `json:"memo"`
+	VoidedAt   *time.Time      `json:"voided_at"`
+	CreatedAt  time.Time       `json:"created_at"`
+}
+
+type ExpenseRecurring struct {
+	ID         uuid.UUID  `json:"id"`
+	BusinessID uuid.UUID  `json:"business_id"`
+	Name       string     `json:"name"`
+	Template   []byte     `json:"template"`
+	DayOfMonth int32      `json:"day_of_month"`
+	NextRun    time.Time  `json:"next_run"`
+	EndDate    *time.Time `json:"end_date"`
+	Active     bool       `json:"active"`
+	LastRunAt  *time.Time `json:"last_run_at"`
+	LastError  string     `json:"last_error"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
+}
+
+type ExpenseWithholding struct {
+	ID         uuid.UUID       `json:"id"`
+	BusinessID uuid.UUID       `json:"business_id"`
+	ExpenseID  uuid.UUID       `json:"expense_id"`
+	TaxID      uuid.UUID       `json:"tax_id"`
+	Kind       string          `json:"kind"`
+	ObjectCode string          `json:"object_code"`
+	ObjectName string          `json:"object_name"`
+	Base       decimal.Decimal `json:"base"`
+	Rate       decimal.Decimal `json:"rate"`
+	Amount     decimal.Decimal `json:"amount"`
+	SlipNumber string          `json:"slip_number"`
+	SlipDate   *time.Time      `json:"slip_date"`
+}
+
 type FiscalYearClose struct {
 	BusinessID uuid.UUID  `json:"business_id"`
 	YearEnd    time.Time  `json:"year_end"`
@@ -241,6 +455,24 @@ type FixedAsset struct {
 	DisposalGainLoss         decimal.Decimal `json:"disposal_gain_loss"`
 	CreatedAt                time.Time       `json:"created_at"`
 	UpdatedAt                time.Time       `json:"updated_at"`
+}
+
+type GiroReceivable struct {
+	ID               uuid.UUID       `json:"id"`
+	BusinessID       uuid.UUID       `json:"business_id"`
+	GiroNumber       string          `json:"giro_number"`
+	BankName         string          `json:"bank_name"`
+	ContactID        *uuid.UUID      `json:"contact_id"`
+	Amount           decimal.Decimal `json:"amount"`
+	ReceivedDate     time.Time       `json:"received_date"`
+	DueDate          time.Time       `json:"due_date"`
+	CounterAccountID uuid.UUID       `json:"counter_account_id"`
+	Status           string          `json:"status"`
+	DepositAccountID *uuid.UUID      `json:"deposit_account_id"`
+	ClearedDate      *time.Time      `json:"cleared_date"`
+	Memo             string          `json:"memo"`
+	CreatedAt        time.Time       `json:"created_at"`
+	UpdatedAt        time.Time       `json:"updated_at"`
 }
 
 type IdempotencyKey struct {
