@@ -33,7 +33,7 @@ export function useTaxPickerOptions(businessId: string): { options: SelectOption
     return {
       options: [
         { value: '', label: t('sales.line.noTax') },
-        ...tx.filter((x) => !x.is_archived).map((x) => ({ value: `t:${x.id}`, label: `${x.name}`, hint: formatRate(x.rate, locale) })),
+        ...tx.filter((x) => !x.is_archived && !x.is_withholding).map((x) => ({ value: `t:${x.id}`, label: `${x.name}`, hint: formatRate(x.rate, locale) })),
         ...gr.map((g) => ({ value: `g:${g.id}`, label: g.name, hint: t('sales.line.taxGroup') })),
       ],
       taxes: new Map(tx.map((x) => [x.id, x])),
@@ -209,7 +209,6 @@ export function SalesLinesEditor({
       {!disabled && (
         <button type="button" className="flex h-11 w-full items-center gap-2 px-5 text-left text-[14px] text-ink hover:bg-canvas" onClick={() => onChange([...lines, newLine()])}>
           + {t('sales.line.add')}
-          <span className="text-[12px] text-ink-faint">{t('sales.line.addHint')}</span>
         </button>
       )}
       {errors?.lines && <p className="px-5 pb-3 text-[12px] text-negative">{errors.lines}</p>}

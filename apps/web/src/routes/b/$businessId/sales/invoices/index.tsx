@@ -128,7 +128,11 @@ function HoverRow({ row: r, last, onOpen, locale }: { row: Row; last: boolean; o
   return (
     <div className="relative" onMouseEnter={enter} onMouseLeave={leave}>
       <InvoiceRow
-        number={r.number}
+        number={
+          <span className="block truncate" title={r.number}>
+            {r.number}
+          </span>
+        }
         customer={r.contact_name}
         due={r.status === 'draft' ? '–' : formatDate(r.due_date, locale, 'short')}
         overdue={r.status === 'overdue'}

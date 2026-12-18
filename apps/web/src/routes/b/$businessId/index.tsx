@@ -276,7 +276,11 @@ function Dashboard() {
               invoices.items.map((inv, i) => (
                 <InvoiceRow
                   key={inv.id}
-                  number={inv.number}
+                  number={
+                    <span className="block truncate" title={inv.number}>
+                      {inv.number}
+                    </span>
+                  }
                   customer={inv.customer}
                   due={inv.status === 'draft' ? '–' : formatDate(inv.due, locale, 'short')}
                   overdue={inv.overdue}
