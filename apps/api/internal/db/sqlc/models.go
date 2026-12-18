@@ -38,6 +38,33 @@ type AccountMapping struct {
 	UpdatedAt  time.Time  `json:"updated_at"`
 }
 
+type AssetCategory struct {
+	ID                   uuid.UUID  `json:"id"`
+	BusinessID           uuid.UUID  `json:"business_id"`
+	Name                 string     `json:"name"`
+	AssetAccountID       *uuid.UUID `json:"asset_account_id"`
+	AccumulatedAccountID *uuid.UUID `json:"accumulated_account_id"`
+	ExpenseAccountID     *uuid.UUID `json:"expense_account_id"`
+	Method               string     `json:"method"`
+	UsefulLifeMonths     int32      `json:"useful_life_months"`
+	FiscalGroup          string     `json:"fiscal_group"`
+	FiscalMethod         string     `json:"fiscal_method"`
+	IsArchived           bool       `json:"is_archived"`
+	CreatedAt            time.Time  `json:"created_at"`
+	UpdatedAt            time.Time  `json:"updated_at"`
+}
+
+type AssetDepreciation struct {
+	ID         uuid.UUID       `json:"id"`
+	BusinessID uuid.UUID       `json:"business_id"`
+	AssetID    uuid.UUID       `json:"asset_id"`
+	Period     time.Time       `json:"period"`
+	Amount     decimal.Decimal `json:"amount"`
+	EntryID    *uuid.UUID      `json:"entry_id"`
+	ReversedAt *time.Time      `json:"reversed_at"`
+	CreatedAt  time.Time       `json:"created_at"`
+}
+
 type Attachment struct {
 	ID          uuid.UUID  `json:"id"`
 	BusinessID  uuid.UUID  `json:"business_id"`
@@ -113,6 +140,44 @@ type FiscalYearClose struct {
 	EntryID    *uuid.UUID `json:"entry_id"`
 	ClosedBy   *uuid.UUID `json:"closed_by"`
 	ClosedAt   time.Time  `json:"closed_at"`
+}
+
+type FixedAsset struct {
+	ID                       uuid.UUID       `json:"id"`
+	BusinessID               uuid.UUID       `json:"business_id"`
+	Number                   string          `json:"number"`
+	Name                     string          `json:"name"`
+	CategoryID               *uuid.UUID      `json:"category_id"`
+	AcquisitionDate          time.Time       `json:"acquisition_date"`
+	Cost                     decimal.Decimal `json:"cost"`
+	ResidualValue            decimal.Decimal `json:"residual_value"`
+	Quantity                 decimal.Decimal `json:"quantity"`
+	Location                 string          `json:"location"`
+	ContactID                *uuid.UUID      `json:"contact_id"`
+	Description              string          `json:"description"`
+	DepreciationStart        time.Time       `json:"depreciation_start"`
+	Status                   string          `json:"status"`
+	AssetAccountID           uuid.UUID       `json:"asset_account_id"`
+	AccumulatedAccountID     uuid.UUID       `json:"accumulated_account_id"`
+	ExpenseAccountID         uuid.UUID       `json:"expense_account_id"`
+	Method                   string          `json:"method"`
+	UsefulLifeMonths         int32           `json:"useful_life_months"`
+	SwitchToStraightLine     bool            `json:"switch_to_straight_line"`
+	FiscalGroup              string          `json:"fiscal_group"`
+	FiscalMethod             string          `json:"fiscal_method"`
+	AcquisitionMode          string          `json:"acquisition_mode"`
+	CreditAccountID          *uuid.UUID      `json:"credit_account_id"`
+	OpeningAsOf              *time.Time      `json:"opening_as_of"`
+	OpeningAccumulated       decimal.Decimal `json:"opening_accumulated"`
+	OpeningFiscalAccumulated decimal.Decimal `json:"opening_fiscal_accumulated"`
+	DisposalDate             *time.Time      `json:"disposal_date"`
+	DisposalType             *string         `json:"disposal_type"`
+	DisposalProceeds         decimal.Decimal `json:"disposal_proceeds"`
+	DisposalAccountID        *uuid.UUID      `json:"disposal_account_id"`
+	DisposalContactID        *uuid.UUID      `json:"disposal_contact_id"`
+	DisposalGainLoss         decimal.Decimal `json:"disposal_gain_loss"`
+	CreatedAt                time.Time       `json:"created_at"`
+	UpdatedAt                time.Time       `json:"updated_at"`
 }
 
 type IdempotencyKey struct {
