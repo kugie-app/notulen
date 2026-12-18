@@ -129,6 +129,16 @@ func Post(ctx context.Context, q dbx.Querier, e Entry) (uuid.UUID, error) {
 }
 
 // Reverse posts the mirror image of entryID dated date and links the two.
+// ReverseHook runs inside the transaction before an entry is reversed (and so
+// before every Repost and ReverseSource). Banking uses it to refuse reversing
+// lines in a completed reconciliation and to unlink statement matches.
+type ReverseHook func(ctx context.Context, q dbx.Querier, entryID uuid.UUID) error
+
+var reverseHooks []ReverseHook
+
+// OnReverse registers a ReverseHook. Call it from a module's init.
+func OnReverse(h ReverseHook) { reverseHooks = append(reverseHooks, h) }
+
 func Reverse(ctx context.Context, q dbx.Querier, entryID uuid.UUID, date time.Time) (uuid.UUID, error) {
 	b := tenancy.From(ctx)
 	qs := sqlc.New(q)
@@ -144,6 +154,11 @@ func Reverse(ctx context.Context, q dbx.Querier, entryID uuid.UUID, date time.Ti
 	}
 	if orig.ReversalOf != nil {
 		return uuid.Nil, httpjson.Conflict("is_reversal", "a reversal cannot be reversed")
+	}
+	for _, h := range reverseHooks {
+		if err := h(ctx, q, entryID); err != nil {
+			return uuid.Nil, err
+		}
 	}
 	rows, err := qs.ListEntryLines(ctx, entryID)
 	if err != nil {
