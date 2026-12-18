@@ -57,6 +57,12 @@ Local: `make up` (Postgres :5441 with logical replication, Electric :3010, Mailp
 - Put `ContactID` on AR/AP lines so ageing and contact ledgers work.
 - Tax maths lives in `internal/tax` (pure functions, unit-tested): DPP, PPN 11/12 for transaction code 04, PPh withholding, rounding (DJP amounts are whole rupiah, truncated in Coretax XML).
 
+## Domain APIs (call these, don't re-implement them)
+
+- **Tax maths**: resolve tax ids with `tax.Rates(ctx, tx, ids, date)` (or `tax.GroupTaxIDs` for a tax group), build a `tax.Input` (lines with qty, unit price, discount, taxes; `PricesIncludeTax`; `TransactionCode` "01".."10"), `tax.Validate(in)` then `tax.Calculate(in)`. Use the returned line `DPP`/`PPN`/`Total` and document `Taxes` (per tax: base, other base, amount) as-is on the document and in the Coretax XML; never recompute. Rules are in the `internal/tax/calc.go` package comment (truncate to whole rupiah per line; code 04 = DPP nilai lain 11/12; PPh per document). Tax accounts: `tax.SalesAccount` / `tax.PurchaseAccount(ctx, tx, sqlc.Tax)`.
+- **Stock**: inside the document's transaction call `inventory.Receive(ctx, tx, inventory.ReceiveInput{...})`, `cost, err := inventory.Issue(ctx, tx, inventory.IssueInput{...})` and, before re-saving or voiding, `inventory.ReverseSource(ctx, tx, sourceType, sourceID)`. Quantities are in the item's base unit (`items.ToBaseQty`). These never post to the ledger: post COGS/GRNI yourself with the returned cost and `items.InventoryAccount` / `items.COGSAccount` / `items.IncomeAccount`. Only items with `items.IsStocked(item)` move stock. Errors `insufficient_stock` and `stock_already_used` are 409s to show to the user.
+- **Contacts**: `contacts.Get(ctx, q, businessID, id)` for defaults (transaction type/code, prices include tax, payment terms, AR/AP override) and `contacts.GetBalance` for AR/AP. Put `ContactID` on AR/AP lines.
+
 ## Tests
 
 - Money-critical logic is test-first against real Postgres: `testutil.DB(t)` + `testutil.Business(t, pool)` gives a fresh business with the default chart of accounts and a context carrying it. Tests never share rows, so no cleanup.

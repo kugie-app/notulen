@@ -71,3 +71,10 @@ func IsCheckViolation(err error) (string, bool) {
 	}
 	return "", false
 }
+
+// IsForeignKeyViolation reports whether err is a foreign key violation
+// (SQLSTATE 23503), e.g. deleting a row other rows still reference.
+func IsForeignKeyViolation(err error) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && pg.Code == "23503"
+}
