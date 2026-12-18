@@ -759,6 +759,9 @@ type DueAsset struct {
 	From    Month           `json:"from"`
 	Months  int             `json:"months"`
 	Amount  decimal.Decimal `json:"amount"`
+	// Locked is true when the first month due ends on or before the
+	// business lock date, so running depreciation for it would be refused.
+	Locked bool `json:"locked"`
 }
 
 // Due lists assets with unposted depreciation through the given month.
@@ -789,6 +792,7 @@ func Due(ctx context.Context, q dbx.Querier, through Month) ([]DueAsset, error) 
 			due.Amount = due.Amount.Add(r.Amount)
 		}
 		if due.Months > 0 {
+			due.Locked = b.LockDate != nil && !due.From.End().After(*b.LockDate)
 			out = append(out, due)
 		}
 	}

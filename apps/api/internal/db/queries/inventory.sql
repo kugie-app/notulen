@@ -9,7 +9,9 @@ WHERE business_id = $1 AND id = $2 RETURNING *;
 SELECT * FROM warehouses WHERE business_id = $1 AND id = $2;
 
 -- name: ListWarehouses :many
-SELECT * FROM warehouses WHERE business_id = $1 ORDER BY is_default DESC, code;
+SELECT * FROM warehouses WHERE business_id = @business_id
+  AND (sqlc.narg('archived')::boolean IS NULL OR is_archived = sqlc.narg('archived'))
+ORDER BY is_default DESC, code;
 
 -- name: DeleteWarehouse :execrows
 DELETE FROM warehouses WHERE business_id = $1 AND id = $2 AND NOT is_default;

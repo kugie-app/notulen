@@ -15,6 +15,7 @@ import (
 	"github.com/kugie-app/notulen/apps/api/internal/datex"
 	"github.com/kugie-app/notulen/apps/api/internal/db/sqlc"
 	"github.com/kugie-app/notulen/apps/api/internal/dbx"
+	"github.com/kugie-app/notulen/apps/api/internal/export"
 	"github.com/kugie-app/notulen/apps/api/internal/httpjson"
 	"github.com/kugie-app/notulen/apps/api/internal/tenancy"
 )
@@ -123,11 +124,16 @@ func (c *categoryReq) validate(r *http.Request, q dbx.Querier) error {
 }
 
 func (h *handlers) listCategories(w http.ResponseWriter, r *http.Request) error {
-	rows, err := sqlc.New(h.d.Pool).ListAssetCategories(r.Context(), tenancy.From(r.Context()).ID)
+	b := tenancy.From(r.Context())
+	rows, err := sqlc.New(h.d.Pool).ListAssetCategories(r.Context(), b.ID)
 	if err != nil {
 		return err
 	}
-	httpjson.OK(w, rows)
+	out, err := categoryViews(r.Context(), h.d.Pool, b.ID, rows)
+	if err != nil {
+		return err
+	}
+	httpjson.OK(w, out)
 	return nil
 }
 
@@ -236,9 +242,6 @@ func (h *handlers) deleteCategory(w http.ResponseWriter, r *http.Request) error 
 func (h *handlers) list(w http.ResponseWriter, r *http.Request) error {
 	b := tenancy.From(r.Context())
 	p := sqlc.ListFixedAssetsParams{BusinessID: b.ID}
-	if v := r.URL.Query().Get("status"); v != "" {
-		p.Status = &v
-	}
 	if v, err := uuid.Parse(r.URL.Query().Get("category_id")); err == nil {
 		p.CategoryID = &v
 	}
@@ -254,8 +257,7 @@ func (h *handlers) list(w http.ResponseWriter, r *http.Request) error {
 	for _, a := range rows {
 		out = append(out, view(a, sums[a.ID]))
 	}
-	httpjson.OK(w, out)
-	return nil
+	return h.listResponse(w, r, out)
 }
 
 func (h *handlers) load(r *http.Request) (sqlc.FixedAsset, error) {
@@ -291,7 +293,16 @@ func (h *handlers) get(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return h.respond(w, r, http.StatusOK, a.ID)
+	sums, err := postedSums(r.Context(), h.d.Pool, a.BusinessID, time.Time{}, time.Time{})
+	if err != nil {
+		return err
+	}
+	d, err := detail(r.Context(), h.d.Pool, view(a, sums[a.ID]))
+	if err != nil {
+		return err
+	}
+	httpjson.OK(w, d)
+	return nil
 }
 
 func (h *handlers) create(w http.ResponseWriter, r *http.Request) error {
@@ -476,6 +487,11 @@ func (h *handlers) register(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if file, err := wantsFile(r); err != nil {
+		return err
+	} else if file {
+		return export.Respond(w, r, registerReport(r, rep))
+	}
 	httpjson.OK(w, rep)
 	return nil
 }
@@ -492,6 +508,11 @@ func (h *handlers) fiscal(w http.ResponseWriter, r *http.Request) error {
 	rep, err := FiscalCorrection(r.Context(), h.d.Pool, year)
 	if err != nil {
 		return err
+	}
+	if file, err := wantsFile(r); err != nil {
+		return err
+	} else if file {
+		return export.Respond(w, r, fiscalReport(r, rep))
 	}
 	httpjson.OK(w, rep)
 	return nil

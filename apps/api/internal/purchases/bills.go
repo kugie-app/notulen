@@ -19,6 +19,7 @@ import (
 	"github.com/kugie-app/notulen/apps/api/internal/numbering"
 	"github.com/kugie-app/notulen/apps/api/internal/tax"
 	"github.com/kugie-app/notulen/apps/api/internal/tenancy"
+	"github.com/kugie-app/notulen/apps/api/internal/vat"
 )
 
 // BillLine is a bill line. LineType is item, account or asset (inferred
@@ -452,6 +453,11 @@ func SaveBill(ctx context.Context, q dbx.Querier, bill *Bill) error {
 	}
 	bill.Subtotal, bill.DiscountTotal, bill.DPP, bill.OtherDPP = res.Subtotal, res.Discount, res.DPP, res.OtherDPP
 	bill.PPN, bill.PPnBM, bill.Total, bill.Withholding, bill.AmountDue = res.PPN, res.PPnBM, res.Total, res.Withholding, res.AmountDue
+	if !res.PPN.IsZero() || !res.PPnBM.IsZero() {
+		if err := vat.CheckOpen(ctx, q, bill.Date.Time); err != nil {
+			return err
+		}
+	}
 	bill.Taxes = res.Taxes
 
 	if _, err := q.Exec(ctx, `

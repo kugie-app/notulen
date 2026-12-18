@@ -1,11 +1,13 @@
 -- name: InsertUnit :one
-INSERT INTO units (business_id, code, name) VALUES ($1, $2, $3) RETURNING *;
+INSERT INTO units (business_id, code, name, coretax_unit_code) VALUES ($1, $2, $3, $4) RETURNING *;
 
 -- name: UpdateUnit :one
-UPDATE units SET code = $3, name = $4, is_archived = $5 WHERE business_id = $1 AND id = $2 RETURNING *;
+UPDATE units SET code = $3, name = $4, is_archived = $5, coretax_unit_code = $6 WHERE business_id = $1 AND id = $2 RETURNING *;
 
 -- name: ListUnits :many
-SELECT * FROM units WHERE business_id = $1 ORDER BY code;
+SELECT * FROM units WHERE business_id = @business_id
+  AND (sqlc.narg('archived')::boolean IS NULL OR is_archived = sqlc.narg('archived'))
+ORDER BY code;
 
 -- name: DeleteUnit :execrows
 DELETE FROM units WHERE business_id = $1 AND id = $2;
@@ -17,7 +19,9 @@ INSERT INTO item_categories (business_id, name) VALUES ($1, $2) RETURNING *;
 UPDATE item_categories SET name = $3, is_archived = $4 WHERE business_id = $1 AND id = $2 RETURNING *;
 
 -- name: ListItemCategories :many
-SELECT * FROM item_categories WHERE business_id = $1 ORDER BY name;
+SELECT * FROM item_categories WHERE business_id = @business_id
+  AND (sqlc.narg('archived')::boolean IS NULL OR is_archived = sqlc.narg('archived'))
+ORDER BY name;
 
 -- name: DeleteItemCategory :execrows
 DELETE FROM item_categories WHERE business_id = $1 AND id = $2;

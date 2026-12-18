@@ -326,6 +326,75 @@ type Transfer struct {
 // CreateTransfer sends the goods. If receivedDate is non-zero the transfer
 // is received at once.
 func CreateTransfer(ctx context.Context, q dbx.Querier, t *Transfer, receivedDate time.Time) error {
+	if err := validateTransfer(ctx, q, t); err != nil {
+		return err
+	}
+	b := tenancy.From(ctx)
+	var err error
+	if t.Number, err = numbering.Next(ctx, q, b.ID, SourceTransfer, t.Date.Time); err != nil {
+		return err
+	}
+	if err := q.QueryRow(ctx, `INSERT INTO stock_transfers (business_id, number, date, from_warehouse_id, to_warehouse_id, memo)
+		VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, b.ID, t.Number, t.Date.Time, t.FromWarehouseID, t.ToWarehouseID, t.Memo).Scan(&t.ID); err != nil {
+		return err
+	}
+	if err := sendTransfer(ctx, q, t); err != nil {
+		return err
+	}
+	t.Status = "in_transit"
+	if err := audit.Record(ctx, q, audit.Entry{Action: "create", Entity: SourceTransfer, EntityID: t.ID, Summary: t.Number}); err != nil {
+		return err
+	}
+	if !receivedDate.IsZero() {
+		return ReceiveTransfer(ctx, q, t.ID, receivedDate)
+	}
+	return nil
+}
+
+// UpdateTransfer replaces a transfer that is still in transit: the goods are
+// put back in the source warehouse (stock moves and journal reversed) and
+// sent again with the new date, warehouses and lines.
+func UpdateTransfer(ctx context.Context, q dbx.Querier, t *Transfer) error {
+	if err := validateTransfer(ctx, q, t); err != nil {
+		return err
+	}
+	b := tenancy.From(ctx)
+	var status string
+	var oldDate time.Time
+	if err := q.QueryRow(ctx, `SELECT number, date, status FROM stock_transfers WHERE business_id = $1 AND id = $2 FOR UPDATE`, b.ID, t.ID).
+		Scan(&t.Number, &oldDate, &status); err != nil {
+		if dbx.IsNoRows(err) {
+			return httpjson.ErrNotFound
+		}
+		return err
+	}
+	if status != "in_transit" {
+		return httpjson.Conflict("not_in_transit", "only a transfer that is still in transit can be edited")
+	}
+	if err := tenancy.CheckLockDate(ctx, oldDate); err != nil {
+		return err
+	}
+	if err := ReverseSource(ctx, q, SourceTransfer, t.ID); err != nil {
+		return err
+	}
+	if err := ledger.ReverseSource(ctx, q, SourceTransfer, t.ID); err != nil {
+		return err
+	}
+	if _, err := q.Exec(ctx, `DELETE FROM stock_transfer_lines WHERE transfer_id = $1`, t.ID); err != nil {
+		return err
+	}
+	if _, err := q.Exec(ctx, `UPDATE stock_transfers SET date = $3, from_warehouse_id = $4, to_warehouse_id = $5, memo = $6, updated_at = now()
+		WHERE business_id = $1 AND id = $2`, b.ID, t.ID, t.Date.Time, t.FromWarehouseID, t.ToWarehouseID, t.Memo); err != nil {
+		return err
+	}
+	if err := sendTransfer(ctx, q, t); err != nil {
+		return err
+	}
+	t.Status = "in_transit"
+	return audit.Record(ctx, q, audit.Entry{Action: "update", Entity: SourceTransfer, EntityID: t.ID, Summary: t.Number})
+}
+
+func validateTransfer(ctx context.Context, q dbx.Querier, t *Transfer) error {
 	f := map[string]string{}
 	if t.Date.IsZero() {
 		f["date"] = "required"
@@ -353,15 +422,15 @@ func CreateTransfer(ctx context.Context, q dbx.Querier, t *Transfer, receivedDat
 			return err
 		}
 	}
+	return nil
+}
+
+// sendTransfer writes the lines of t (header already saved), issues them
+// from the source warehouse and posts Dr in transit / Cr inventory.
+func sendTransfer(ctx context.Context, q dbx.Querier, t *Transfer) error {
+	b := tenancy.From(ctx)
 	transit, err := ledger.Mapped(ctx, q, "inventory_in_transit")
 	if err != nil {
-		return err
-	}
-	if t.Number, err = numbering.Next(ctx, q, b.ID, SourceTransfer, t.Date.Time); err != nil {
-		return err
-	}
-	if err := q.QueryRow(ctx, `INSERT INTO stock_transfers (business_id, number, date, from_warehouse_id, to_warehouse_id, memo)
-		VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, b.ID, t.Number, t.Date.Time, t.FromWarehouseID, t.ToWarehouseID, t.Memo).Scan(&t.ID); err != nil {
 		return err
 	}
 	vals := make([]itemValue, 0, len(t.Lines))
@@ -391,18 +460,9 @@ func CreateTransfer(ctx context.Context, q dbx.Querier, t *Transfer, receivedDat
 	if err != nil {
 		return err
 	}
-	if _, err := ledger.Post(ctx, q, ledger.Entry{Date: t.Date.Time, SourceType: SourceTransfer, SourceID: &t.ID, SourceNumber: t.Number,
-		Memo: "Transfer gudang (kirim)", Lines: lines}); err != nil {
-		return err
-	}
-	t.Status = "in_transit"
-	if err := audit.Record(ctx, q, audit.Entry{Action: "create", Entity: SourceTransfer, EntityID: t.ID, Summary: t.Number}); err != nil {
-		return err
-	}
-	if !receivedDate.IsZero() {
-		return ReceiveTransfer(ctx, q, t.ID, receivedDate)
-	}
-	return nil
+	_, err = ledger.Post(ctx, q, ledger.Entry{Date: t.Date.Time, SourceType: SourceTransfer, SourceID: &t.ID, SourceNumber: t.Number,
+		Memo: "Transfer gudang (kirim)", Lines: lines})
+	return err
 }
 
 // ReceiveTransfer puts an in-transit transfer into the destination warehouse.

@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/kugie-app/notulen/apps/api/internal/coretax"
 	"github.com/kugie-app/notulen/apps/api/internal/db/sqlc"
 	"github.com/kugie-app/notulen/apps/api/internal/dbx"
 	"github.com/kugie-app/notulen/apps/api/internal/httpjson"
@@ -29,17 +30,21 @@ const (
 	TypeService      = "service"
 )
 
-// DefaultUnits are seeded for every business.
-var DefaultUnits = []struct{ Code, Name string }{
-	{"PCS", "Pcs"}, {"UNIT", "Unit"}, {"BOX", "Box"}, {"PAK", "Pak"}, {"LUSIN", "Lusin"},
-	{"KG", "Kilogram"}, {"GR", "Gram"}, {"LTR", "Liter"}, {"M", "Meter"}, {"JAM", "Jam"}, {"BLN", "Bulan"},
+// DefaultUnits are seeded for every business, each with its DJP unit code
+// for the Coretax e-Faktur XML (coretax.Units).
+var DefaultUnits = []struct{ Code, Name, CoretaxCode string }{
+	{"PCS", "Pcs", coretax.UnitPiece}, {"UNIT", "Unit", coretax.UnitUnit}, {"BOX", "Box", coretax.UnitBox},
+	{"PAK", "Pak", coretax.UnitOther}, {"LUSIN", "Lusin", "UM.0017"},
+	{"KG", "Kilogram", coretax.UnitKilogram}, {"GR", "Gram", "UM.0004"}, {"LTR", "Liter", coretax.UnitLiter},
+	{"M", "Meter", coretax.UnitMeter}, {"JAM", "Jam", coretax.UnitHour}, {"BLN", "Bulan", coretax.UnitMonth},
 }
 
 // Seed creates the default units. ctx need not carry a business.
 func Seed(ctx context.Context, q dbx.Querier, businessID uuid.UUID) error {
 	qs := sqlc.New(q)
 	for _, u := range DefaultUnits {
-		if _, err := qs.InsertUnit(ctx, sqlc.InsertUnitParams{BusinessID: businessID, Code: u.Code, Name: u.Name}); err != nil {
+		code := u.CoretaxCode
+		if _, err := qs.InsertUnit(ctx, sqlc.InsertUnitParams{BusinessID: businessID, Code: u.Code, Name: u.Name, CoretaxUnitCode: &code}); err != nil {
 			return fmt.Errorf("items.Seed %s: %w", u.Code, err)
 		}
 	}
