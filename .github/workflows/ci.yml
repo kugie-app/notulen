@@ -55,11 +55,53 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm -w turbo run typecheck lint test build
 
+  e2e:
+    name: E2E smoke
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: notulen
+          POSTGRES_PASSWORD: notulen
+          POSTGRES_DB: notulen
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U notulen" --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      CI: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/api/go.mod
+          cache-dependency-path: apps/api/go.sum
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Start API
+        working-directory: apps/api
+        env:
+          DATABASE_URL: postgres://notulen:notulen@localhost:5432/notulen?sslmode=disable
+          APP_BASE_URL: http://localhost:5190
+          CORS_ORIGINS: http://localhost:5190
+        run: |
+          go build -o /tmp/notulen ./cmd/notulen
+          nohup /tmp/notulen api > /tmp/api.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf localhost:8080/healthz && break; sleep 1; done
+      - run: pnpm --filter @notulen/web exec playwright install --with-deps chromium
+      - run: pnpm --filter @notulen/web e2e
+      - if: failure()
+        run: tail -100 /tmp/api.log
+
   all-green:
     name: all-green
     if: always()
-    needs: [backend, web]
+    needs: [backend, web, e2e]
     runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
       - run: |
-          [ "${{ needs.backend.result }}" = "success" ] && [ "${{ needs.web.result }}" = "success" ]
+          [ "${{ needs.backend.result }}" = "success" ] && [ "${{ needs.web.result }}" = "success" ] && [ "${{ needs.e2e.result }}" = "success" ]
