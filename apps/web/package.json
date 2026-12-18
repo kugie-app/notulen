@@ -11,7 +11,8 @@
     "typecheck": "tsr generate && tsc --noEmit",
     "lint": "tsr generate && eslint .",
     "test": "vitest run",
-    "deploy": "vite build && wrangler deploy"
+    "deploy": "vite build && wrangler deploy",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@headlessui/react": "^2.2.0",
@@ -26,6 +27,7 @@
     "react-dom": "^19.1.0"
   },
   "devDependencies": {
+    "@playwright/test": "1.57.0",
     "@tailwindcss/vite": "^4.1.0",
     "@tanstack/router-cli": "^1.130.0",
     "@tanstack/router-plugin": "^1.130.0",
