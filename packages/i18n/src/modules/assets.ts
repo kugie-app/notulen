@@ -168,7 +168,7 @@ export const assetsId = {
   "assets.next": "Berikutnya",
   "assets.cat.col.assets": "Aset",
   "assets.cat.inUse": "Dipakai {count} aset, jadi tidak bisa dihapus. Arsipkan saja.",
-  "assets.run.locked": "{count} aset punya bulan penyusutan pada atau sebelum tanggal kunci buku, jadi penyusutan akan ditolak. Ubah awal penyusutan aset tersebut agar setelah tanggal kunci, atau buka kunci periode dulu.",
+  "assets.run.locked": "{count} aset punya bulan penyusutan pada atau sebelum tanggal kunci buku dan akan dilewati. Aset lainnya tetap dijurnalkan. Ubah awal penyusutan aset tersebut agar setelah tanggal kunci, atau buka kunci periode dulu.",
   "assets.run.lockedBadge": "Periode terkunci",
 } as const satisfies Record<string, string>
 
@@ -340,6 +340,6 @@ export const assetsEn: Record<keyof typeof assetsId, string> = {
   "assets.next": "Next",
   "assets.cat.col.assets": "Assets",
   "assets.cat.inUse": "Used by {count} assets, so it can't be deleted. Archive it instead.",
-  "assets.run.locked": "{count} assets have depreciation months on or before the lock date, so the run would be refused. Move those assets' depreciation start past the lock date, or unlock the period first.",
+  "assets.run.locked": "{count} assets have depreciation months on or before the lock date and will be skipped. The other assets still post. Move those assets' depreciation start past the lock date, or unlock the period first.",
   "assets.run.lockedBadge": "Period locked",
 }

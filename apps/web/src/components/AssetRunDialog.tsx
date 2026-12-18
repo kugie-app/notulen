@@ -26,8 +26,9 @@ export function AssetRunDialog({ businessId, open, onClose }: { businessId: stri
   const due = useDepreciationDue(businessId, through, open)
   const rows = due.data?.assets ?? []
   const total = sumAmounts(rows.map((r) => r.amount))
-  // The run posts every due asset in one go, so one locked month refuses the whole run.
+  // Locked assets are skipped by the run; the rest still post.
   const locked = rows.filter((r) => r.locked).length
+  const runnable = rows.length - locked
 
   const run = useSave({
     mutationFn: (v: { through: string }, ctx) => api.post<RunResult>(biz(businessId, '/assets/depreciation/run'), v, ctx),
@@ -46,7 +47,7 @@ export function AssetRunDialog({ businessId, open, onClose }: { businessId: stri
       footer={
         <>
           <Button variant="ghost" label={t('common.cancel')} onClick={onClose} />
-          <Button label={t('assets.run.submit', { count: rows.length })} disabled={rows.length === 0 || locked > 0} loading={run.isPending} onClick={() => run.mutate({ through })} />
+          <Button label={t('assets.run.submit', { count: runnable })} disabled={runnable === 0} loading={run.isPending} onClick={() => run.mutate({ through })} />
         </>
       }
     >

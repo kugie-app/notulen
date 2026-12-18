@@ -721,18 +721,40 @@ type RunResult struct {
 	Through Month           `json:"through"`
 	Posted  []PostedMonth   `json:"posted"`
 	Total   decimal.Decimal `json:"total"`
+	// Skipped lists assets whose next month due falls on or before the lock
+	// date. They are left alone so the rest of the run can post.
+	Skipped []SkippedAsset `json:"skipped"`
+}
+
+// SkippedAsset is an asset a run left out because its months are locked.
+type SkippedAsset struct {
+	AssetID uuid.UUID `json:"asset_id"`
+	Number  string    `json:"number"`
+	From    Month     `json:"from"`
 }
 
 // RunDepreciation posts every active asset's commercial depreciation through
 // the given month. It is idempotent: months already posted are skipped.
+// Assets whose first due month is locked are skipped and reported; when every
+// due asset is locked the run is refused with period_locked.
 func RunDepreciation(ctx context.Context, q dbx.Querier, through Month) (RunResult, error) {
 	b := tenancy.From(ctx)
-	res := RunResult{Through: through, Posted: []PostedMonth{}, Total: money.Zero}
+	res := RunResult{Through: through, Posted: []PostedMonth{}, Total: money.Zero, Skipped: []SkippedAsset{}}
 	list, err := sqlc.New(q).ListDepreciableAssetsForUpdate(ctx, b.ID)
 	if err != nil {
 		return res, err
 	}
 	for _, a := range list {
+		if b.LockDate != nil {
+			pending, err := pendingRows(ctx, q, a)
+			if err != nil {
+				return res, err
+			}
+			if len(pending) > 0 && !pending[0].Month.After(through.Time) && !pending[0].Month.End().After(*b.LockDate) {
+				res.Skipped = append(res.Skipped, SkippedAsset{AssetID: a.ID, Number: a.Number, From: pending[0].Month})
+				continue
+			}
+		}
 		posted, err := depreciate(ctx, q, a, through)
 		if err != nil {
 			return res, err
@@ -741,6 +763,9 @@ func RunDepreciation(ctx context.Context, q dbx.Querier, through Month) (RunResu
 			res.Total = res.Total.Add(p.Amount)
 		}
 		res.Posted = append(res.Posted, posted...)
+	}
+	if len(res.Posted) == 0 && len(res.Skipped) > 0 {
+		return res, httpjson.Conflict("period_locked", fmt.Sprintf("%s: depreciation for %s falls in a locked period", res.Skipped[0].Number, res.Skipped[0].From))
 	}
 	if len(res.Posted) > 0 {
 		if err := audit.Record(ctx, q, audit.Entry{Action: "post", Entity: "depreciation_run",

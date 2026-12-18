@@ -169,6 +169,7 @@ export interface RunResult {
   through: string
   posted: Array<{ asset_id: string; number: string; month: string; amount: string; entry_id: string | null }> | null
   total: string
+  skipped?: Array<{ asset_id: string; number: string; from: string }> | null
 }
 
 export interface DisposalInput {

@@ -183,6 +183,31 @@ func TestLockDateRefusesRun(t *testing.T) {
 	}
 }
 
+func TestRunSkipsLockedAssets(t *testing.T) {
+	f := setup(t)
+	cat := f.category("Komputer")
+	old := f.create(AssetInput{Name: sp("Laptop lama"), CategoryID: cat, AcquisitionDate: date("2026-01-15"), Cost: dp("1200000")})
+	f.create(AssetInput{Name: sp("Laptop baru"), CategoryID: cat, AcquisitionDate: date("2026-05-10"), Cost: dp("1200000")})
+	lock := time.Date(2026, 3, 31, 0, 0, 0, 0, time.UTC)
+	f.b.LockDate = &lock
+	f.ctx = tenancy.With(f.ctx, f.b)
+	var res RunResult
+	if err := f.tx(func(tx pgx.Tx) (err error) { res, err = RunDepreciation(f.ctx, tx, mon("2026-06")); return err }); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if len(res.Skipped) != 1 || res.Skipped[0].AssetID != old.ID {
+		t.Fatalf("skipped %+v", res.Skipped)
+	}
+	if len(res.Posted) == 0 {
+		t.Fatal("the unlocked asset should post")
+	}
+	for _, p := range res.Posted {
+		if p.AssetID == old.ID {
+			t.Fatal("locked asset posted")
+		}
+	}
+}
+
 func TestDisposalGainAndLoss(t *testing.T) {
 	f := setup(t)
 	bank := f.acct("1-1101")
