@@ -15,7 +15,9 @@ import (
 	"github.com/kugie-app/notulen/apps/api/internal/datex"
 	"github.com/kugie-app/notulen/apps/api/internal/db/sqlc"
 	"github.com/kugie-app/notulen/apps/api/internal/dbx"
+	"github.com/kugie-app/notulen/apps/api/internal/export"
 	"github.com/kugie-app/notulen/apps/api/internal/httpjson"
+	"github.com/kugie-app/notulen/apps/api/internal/items"
 	"github.com/kugie-app/notulen/apps/api/internal/ledger"
 	"github.com/kugie-app/notulen/apps/api/internal/money"
 	"github.com/kugie-app/notulen/apps/api/internal/shapes"
@@ -62,6 +64,7 @@ func Mount(r chi.Router, d *app.Deps) {
 	r.With(create).Method("POST", "/warehouses", httpjson.Handler(h.createWarehouse))
 	r.With(edit).Method("PUT", "/warehouses/{id}", httpjson.Handler(h.updateWarehouse))
 	r.With(del).Method("DELETE", "/warehouses/{id}", httpjson.Handler(h.deleteWarehouse))
+	r.With(edit).Method("PUT", "/warehouses/{id}/default", httpjson.Handler(h.setDefaultWarehouse))
 
 	r.With(view).Method("GET", "/inventory/settings", httpjson.Handler(h.getSettings))
 	r.With(tenancy.Require(tenancy.ModSettings, tenancy.Edit)).Method("PUT", "/inventory/settings", httpjson.Handler(h.setSettings))
@@ -69,21 +72,23 @@ func Mount(r chi.Router, d *app.Deps) {
 	r.With(view).Method("GET", "/inventory/stock-card", httpjson.Handler(h.stockCard))
 	r.With(view).Method("GET", "/inventory/low-stock", httpjson.Handler(h.lowStock))
 
-	r.With(view).Method("GET", "/stock-adjustments", httpjson.Handler(h.list("stock_adjustments")))
+	r.With(view).Method("GET", "/stock-adjustments", httpjson.Handler(h.listDocs(docTables["stock_adjustments"])))
 	r.With(create).Method("POST", "/stock-adjustments", httpjson.Handler(h.createAdjustment))
 	r.With(view).Method("GET", "/stock-adjustments/{id}", httpjson.Handler(h.getAdjustment))
 	r.With(edit).Method("PUT", "/stock-adjustments/{id}", httpjson.Handler(h.updateAdjustment))
 	r.With(del).Method("POST", "/stock-adjustments/{id}/void", httpjson.Handler(h.void(VoidAdjustment)))
 
-	r.With(view).Method("GET", "/stock-transfers", httpjson.Handler(h.list("stock_transfers")))
+	r.With(view).Method("GET", "/stock-transfers", httpjson.Handler(h.listDocs(docTables["stock_transfers"])))
 	r.With(create).Method("POST", "/stock-transfers", httpjson.Handler(h.createTransfer))
 	r.With(view).Method("GET", "/stock-transfers/{id}", httpjson.Handler(h.getTransfer))
+	r.With(edit).Method("PUT", "/stock-transfers/{id}", httpjson.Handler(h.updateTransfer))
 	r.With(edit).Method("POST", "/stock-transfers/{id}/receive", httpjson.Handler(h.receiveTransfer))
 	r.With(del).Method("POST", "/stock-transfers/{id}/void", httpjson.Handler(h.void(VoidTransfer)))
 
-	r.With(view).Method("GET", "/stock-counts", httpjson.Handler(h.list("stock_counts")))
+	r.With(view).Method("GET", "/stock-counts", httpjson.Handler(h.listDocs(docTables["stock_counts"])))
 	r.With(create).Method("POST", "/stock-counts", httpjson.Handler(h.createCount))
 	r.With(view).Method("GET", "/stock-counts/{id}", httpjson.Handler(h.getCount))
+	r.With(view).Method("GET", "/stock-counts/{id}/book", httpjson.Handler(h.countBook))
 	r.With(edit).Method("PUT", "/stock-counts/{id}", httpjson.Handler(h.updateCount))
 	r.With(edit).Method("POST", "/stock-counts/{id}/post", httpjson.Handler(h.postCount))
 	r.With(del).Method("POST", "/stock-counts/{id}/void", httpjson.Handler(h.void(VoidCount)))
@@ -129,7 +134,11 @@ func whTaken(err error) error {
 }
 
 func (h *handlers) listWarehouses(w http.ResponseWriter, r *http.Request) error {
-	rows, err := sqlc.New(h.d.Pool).ListWarehouses(r.Context(), tenancy.From(r.Context()).ID)
+	archived, err := items.ArchivedFilter(r)
+	if err != nil {
+		return err
+	}
+	rows, err := sqlc.New(h.d.Pool).ListWarehouses(r.Context(), sqlc.ListWarehousesParams{BusinessID: tenancy.From(r.Context()).ID, Archived: archived})
 	if err != nil {
 		return err
 	}
@@ -264,39 +273,6 @@ func (h *handlers) setSettings(w http.ResponseWriter, r *http.Request) error {
 }
 
 // --- documents ---
-
-type docRow struct {
-	ID     uuid.UUID  `json:"id"`
-	Number string     `json:"number"`
-	Date   datex.Date `json:"date"`
-	Status string     `json:"status"`
-	Memo   string     `json:"memo"`
-}
-
-func (h *handlers) list(table string) httpjson.Handler {
-	return func(w http.ResponseWriter, r *http.Request) error {
-		from, to := ledger.DateRange(r)
-		rows, err := h.d.Pool.Query(r.Context(), `SELECT id, number, date, status, memo FROM `+table+`
-			WHERE business_id = $1 AND date BETWEEN $2 AND $3 ORDER BY date DESC, number DESC`, tenancy.From(r.Context()).ID, from, to)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		out := []docRow{}
-		for rows.Next() {
-			var d docRow
-			if err := rows.Scan(&d.ID, &d.Number, &d.Date.Time, &d.Status, &d.Memo); err != nil {
-				return err
-			}
-			out = append(out, d)
-		}
-		if err := rows.Err(); err != nil {
-			return err
-		}
-		httpjson.OK(w, out)
-		return nil
-	}
-}
 
 func (h *handlers) void(fn func(context.Context, dbx.Querier, uuid.UUID) error) httpjson.Handler {
 	return func(w http.ResponseWriter, r *http.Request) error {
@@ -563,6 +539,11 @@ func (h *handlers) stockOnHand(w http.ResponseWriter, r *http.Request) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	if file, err := wantsFile(r); err != nil {
+		return err
+	} else if file {
+		return export.Respond(w, r, stockReport(r, out, total))
+	}
 	httpjson.OK(w, map[string]any{"rows": out, "total_value": total})
 	return nil
 }
@@ -640,26 +621,47 @@ func (h *handlers) stockCard(w http.ResponseWriter, r *http.Request) error {
 	if n := len(lines); n > 0 {
 		cq, cv = lines[n-1].BalanceQty, lines[n-1].BalanceValue
 	}
+	if file, err := wantsFile(r); err != nil {
+		return err
+	} else if file {
+		var label string
+		_ = h.d.Pool.QueryRow(r.Context(), `SELECT code || ' ' || name FROM items WHERE business_id = $1 AND id = $2`, tenancy.From(r.Context()).ID, *item).Scan(&label)
+		return export.Respond(w, r, stockCardReport(r, label, from, to, oq, ov, cq, cv, lines))
+	}
 	httpjson.OK(w, map[string]any{"opening_qty": oq, "opening_value": ov, "closing_qty": cq, "closing_value": cv, "lines": lines})
 	return nil
 }
 
-// LowStockRow is a stocked item at or under its minimum across warehouses.
+// LowStockRow is a stocked item at or under its minimum, across warehouses
+// or (with ?by_warehouse=1) in one warehouse.
 type LowStockRow struct {
-	ItemID   uuid.UUID `json:"item_id"`
-	Code     string    `json:"code"`
-	Name     string    `json:"name"`
-	Qty      money.D   `json:"qty"`
-	MinStock money.D   `json:"min_stock"`
+	ItemID        uuid.UUID  `json:"item_id"`
+	Code          string     `json:"code"`
+	Name          string     `json:"name"`
+	Qty           money.D    `json:"qty"`
+	MinStock      money.D    `json:"min_stock"`
+	WarehouseID   *uuid.UUID `json:"warehouse_id,omitempty"`
+	WarehouseName string     `json:"warehouse_name,omitempty"`
 }
 
 func (h *handlers) lowStock(w http.ResponseWriter, r *http.Request) error {
-	rows, err := h.d.Pool.Query(r.Context(), `
-		SELECT i.id, i.code, i.name, COALESCE(sum(s.qty), 0) AS qty, i.min_stock
+	byWh := r.URL.Query().Get("by_warehouse")
+	sql := `
+		SELECT i.id, i.code, i.name, COALESCE(sum(s.qty), 0) AS qty, i.min_stock, NULL::uuid, ''::text
 		FROM items i LEFT JOIN stock_balances s ON s.item_id = i.id AND s.business_id = i.business_id
 		WHERE i.business_id = $1 AND i.track_stock AND NOT i.is_archived AND i.min_stock > 0
 		GROUP BY i.id HAVING COALESCE(sum(s.qty), 0) <= i.min_stock
-		ORDER BY lower(i.name)`, tenancy.From(r.Context()).ID)
+		ORDER BY lower(i.name)`
+	if byWh == "1" || byWh == "true" {
+		sql = `
+		SELECT i.id, i.code, i.name, COALESCE(s.qty, 0), i.min_stock, w.id, w.name
+		FROM items i CROSS JOIN warehouses w
+		LEFT JOIN stock_balances s ON s.item_id = i.id AND s.warehouse_id = w.id AND s.business_id = i.business_id
+		WHERE i.business_id = $1 AND w.business_id = $1 AND NOT w.is_archived
+		  AND i.track_stock AND NOT i.is_archived AND i.min_stock > 0 AND COALESCE(s.qty, 0) <= i.min_stock
+		ORDER BY lower(i.name), w.is_default DESC, w.code`
+	}
+	rows, err := h.d.Pool.Query(r.Context(), sql, tenancy.From(r.Context()).ID)
 	if err != nil {
 		return err
 	}
@@ -667,7 +669,7 @@ func (h *handlers) lowStock(w http.ResponseWriter, r *http.Request) error {
 	out := []LowStockRow{}
 	for rows.Next() {
 		var l LowStockRow
-		if err := rows.Scan(&l.ItemID, &l.Code, &l.Name, &l.Qty, &l.MinStock); err != nil {
+		if err := rows.Scan(&l.ItemID, &l.Code, &l.Name, &l.Qty, &l.MinStock, &l.WarehouseID, &l.WarehouseName); err != nil {
 			return err
 		}
 		out = append(out, l)

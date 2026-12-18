@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -301,8 +302,95 @@ func (h *handlers) list(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	httpjson.OK(w, rows)
+	out, err := withBalances(r.Context(), h.d.Pool, p.BusinessID, rows)
+	if err != nil {
+		return err
+	}
+	if v := q.Get("with_counts"); v == "1" || v == "true" {
+		counts, err := Counts(r.Context(), h.d.Pool, p.BusinessID, p.Search)
+		if err != nil {
+			return err
+		}
+		httpjson.OK(w, map[string]any{"rows": out, "counts": counts})
+		return nil
+	}
+	httpjson.OK(w, out)
 	return nil
+}
+
+// ListRow is a contact in GET /contacts with its open receivable and payable
+// (as GetBalance computes them) and when its last journal entry was written.
+type ListRow struct {
+	sqlc.Contact
+	Receivable     money.D    `json:"receivable"`
+	Payable        money.D    `json:"payable"`
+	LastActivityAt *time.Time `json:"last_activity_at"`
+}
+
+// withBalances adds balances to rows with one grouped query.
+func withBalances(ctx context.Context, q dbx.Querier, businessID uuid.UUID, rows []sqlc.Contact) ([]ListRow, error) {
+	out := make([]ListRow, len(rows))
+	ids := make([]uuid.UUID, len(rows))
+	idx := make(map[uuid.UUID]int, len(rows))
+	for i, c := range rows {
+		out[i] = ListRow{Contact: c, Receivable: money.Zero, Payable: money.Zero}
+		ids[i] = c.ID
+		idx[c.ID] = i
+	}
+	if len(rows) == 0 {
+		return out, nil
+	}
+	bal, err := q.Query(ctx, `
+		SELECT l.contact_id,
+		       COALESCE(sum(l.debit - l.credit) FILTER (WHERE a.category = 'receivable'), 0),
+		       COALESCE(sum(l.credit - l.debit) FILTER (WHERE a.category IN ('payable','credit_card')), 0),
+		       max(e.created_at)
+		FROM journal_lines l JOIN accounts a ON a.id = l.account_id JOIN journal_entries e ON e.id = l.entry_id
+		WHERE l.business_id = $1 AND l.contact_id = ANY($2)
+		GROUP BY l.contact_id`, businessID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer bal.Close()
+	for bal.Next() {
+		var id uuid.UUID
+		var rec, pay money.D
+		var last *time.Time
+		if err := bal.Scan(&id, &rec, &pay, &last); err != nil {
+			return nil, err
+		}
+		i := idx[id]
+		out[i].Receivable, out[i].Payable, out[i].LastActivityAt = rec, pay, last
+	}
+	return out, bal.Err()
+}
+
+// TypeCounts counts the business's contacts per list tab. Customers,
+// suppliers, employees and all count active contacts; archived counts the
+// archived ones.
+type TypeCounts struct {
+	All       int `json:"all"`
+	Customers int `json:"customers"`
+	Suppliers int `json:"suppliers"`
+	Employees int `json:"employees"`
+	Archived  int `json:"archived"`
+}
+
+// Counts returns TypeCounts, filtered by search like ListContacts when set.
+func Counts(ctx context.Context, q dbx.Querier, businessID uuid.UUID, search *string) (TypeCounts, error) {
+	var c TypeCounts
+	err := q.QueryRow(ctx, `
+		SELECT count(*) FILTER (WHERE NOT is_archived),
+		       count(*) FILTER (WHERE NOT is_archived AND is_customer),
+		       count(*) FILTER (WHERE NOT is_archived AND is_supplier),
+		       count(*) FILTER (WHERE NOT is_archived AND is_employee),
+		       count(*) FILTER (WHERE is_archived)
+		FROM contacts
+		WHERE business_id = $1
+		  AND ($2::text IS NULL OR name ILIKE '%' || $2 || '%' OR company ILIKE '%' || $2 || '%' OR code ILIKE '%' || $2 || '%'
+		       OR tax_id_number ILIKE '%' || $2 || '%' OR array_to_string(emails, ' ') ILIKE '%' || $2 || '%')`, businessID, search).
+		Scan(&c.All, &c.Customers, &c.Suppliers, &c.Employees, &c.Archived)
+	return c, err
 }
 
 func (h *handlers) get(w http.ResponseWriter, r *http.Request) error {
