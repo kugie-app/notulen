@@ -6,6 +6,7 @@ import { useLocale, useT } from '@notulen/i18n'
 import { AppSidebar, Button, Dialog, NavIcon, NavItem, NavSection, ProNudge, SearchField, WorkspaceHeader } from '@notulen/ui'
 import { BusinessFields, emptyBusiness, type NewBusiness } from '../../../components/BusinessFields'
 import { navGroups } from '../../../nav'
+import { useActions } from '../../../lib/actions'
 import { api, isApiError } from '../../../lib/api'
 import { can } from '../../../lib/grants'
 import { useLedgerSyncInvalidation } from '../../../lib/ledger'
@@ -38,6 +39,7 @@ function Shell() {
   const business = useBusiness(businessId).data
   const { locale, setLocale } = useLocale()
   const grants = business?.grants
+  const openActions = useActions(businessId).data?.length
 
   // The account's saved language wins when it loads (it is changed in Pengaturan → Akun saya).
   const synced = useRef<string | null>(null)
@@ -87,7 +89,14 @@ function Shell() {
               {g.label && <NavSection>{t(g.label)}</NavSection>}
               {items.map((it) => (
                 <Link key={it.to} to={it.to} params={{ businessId }} activeOptions={{ exact: it.exact }} className="block">
-                  {({ isActive }) => <NavItem label={t(it.label)} active={isActive} icon={<NavIcon name={it.icon} active={isActive} />} />}
+                  {({ isActive }) => (
+                    <NavItem
+                      label={t(it.label)}
+                      active={isActive}
+                      icon={<NavIcon name={it.icon} active={isActive} />}
+                      count={it.count === 'actions' && openActions ? String(openActions) : undefined}
+                    />
+                  )}
                 </Link>
               ))}
             </div>
