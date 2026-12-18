@@ -217,7 +217,7 @@ func (h *handlers) listLines(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	f := LineFilter{AccountID: id, Status: r.URL.Query().Get("status")}
+	f := LineFilter{AccountID: id, Status: r.URL.Query().Get("status"), Desc: r.URL.Query().Get("order") == "desc"}
 	if f.From, err = dateParam(r, "from"); err != nil {
 		return err
 	}

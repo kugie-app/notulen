@@ -76,6 +76,11 @@ func TestImportDryRunPagingNamesAndDaysApart(t *testing.T) {
 	if paged.Total != 3 || len(paged.Items) != 1 || paged.Items[0].ID != all[2].ID {
 		t.Fatalf("page %+v", paged)
 	}
+	var desc []line
+	c.Do("GET", c.B("/bank-accounts/"+bank+"/statement-lines?order=desc&limit=1"), nil, &desc)
+	if len(desc) != 1 || desc[0].ID != all[2].ID {
+		t.Fatalf("newest first %+v", desc)
+	}
 	var withDays struct {
 		Items []struct {
 			Suggestions []struct {

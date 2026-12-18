@@ -336,6 +336,8 @@ type LineFilter struct {
 	From, To  *time.Time
 	Limit     int
 	Offset    int
+	// Desc lists newest first (default: oldest first).
+	Desc bool
 }
 
 // LinePage is a page of statement lines (GET statement-lines?paged=1).
@@ -344,6 +346,13 @@ type LinePage struct {
 	Total  int        `json:"total"`
 	Limit  int        `json:"limit"`
 	Offset int        `json:"offset"`
+}
+
+func lineOrder(desc bool) string {
+	if desc {
+		return "date DESC, created_at DESC, id DESC"
+	}
+	return "date, created_at, id"
 }
 
 func effectiveLimit(l int) int {
@@ -383,7 +392,7 @@ func ListLines(ctx context.Context, q dbx.Querier, f LineFilter) ([]LineView, er
 		FROM bank_statement_lines
 		WHERE business_id = $1 AND account_id = $2 AND ($3::text IS NULL OR status = $3)
 		  AND ($4::date IS NULL OR date >= $4) AND ($5::date IS NULL OR date <= $5)
-		ORDER BY date, created_at, id LIMIT $6 OFFSET $7`, b.ID, f.AccountID, status, f.From, f.To, f.Limit, max(f.Offset, 0))
+		ORDER BY `+lineOrder(f.Desc)+` LIMIT $6 OFFSET $7`, b.ID, f.AccountID, status, f.From, f.To, f.Limit, max(f.Offset, 0))
 	if err != nil {
 		return nil, err
 	}
