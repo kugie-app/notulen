@@ -1,7 +1,7 @@
 -- +goose Up
 -- Chart of accounts. category is one of the 17 account categories found in
--- Indonesian SME accounting apps; accurate_type is the equivalent Accurate
--- code so imports and exports can map both ways.
+-- Indonesian SME bookkeeping; each category also has a short four-letter type
+-- code (ledger.TypeCode) used when importing and exporting account lists.
 CREATE TABLE accounts (
     id             uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
     business_id    uuid        NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,

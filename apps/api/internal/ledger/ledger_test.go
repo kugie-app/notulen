@@ -8,11 +8,11 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/kugie-app/notulen/apps/api/internal/dbx"
 	"github.com/kugie-app/notulen/apps/api/internal/ledger"
 	"github.com/kugie-app/notulen/apps/api/internal/money"
 	"github.com/kugie-app/notulen/apps/api/internal/testutil"
-	"github.com/jackc/pgx/v5"
 )
 
 var day = time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)

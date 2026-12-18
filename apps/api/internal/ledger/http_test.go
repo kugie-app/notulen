@@ -38,7 +38,9 @@ func TestLedgerEndpoints(t *testing.T) {
 
 	// Opening balances: the difference goes to opening balance equity.
 	var ob struct {
-		Lines []struct{ AccountCode string `json:"account_code"` } `json:"lines"`
+		Lines []struct {
+			AccountCode string `json:"account_code"`
+		} `json:"lines"`
 	}
 	c.Do("PUT", c.B("/opening-balances"), map[string]any{"date": "2026-11-30", "lines": []map[string]string{
 		{"account_id": ids["1-1101"], "debit": "5000000", "credit": "0"}}}, &ob)

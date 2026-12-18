@@ -56,9 +56,9 @@ func Mount(r chi.Router, d *app.Deps) {
 // AccountView is an account with its balance in its normal direction.
 type AccountView struct {
 	sqlc.Account
-	Balance      decimal.Decimal `json:"balance"`
-	NormalDebit  bool            `json:"normal_debit"`
-	AccurateType string          `json:"accurate_type"`
+	Balance     decimal.Decimal `json:"balance"`
+	NormalDebit bool            `json:"normal_debit"`
+	TypeCode    string          `json:"type_code"`
 }
 
 func (h *handlers) listAccounts(w http.ResponseWriter, r *http.Request) error {
@@ -82,7 +82,7 @@ func (h *handlers) listAccounts(w http.ResponseWriter, r *http.Request) error {
 		if !nd {
 			v = v.Neg()
 		}
-		out = append(out, AccountView{Account: a, Balance: v, NormalDebit: nd, AccurateType: AccurateType[a.Category]})
+		out = append(out, AccountView{Account: a, Balance: v, NormalDebit: nd, TypeCode: TypeCode[a.Category]})
 	}
 	httpjson.OK(w, out)
 	return nil
@@ -134,7 +134,7 @@ func (a accountReq) validate() error {
 	if strings.TrimSpace(a.Name) == "" {
 		f["name"] = "required"
 	}
-	if _, ok := AccurateType[a.Category]; !ok {
+	if _, ok := TypeCode[a.Category]; !ok {
 		f["category"] = "invalid_category"
 	}
 	if len(f) > 0 {

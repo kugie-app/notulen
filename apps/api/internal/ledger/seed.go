@@ -183,8 +183,9 @@ func NormalDebit(category string) bool {
 	return false
 }
 
-// AccurateType maps a category to Accurate's account type code.
-var AccurateType = map[string]string{
+// TypeCode maps a category to the short account type code common in
+// Indonesian account-list files, used by imports and exports.
+var TypeCode = map[string]string{
 	"cash_bank": "BANK", "receivable": "AREC", "inventory": "INTR", "other_current_asset": "OCAS",
 	"fixed_asset": "FASS", "depreciation": "DEPR", "other_asset": "OASS", "payable": "APAY",
 	"credit_card": "OCLY", "other_current_liability": "OCLY", "long_term_liability": "LTLY",

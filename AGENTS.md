@@ -78,7 +78,7 @@ Local: `make up` (Postgres :5441 with logical replication, Electric :3010, Mailp
 
 ## Clean-room rule
 
-Notulen is designed from Kugie's own research notes (Linear docs), public regulations (DJP/PMK), and public file formats. Never copy code, wording, layouts or assets from Mekari Jurnal, Accurate or any other product.
+Notulen is designed from Kugie's own research notes (Linear docs), public regulations (DJP/PMK), and public file formats. Never copy code, wording, layouts or assets from any other product, and never name other accounting products anywhere in the repo (code, comments, identifiers, strings, docs or commit messages).
 
 ## Secrets
 

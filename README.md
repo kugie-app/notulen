@@ -20,7 +20,7 @@ Notulen keeps the books and hands clean data to whoever files your tax. It produ
 | Tax | PPN 11/12 with transaction codes 01–10, NSFP, NPWP/NIK/NITKU, PPh withholding slips, Coretax XML |
 | Reports | Balance sheet, profit and loss, cash flow, trial balance, general ledger, ageing, sales and purchases, stock |
 | Access | Roles and permissions, accountant view across clients, audit trail |
-| Import | From Accurate, Mekari Jurnal and Zoho Books exports |
+| Import | From the spreadsheet exports of other accounting apps |
 | AI | MCP server: read on Free, read and write on Pro |
 
 ## Stack
