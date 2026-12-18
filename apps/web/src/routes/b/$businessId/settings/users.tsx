@@ -4,6 +4,7 @@ import { formatDate, useLocale, useT } from '@notulen/i18n'
 import { Badge, Button, Checkbox, cx, Dialog, Divider, EmptyState, PageHeading, PageSpinner, Select, TextField } from '@notulen/ui'
 import { SettingsPage, SettingsSection } from '../../../../components/Settings'
 import { api, biz, decodeJsonBytes } from '../../../../lib/api'
+import { parseBackdateDays } from '../../../../lib/imports'
 import { can } from '../../../../lib/grants'
 import { useSave } from '../../../../lib/mutation'
 import { qk, useBusiness, useInvites, useMe, useMembers, usePermissions } from '../../../../lib/queries'
@@ -67,6 +68,7 @@ function UsersPage() {
                     <p className="truncate text-[12px] text-ink-dim">{m.email}</p>
                   </div>
                   {custom !== null && <Badge tone="neutral">{t('users.customPermissions')}</Badge>}
+                  {m.backdate_limit_days !== null && m.backdate_limit_days !== undefined && m.role !== 'owner' && <Badge tone="faint">{t('users.backdate.badge', { n: m.backdate_limit_days })}</Badge>}
                   {manage && !self && (m.role !== 'owner' || business?.role === 'owner') ? (
                     <>
                       <Select className="w-40" value={m.role} onChange={(role) => updateRole.mutate({ member: m, role })} options={roleOptions} />
@@ -156,21 +158,28 @@ function PermissionsDialog({ businessId, member, onClose }: { businessId: string
   const t = useT()
   const perms = usePermissions(businessId).data
   const [grid, setGrid] = useState<Grants>({})
+  const [backdate, setBackdate] = useState('')
   useEffect(() => {
     if (!member || !perms) return
     const base = perms.roles[member.role] ?? {}
     const custom = decodeJsonBytes<Grants>(member.permissions) ?? {}
     setGrid({ ...base, ...custom })
   }, [member, perms])
+  useEffect(() => {
+    setBackdate(member?.backdate_limit_days === null || member?.backdate_limit_days === undefined ? '' : String(member.backdate_limit_days))
+  }, [member])
 
   const save = useSave({
-    mutationFn: (v: { member: Member; permissions: Grants | null }) => api.patch<Member[]>(biz(businessId, `/members/${v.member.id}`), { role: v.member.role, permissions: v.permissions }),
+    mutationFn: (v: { member: Member; permissions: Grants | null; backdate: number | null }) =>
+      api.patch<Member[]>(biz(businessId, `/members/${v.member.id}`), { role: v.member.role, permissions: v.permissions, backdate_limit_days: v.backdate }),
     invalidate: () => [qk.members(businessId), qk.business(businessId)],
     success: 'users.saved',
     onSuccess: onClose,
   })
 
   if (!member) return null
+  const days = parseBackdateDays(backdate)
+  const owner = member.role === 'owner'
   const base = perms?.roles[member.role] ?? {}
   const has = (g: Grants, m: Module, a: Action) => (g[m] ?? []).includes(a)
   const toggle = (m: Module, a: Action, on: boolean) =>
@@ -204,7 +213,7 @@ function PermissionsDialog({ businessId, member, onClose }: { businessId: string
         <>
           <Button variant="ghost" className="mr-auto" label={t('users.permissions.reset')} onClick={() => setGrid({ ...base })} />
           <Button variant="ghost" label={t('common.cancel')} onClick={onClose} />
-          <Button label={t('common.save')} loading={save.isPending} onClick={() => save.mutate({ member, permissions: overrides() })} />
+          <Button label={t('common.save')} loading={save.isPending} disabled={days === 'invalid'} onClick={() => days !== 'invalid' && save.mutate({ member, permissions: overrides(), backdate: days })} />
         </>
       }
     >
@@ -237,6 +246,21 @@ function PermissionsDialog({ businessId, member, onClose }: { businessId: string
           })}
         </div>
       )}
+      <div className="flex flex-col gap-2 border-t border-border pt-4">
+        <TextField
+          fieldClassName="w-56"
+          label={t('users.backdate')}
+          helper={owner ? t('users.backdate.owner') : t('users.backdate.help')}
+          inputMode="numeric"
+          numeric
+          placeholder={t('users.backdate.none')}
+          value={owner ? '' : backdate}
+          disabled={owner}
+          end={<span className="text-[12px] text-ink-faint">{t('users.backdate.days')}</span>}
+          onChange={(e) => setBackdate(e.target.value.replace(/[^\d]/g, '').slice(0, 4))}
+          error={days === 'invalid' ? t('users.backdate.invalid') : save.fieldErrors.backdate_limit_days}
+        />
+      </div>
     </Dialog>
   )
 }

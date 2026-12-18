@@ -31,6 +31,13 @@ const groups: Array<{ title: MessageKey; items: Item[] }> = [
     items: [{ key: 'account-mapping', to: '/b/$businessId/settings/account-mapping', label: 'settings.mapping', module: 'ledger' }],
   },
   {
+    title: 'settings.group.data',
+    items: [
+      { key: 'import', to: '/b/$businessId/settings/import', label: 'settings.import', module: 'imports' },
+      { key: 'backup', to: '/b/$businessId/settings/backup', label: 'settings.backup', module: 'backups' },
+    ],
+  },
+  {
     title: 'settings.group.security',
     items: [
       { key: 'audit', to: '/b/$businessId/settings/audit', label: 'settings.audit', module: 'settings' },

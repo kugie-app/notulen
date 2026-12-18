@@ -161,6 +161,11 @@ function BusinessSwitcher({ businessId }: { businessId: string }) {
           <MenuItem as="button" type="button" className={item} onClick={() => setCreating(true)}>
             {t('switcher.add')}
           </MenuItem>
+          <MenuItem>
+            <Link to="/portfolio" className={item}>
+              {t('switcher.portfolio')}
+            </Link>
+          </MenuItem>
           <div className="mx-1 my-1.5 h-px bg-border" />
           <p className="truncate px-2.5 pb-1 text-[12px] text-ink-faint">{me?.user.email}</p>
           <MenuItem>
