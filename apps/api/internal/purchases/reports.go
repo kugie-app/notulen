@@ -40,20 +40,25 @@ type DocRow struct {
 	Status       string      `json:"status"`
 	Total        money.D     `json:"total"`
 	Balance      *money.D    `json:"balance,omitempty"`
+	// Bills only: tax base, PPN and whether the PPN is creditable.
+	DPP           *money.D `json:"dpp,omitempty"`
+	PPN           *money.D `json:"ppn,omitempty"`
+	PPNCreditable *bool    `json:"ppn_creditable,omitempty"`
 }
 
 type listSpec struct {
 	table, ref, total, due, balance string
+	tax                             bool
 }
 
 var listSpecs = map[string]listSpec{
-	"purchase_orders":   {"purchase_orders", "supplier_ref", "total", "expected_date", ""},
-	"goods_receipts":    {"goods_receipts", "supplier_ref", "total", "", ""},
-	"purchase_bills":    {"purchase_bills", "supplier_invoice_number", "total", "due_date", "d.balance"},
-	"purchase_payments": {"purchase_payments", "reference", "amount", "", ""},
-	"purchase_deposits": {"purchase_deposits", "reference", "amount", "", "d.amount - d.applied"},
-	"purchase_returns":  {"purchase_returns", "return_note_number", "total", "", ""},
-	"invoice_exchanges": {"invoice_exchanges", "memo", "total", "planned_payment_date", ""},
+	"purchase_orders":   {"purchase_orders", "supplier_ref", "total", "expected_date", "", false},
+	"goods_receipts":    {"goods_receipts", "supplier_ref", "total", "", "", false},
+	"purchase_bills":    {"purchase_bills", "supplier_invoice_number", "total", "due_date", "d.balance", true},
+	"purchase_payments": {"purchase_payments", "reference", "amount", "", "", false},
+	"purchase_deposits": {"purchase_deposits", "reference", "amount", "", "d.amount - d.applied", false},
+	"purchase_returns":  {"purchase_returns", "return_note_number", "total", "", "", false},
+	"invoice_exchanges": {"invoice_exchanges", "memo", "total", "planned_payment_date", "", false},
 }
 
 // List returns documents of a table ("purchase_bills", ...) matching f,
@@ -63,7 +68,10 @@ func List(ctx context.Context, q dbx.Querier, table string, f ListFilter) ([]Doc
 	if !ok {
 		return nil, fmt.Errorf("purchases.List: unknown table %s", table)
 	}
-	due, bal := "NULL::date", "NULL::numeric"
+	due, bal, taxCols := "NULL::date", "NULL::numeric", "NULL::numeric, NULL::numeric, NULL::boolean"
+	if s.tax {
+		taxCols = "d.dpp, d.ppn, d.ppn_creditable"
+	}
 	if s.due != "" {
 		due = "d." + s.due
 	}
@@ -101,9 +109,9 @@ func List(ctx context.Context, q dbx.Querier, table string, f ListFilter) ([]Doc
 		limit = 500
 	}
 	rows, err := q.Query(ctx, fmt.Sprintf(`
-		SELECT d.id, d.number, d.date, %s, d.supplier_id, c.name, d.%s, d.status, d.%s, %s
+		SELECT d.id, d.number, d.date, %s, d.supplier_id, c.name, d.%s, d.status, d.%s, %s, %s
 		FROM %s d JOIN contacts c ON c.id = d.supplier_id
-		WHERE %s ORDER BY d.date DESC, d.number DESC LIMIT %d`, due, s.ref, s.total, bal, s.table, strings.Join(where, " AND "), limit), args...)
+		WHERE %s ORDER BY d.date DESC, d.number DESC LIMIT %d`, due, s.ref, s.total, bal, taxCols, s.table, strings.Join(where, " AND "), limit), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +121,7 @@ func List(ctx context.Context, q dbx.Querier, table string, f ListFilter) ([]Doc
 		var r DocRow
 		var d *time.Time
 		var b *money.D
-		if err := rows.Scan(&r.ID, &r.Number, &r.Date.Time, &d, &r.SupplierID, &r.SupplierName, &r.Reference, &r.Status, &r.Total, &b); err != nil {
+		if err := rows.Scan(&r.ID, &r.Number, &r.Date.Time, &d, &r.SupplierID, &r.SupplierName, &r.Reference, &r.Status, &r.Total, &b, &r.DPP, &r.PPN, &r.PPNCreditable); err != nil {
 			return nil, err
 		}
 		if d != nil {

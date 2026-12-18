@@ -31,8 +31,13 @@ type ReceiptLine struct {
 	BaseQty     money.D    `json:"base_qty"`
 	UnitCost    money.D    `json:"unit_cost"`
 	Total       money.D    `json:"total"`
-	QtyBilled   money.D    `json:"qty_billed"`
+	QtyBilled   money.D    `json:"qty_billed"` // in the line's unit
 	ValueBilled money.D    `json:"value_billed"`
+	// Response only: billed and still to bill, in base units and in the
+	// line's unit.
+	BaseQtyBilled   money.D `json:"base_qty_billed"`
+	QtyUnbilled     money.D `json:"qty_unbilled"`
+	BaseQtyUnbilled money.D `json:"base_qty_unbilled"`
 }
 
 // Receipt is a goods receipt: stock in, Dr inventory / Cr GRNI.
@@ -327,17 +332,21 @@ func GetReceipt(ctx context.Context, q dbx.Querier, id uuid.UUID) (Receipt, erro
 	if err != nil {
 		return r, err
 	}
-	rows, err := q.Query(ctx, `SELECT id, order_line_id, item_id, description, qty, unit_id, base_qty, unit_cost, total, qty_billed, value_billed
-		FROM goods_receipt_lines WHERE receipt_id = $1 ORDER BY line_no`, id)
+	rows, err := q.Query(ctx, `SELECT rl.id, rl.order_line_id, rl.item_id, rl.description, rl.qty, rl.unit_id, rl.base_qty, rl.unit_cost, rl.total, rl.qty_billed, rl.value_billed,
+			COALESCE((SELECT sum(bl.base_qty) FROM purchase_bill_lines bl JOIN purchase_bills b ON b.id = bl.bill_id
+				WHERE bl.receipt_line_id = rl.id AND b.status <> 'void'), 0)
+		FROM goods_receipt_lines rl WHERE rl.receipt_id = $1 ORDER BY rl.line_no`, id)
 	if err != nil {
 		return r, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var l ReceiptLine
-		if err := rows.Scan(&l.ID, &l.OrderLineID, &l.ItemID, &l.Description, &l.Qty, &l.UnitID, &l.BaseQty, &l.UnitCost, &l.Total, &l.QtyBilled, &l.ValueBilled); err != nil {
+		if err := rows.Scan(&l.ID, &l.OrderLineID, &l.ItemID, &l.Description, &l.Qty, &l.UnitID, &l.BaseQty, &l.UnitCost, &l.Total, &l.QtyBilled, &l.ValueBilled, &l.BaseQtyBilled); err != nil {
 			return r, err
 		}
+		l.QtyUnbilled = l.Qty.Sub(l.QtyBilled)
+		l.BaseQtyUnbilled = l.BaseQty.Sub(l.BaseQtyBilled)
 		r.Lines = append(r.Lines, l)
 	}
 	return r, rows.Err()
