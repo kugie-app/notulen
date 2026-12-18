@@ -5,5 +5,7 @@ package modules
 
 import (
 	_ "github.com/kugie-app/notulen/apps/api/internal/contacts"
+	_ "github.com/kugie-app/notulen/apps/api/internal/items"
 	_ "github.com/kugie-app/notulen/apps/api/internal/ledger"
+	_ "github.com/kugie-app/notulen/apps/api/internal/tax"
 )
