@@ -43,6 +43,9 @@ func main() {
 		process = os.Args[1]
 	}
 	log := logger.New(cfg.Env, cfg.LogLevel).With("service", "notulen-"+process, "env", cfg.Env, "version", buildinfo.Version)
+	for _, w := range cfg.Warnings {
+		log.Warn("config", "warning", w)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -59,6 +62,14 @@ func run(ctx context.Context, process string, cfg *config.Config, log *slog.Logg
 	}
 	defer pool.Close()
 
+	if process == "api" && cfg.MigrateOnStart {
+		if err := db.Migrate(ctx, pool, db.MigrateUp); err != nil {
+			return fmt.Errorf("migrate on start: %w", err)
+		}
+		if err := jobs.Migrate(ctx, pool); err != nil {
+			return fmt.Errorf("migrate river on start: %w", err)
+		}
+	}
 	switch process {
 	case "migrate":
 		if err := db.Migrate(ctx, pool, db.MigrateUp); err != nil {

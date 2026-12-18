@@ -1,0 +1,668 @@
+name: Release Backend
+
+# Build the backend image OFF the Coolify host. On a version tag (v*), build the
+# single Go image (api + worker + migrate, one image / three roles selected by
+# KEYBI_PROCESS), push it to AWS ECR, then tell Coolify to pull :latest and redeploy
+# all three resources. Coolify no longer builds anything — it only pulls a finished
+# image, so merges to main stop spiking CPU on a t4g.medium that is also serving
+# production traffic. Immutable :vX.Y.Z tags stay in ECR as rollback targets.
+#
+# The Coolify handoff is NOT fire-and-forget. `POST /api/v1/deploy` returns 200 as
+# soon as the deployment is *queued* — the pull, container start and healthcheck all
+# happen afterwards. So this workflow then (a) polls each queued deployment to a
+# terminal status and (b) polls GET /healthz until it reports the tag we just built.
+# Only when the live API confirms the new version does the run go green.
+#
+# Build and deploy are SEPARATE jobs on purpose: almost every release failure is
+# downstream of a perfectly good image, and while they share one job, "Re-run failed
+# jobs" re-pays the image build to retry a one-second curl. Split, a retry re-runs
+# `deploy` alone and reuses the build job's result.
+#
+# Belt and braces for the cases GitHub's re-run can't cover (a whole new run, a manual
+# dispatch): `build-push` first asks ECR whether :$TAG is already there. Release tags
+# are immutable by convention, so if it is, there is nothing to build — the job just
+# re-points :latest at the existing manifest and hands off. That also makes rollback a
+# 20-second dispatch of an older tag rather than a rebuild of old source.
+on:
+  push:
+    tags: ["v*"]
+  # Redeploy an already-built tag without cutting a new one — for when the image is
+  # fine in ECR but the Coolify rollout failed (bad env var, host out of disk, ...).
+  #
+  # IMPORTANT: in the "Run workflow" dialog you must set **Use workflow from** to the
+  # tag itself, not a branch. The AWS role is trusted only for `ref:refs/tags/*`
+  # (see the `kugie-ci-ecr-push` trust policy), so a dispatch from `main` cannot get
+  # ECR credentials at all. The preflight step below fails fast and says so, rather
+  # than letting it surface as an opaque AssumeRole error.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing v* tag to redeploy (e.g. v1.4.2). Reuses the ECR image if present. Set 'Use workflow from' to this same tag."
+        required: true
+        type: string
+      force_build:
+        description: "Rebuild even if the tag is already in ECR (only needed if a v* tag was moved to a different commit)"
+        required: false
+        default: false
+        type: boolean
+
+# Keyed on the workflow, not the ref: two releases in quick succession must not race
+# each other onto the same Coolify resources. The later one waits its turn.
+concurrency:
+  group: release-backend
+  cancel-in-progress: false
+
+permissions:
+  id-token: write # OIDC → assume the AWS push role (no long-lived keys)
+  contents: read
+
+env:
+  # Coolify is reached over the Kugie tailnet, not the public internet (PRO-1542 / PRO-1551).
+  # The tailnet ACL lets tag:ci reach only this host on :8000. Not a secret.
+  COOLIFY_URL: http://kugie-coolify-control-plane.tail8d2fa1.ts.net:8000
+  AWS_REGION: ap-southeast-3 # Jakarta
+  ECR_REPOSITORY: notulen-api
+  # Resolved once here so push-tag and manual-dispatch runs share one source of truth.
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+  # Bound how long a stalled cache segment download blocks a job before it gives up
+  # and proceeds cache-less. A restore failure is non-fatal — deps just re-download.
+  SEGMENT_DOWNLOAD_TIMEOUT_MINS: "3"
+
+jobs:
+  build-push:
+    name: Build → ECR
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 30
+    # ⚠️  DO NOT add `environment:` to this job. It is the one job that uses OIDC,
+    # and declaring an environment REWRITES the OIDC subject claim: instead of
+    #
+    #     repo:kugie-app/notulen:ref:refs/tags/v1.0.0
+    #
+    # GitHub issues the token with
+    #
+    #     repo:kugie-app/notulen:environment:production
+    #
+    # The `kugie-ci-ecr-push` trust policy matches on the ref
+    # (`repo:kugie-app/*:ref:refs/tags/*`), so the environment form does not match
+    # it and AssumeRoleWithWebIdentity fails with the distinctly unhelpful
+    # "Not authorized to perform sts:AssumeRoleWithWebIdentity" — which names
+    # neither the claim it sent nor the condition that rejected it. This cost a
+    # red v1.0.0.
+    #
+    # AWS_ROLE_ARN is therefore a REPOSITORY secret, not an environment secret.
+    # The `deploy` job below keeps `environment: production` — it talks to Coolify
+    # over curl, needs no OIDC, and is the job that actually changes production,
+    # so it is the right one to carry the deployment history and any future
+    # required reviewers.
+    #
+    # If this role ever does need to be assumable from an environment, add
+    # `repo:kugie-app/notulen:environment:production` to the trust policy — do not
+    # simply move the secret back.
+    outputs:
+      # Whether this run actually compiled anything. Only used for reporting — a
+      # reused image is the good path on a retry, and the Slack message says so
+      # rather than implying a fresh build happened.
+      image_reused: ${{ steps.exists.outputs.found }}
+    steps:
+      # Catch the one mistake that produces a baffling error later. OIDC binds the
+      # AWS role to the ref the WORKFLOW runs from, which for a dispatch is whatever
+      # "Use workflow from" was set to — not the `tag` input. Dispatching from a
+      # branch therefore fails at AssumeRole with a message about trust policies that
+      # says nothing about what to do differently.
+      - name: Preflight — dispatched from a tag?
+        if: github.event_name == 'workflow_dispatch' && github.ref_type != 'tag'
+        run: |
+          echo "::error::This workflow was dispatched from ${{ github.ref_type }} '${{ github.ref_name }}', but the AWS push role is trusted only for tag refs. Re-run it with 'Use workflow from' set to the tag '${{ github.event.inputs.tag }}'."
+          exit 1
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # Is this tag already built? Release tags are immutable by convention, so an
+      # existing :$TAG in ECR is by definition the image for this release and there
+      # is nothing to rebuild. This is what makes a retry cheap.
+      #
+      # The one way this can lie is a v* git tag force-moved to a different commit:
+      # ECR would still hold the image from the OLD commit and we would happily
+      # redeploy it. Cutting a fresh tag is the right move there; `force_build`
+      # exists for when it isn't.
+      #
+      # Note the explicit separation of "not found" from "the call failed". An
+      # earlier version of this check swallowed every error, and because the CI role
+      # was missing ecr:DescribeImages it reported "not in ECR" every single time —
+      # the reuse path silently never fired and every retry paid for a full rebuild.
+      # A permissions or network failure is now loud.
+      - name: Is this tag already in ECR?
+        id: exists
+        run: |
+          set -euo pipefail
+
+          if [ "${{ github.event.inputs.force_build }}" = "true" ]; then
+            echo "force_build requested — building regardless of what is in ECR."
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          set +e
+          ERR="$(aws ecr describe-images \
+            --repository-name "$ECR_REPOSITORY" \
+            --image-ids imageTag="$TAG" 2>&1 >/dev/null)"
+          rc=$?
+          set -e
+
+          if [ "$rc" -eq 0 ]; then
+            echo "✅ ${ECR_REPOSITORY}:${TAG} is already in ECR — skipping the build."
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          elif echo "$ERR" | grep -q "ImageNotFoundException"; then
+            echo "${ECR_REPOSITORY}:${TAG} not found in ECR — building it."
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Could not query ECR for ${ECR_REPOSITORY}:${TAG}. This is NOT the same as the tag being absent — refusing to guess."
+            echo "$ERR"
+            exit 1
+          fi
+
+      # QEMU only emulates the small final-stage RUN steps (apk add / adduser) for
+      # arm64. The Go compile itself is a native cross-compile in the builder stage,
+      # which is pinned to $BUILDPLATFORM — see the Dockerfile.
+      - name: Set up QEMU
+        if: steps.exists.outputs.found != 'true'
+        uses: docker/setup-qemu-action@v3
+
+      # Blacksmith's builder keeps BuildKit state on the runner's persistent disk
+      # rather than exporting cache blobs, so the layer cache is a local read instead
+      # of a round-trip to the Actions cache service. cache-key scopes that state to
+      # this Dockerfile.
+      - name: Set up Docker builder
+        if: steps.exists.outputs.found != 'true'
+        uses: useblacksmith/setup-docker-builder@v2
+        with:
+          cache-key: notulen-backend
+
+      - name: Build and push
+        if: steps.exists.outputs.found != 'true'
+        uses: useblacksmith/build-push-action@v2
+        with:
+          context: apps/api
+          file: apps/api/Dockerfile
+          push: true
+          platforms: linux/arm64 # kugie-prod-jakarta-1 is arm64 (Graviton t4g.medium)
+          # Linked into the binaries via -ldflags; surfaced on GET /healthz. This is
+          # the token the verify step below matches against.
+          build-args: |
+            VERSION=${{ env.TAG }}
+            REVISION=${{ github.sha }}
+          tags: |
+            ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ env.TAG }}
+            ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:latest
+
+      # Coolify pulls :latest, so a reused image still has to become :latest — but
+      # that is a manifest pointer, not a push. Copy the existing :$TAG manifest onto
+      # the :latest tag and the whole "build" is one API call.
+      - name: Re-point :latest at the existing image
+        if: steps.exists.outputs.found == 'true'
+        run: |
+          set -euo pipefail
+
+          MANIFEST="$(aws ecr batch-get-image \
+            --repository-name "$ECR_REPOSITORY" \
+            --image-ids imageTag="$TAG" \
+            --query 'images[0].imageManifest' --output text)"
+          MEDIA_TYPE="$(aws ecr batch-get-image \
+            --repository-name "$ECR_REPOSITORY" \
+            --image-ids imageTag="$TAG" \
+            --query 'images[0].imageManifestMediaType' --output text)"
+
+          if [ -z "$MANIFEST" ] || [ "$MANIFEST" = "None" ]; then
+            echo "::error::Could not read the image manifest for ${ECR_REPOSITORY}:${TAG}."
+            exit 1
+          fi
+
+          # put-image rejects a manifest that is already stored under this tag. That
+          # is success for our purposes — :latest points where we want it — so it is
+          # the one error worth swallowing, and only that one.
+          set +e
+          ERR="$(aws ecr put-image \
+            --repository-name "$ECR_REPOSITORY" \
+            --image-tag latest \
+            --image-manifest "$MANIFEST" \
+            --image-manifest-media-type "$MEDIA_TYPE" 2>&1 >/dev/null)"
+          rc=$?
+          set -e
+
+          if [ "$rc" -ne 0 ]; then
+            case "$ERR" in
+              *ImageAlreadyExistsException*)
+                echo ":latest already points at ${TAG}." ;;
+              *)
+                echo "::error::Could not re-tag ${TAG} as :latest."
+                echo "$ERR"
+                exit 1 ;;
+            esac
+          fi
+
+          echo "✅ :latest now points at ${TAG} — no rebuild needed."
+
+  deploy:
+    name: Coolify → verify
+    needs: build-push
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    environment: production
+    timeout-minutes: 30
+    outputs:
+      # What GET /healthz actually reported once the rollout settled. Slack prints
+      # this rather than the tag we *asked* for, so the message can never overstate
+      # reality.
+      live_version: ${{ steps.verify.outputs.live_version }}
+    # No checkout: every step here talks to Coolify or the public API over curl and
+    # needs nothing from the working tree.
+    steps:
+      # Join the tailnet as an ephemeral tag:ci node via GitHub OIDC: no stored
+      # Tailscale secret. Client ID and audience are org-level variables.
+      - name: Join Kugie tailnet (tag:ci)
+        uses: tailscale/github-action@v4.4.0
+        with:
+          oauth-client-id: ${{ vars.TS_OIDC_CLIENT_ID }}
+          audience: ${{ vars.TS_OIDC_AUDIENCE }}
+          tags: tag:ci
+          version: 1.104.7
+          use-cache: 'true'
+          ping: kugie-coolify-control-plane.tail8d2fa1.ts.net
+
+      # Coolify pulls :latest and redeploys. force=true forces a fresh pull of the
+      # moving tag. All three resource UUIDs (api + worker) go in one
+      # comma-separated call. The response carries a deployment_uuid per resource,
+      # which the next step polls.
+      #
+      # Migrations: the NEW api container applies them at boot, before it serves
+      # (db.MigrateUpLocked, under a Postgres advisory lock; on by default when
+      # ENV=production). Coolify's pre-deployment `migrate up` runs in the OLD
+      # container, so it can only ever apply the previous release's migrations;
+      # it is kept as a harmless no-op. A failed boot migration exits, the
+      # healthcheck fails, and the old container keeps serving.
+      - name: Trigger Coolify redeploy (api + worker)
+        id: trigger
+        env:
+          COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
+          API_UUID: ${{ secrets.COOLIFY_API_UUID }}
+          WORKER_UUID: ${{ secrets.COOLIFY_WORKER_UUID }}
+        run: |
+          set -euo pipefail
+
+          # Same filter as the polling step below — see the note there. Each `run:`
+          # block is its own shell, so it has to be defined twice.
+          redact() {
+            sed -E \
+              -e 's#[A-Za-z0-9+/=_-]{120,}#<redacted>#g' \
+              -e 's#(base64 -d|--password-stdin).*#\1 <redacted>#g'
+          }
+
+          # POST, not GET. Coolify made every state-changing endpoint (/deploy,
+          # /enable, /disable, the start|stop|restart family) POST-only; a GET now
+          # answers 405 and queues nothing. The parameters stay in the query string,
+          # which keeps the comma-separated uuid list working.
+          #
+          # Retried, because this call fails transiently and a release should not
+          # need a human to press the button again. Coolify sits behind Cloudflare,
+          # and the failure that prompted this was a 522 — Cloudflare reached the
+          # edge but the origin did not answer in time.
+          #
+          # What is retried is deliberately narrow:
+          #
+          #   transport error / timeout  retry — nothing was necessarily answered
+          #   5xx (520-527 included)     retry — origin or edge problem, not ours
+          #   4xx                        FAIL NOW — a bad token, uuid or URL will
+          #                              fail identically forever, and hammering it
+          #                              only delays a clear error by a minute
+          #
+          # Caveat worth stating: /deploy is not idempotent, and a 522 can mean the
+          # request DID reach Coolify and queue a deployment before the response was
+          # lost. A retry can therefore queue a second one. That is accepted —
+          # Coolify serialises deployments per resource and the image is identical,
+          # so the cost is one redundant rollout.
+          attempt=1
+          max_attempts=5
+          delay=10
+          while :; do
+            # curl's own exit code and the HTTP status are different failure channels
+            # and need reading separately, so --fail-with-body is out: it collapses
+            # them into one non-zero exit.
+            set +e
+            http="$(curl -sS -X POST \
+              -o /tmp/coolify-deploy.json -w '%{http_code}' \
+              "${COOLIFY_URL}/api/v1/deploy?uuid=${API_UUID},${WORKER_UUID}&force=true" \
+              -H "Authorization: Bearer ${COOLIFY_API_TOKEN}")"
+            rc=$?
+            set -e
+            RESP="$(cat /tmp/coolify-deploy.json 2>/dev/null || true)"
+            # A hard transport failure can leave -w unprinted, so default it to a
+            # value the arithmetic below can compare.
+            case "$http" in ''|*[!0-9]*) http=000 ;; esac
+
+            if [ "$rc" -eq 0 ] && [ "$http" -ge 200 ] && [ "$http" -lt 300 ]; then
+              break
+            fi
+
+            if [ "$rc" -eq 0 ] && [ "$http" -ge 400 ] && [ "$http" -lt 500 ]; then
+              echo "::error::Coolify rejected the deploy trigger (HTTP ${http}) — check COOLIFY_URL, the API token and the resource UUIDs."
+              echo "$RESP" | head -c 2000 | redact
+              exit 1
+            fi
+
+            if [ "$attempt" -ge "$max_attempts" ]; then
+              echo "::error::Could not trigger the Coolify deployment after ${max_attempts} attempts (last: curl rc=${rc}, HTTP ${http})."
+              echo "$RESP" | head -c 2000 | redact
+              exit 1
+            fi
+
+            echo "::warning::Coolify trigger attempt ${attempt}/${max_attempts} failed (curl rc=${rc}, HTTP ${http}) — retrying in ${delay}s."
+            sleep "$delay"
+            attempt=$((attempt + 1))
+            delay=$((delay * 2))
+            if [ "$delay" -gt 60 ]; then
+              delay=60
+            fi
+          done
+
+          echo "Coolify response:"
+          echo "$RESP" | jq . || echo "$RESP"
+
+          # Newline-separated deployment UUIDs for the polling step. If Coolify's
+          # response shape ever changes and we can't find them, we do NOT fail here —
+          # the /healthz verification below is the real gate and stands on its own.
+          UUIDS="$(echo "$RESP" | jq -r '.deployments[]?.deployment_uuid // empty' 2>/dev/null || true)"
+          if [ -z "$UUIDS" ]; then
+            echo "::warning::Could not read deployment UUIDs from the Coolify response — skipping per-deployment status polling and relying on the /healthz check."
+          fi
+
+          {
+            echo "deployment_uuids<<EOF"
+            echo "$UUIDS"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      # Poll each queued deployment to a terminal state. A failed Coolify rollout
+      # fails the workflow run instead of passing silently, and its build log is
+      # dumped straight into the job output so you don't have to dig in the UI.
+      - name: Wait for Coolify deployments
+        env:
+          COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
+          DEPLOYMENT_UUIDS: ${{ steps.trigger.outputs.deployment_uuids }}
+        run: |
+          set -uo pipefail
+
+          if [ -z "${DEPLOYMENT_UUIDS//[[:space:]]/}" ]; then
+            echo "No deployment UUIDs to poll — skipping."
+            exit 0
+          fi
+
+          # Coolify quotes the failing command in its logs, and one deploy command
+          # writes the application's .env as a single base64 blob of every production
+          # secret. Dumping the log verbatim would publish all of them into the job
+          # output. Filter on shape, not on a list of known names, so new variables
+          # are covered automatically. GitHub's own masking cannot help: these arrive
+          # from Coolify's API, not from the secrets context.
+          redact() {
+            sed -E \
+              -e 's#[A-Za-z0-9+/=_-]{120,}#<redacted>#g' \
+              -e 's#(base64 -d|--password-stdin).*#\1 <redacted>#g'
+          }
+
+          # Print a deployment's captured build log. Coolify stores `logs` as a
+          # JSON-encoded array of {output,type,timestamp}; fall back to raw text if
+          # that shape doesn't hold.
+          dump_logs() {
+            echo "--- Coolify deploy log ($1), secrets redacted ---"
+            RAW="$(echo "$2" | jq -r '.logs // empty' 2>/dev/null || true)"
+            if [ -n "$RAW" ]; then
+              { echo "$RAW" | jq -r '.[]? | .output // empty' 2>/dev/null || echo "$RAW"; } | redact
+            else
+              echo "(no logs field; redacted raw response follows)"
+              echo "$2" | head -c 4000 | redact
+            fi
+            echo "--- end log ---"
+          }
+
+          FAILED=0
+          while IFS= read -r DU; do
+            [ -n "$DU" ] || continue
+            echo "::group::Deployment $DU"
+            DEADLINE=$(( SECONDS + 900 ))   # 15 min per deployment
+            STATUS=""
+            BODY=""
+            while :; do
+              BODY="$(curl -sS --max-time 20 \
+                -H "Authorization: Bearer ${COOLIFY_API_TOKEN}" \
+                "${COOLIFY_URL}/api/v1/deployments/${DU}" || true)"
+              STATUS="$(echo "$BODY" | jq -r '.status // empty' 2>/dev/null || true)"
+
+              case "$STATUS" in
+                finished)
+                  echo "✅ deployment $DU finished"
+                  break
+                  ;;
+                failed|error|cancelled-by-user)
+                  echo "❌ deployment $DU ended with status: $STATUS"
+                  dump_logs "$DU" "$BODY"
+                  FAILED=1
+                  break
+                  ;;
+                "")
+                  echo "… no status yet (transient API error or unknown UUID), retrying"
+                  ;;
+                *)
+                  echo "… status: $STATUS"
+                  ;;
+              esac
+
+              if [ "$SECONDS" -gt "$DEADLINE" ]; then
+                echo "❌ timed out after 15m waiting on deployment $DU (last status: ${STATUS:-unknown})"
+                dump_logs "$DU" "$BODY"
+                FAILED=1
+                break
+              fi
+              sleep 10
+            done
+            echo "::endgroup::"
+          done <<< "$DEPLOYMENT_UUIDS"
+
+          if [ "$FAILED" -ne 0 ]; then
+            echo "::error::One or more Coolify deployments did not finish successfully. The previous image is most likely still serving traffic."
+            exit 1
+          fi
+
+      # Ground truth. Coolify reporting "finished" still doesn't prove the new code is
+      # serving — the container can crash-loop, roll back, or the old one can survive
+      # a botched swap. This polls the public API until /healthz reports the tag we
+      # built. It is the check that makes "it's deployed" a statement of fact.
+      #
+      # Both the api and the mcp resource are verified. They are the same image, but
+      # they are separate Coolify resources with separate env and separate rollouts:
+      # one can land while the other crash-loops, and mcp.notulen.id silently serving
+      # last week's build is exactly the failure this gate exists to catch. The worker
+      # has no HTTP surface — its version is confirmed from its startup log line
+      # instead (see docs/backend-deploy-ecr.md).
+      - name: Verify live API is running the new version
+        id: verify
+        env:
+          API_URL: ${{ vars.API_BASE_URL }}
+          MCP_URL: ${{ vars.MCP_BASE_URL }}
+        run: |
+          set -uo pipefail
+
+          if [ -z "${API_URL:-}" ]; then
+            echo "::error::Repo variable API_BASE_URL is not set — cannot verify the live version. Set it to the public API origin (e.g. https://api.notulen.id)."
+            exit 1
+          fi
+
+          # Poll one origin's /healthz until it reports $TAG. Echoes the last version
+          # it saw on stdout's final line so the caller can report it.
+          poll() {
+            local name="$1" url="${2%/}/healthz" live="" body=""
+            local deadline=$(( SECONDS + 600 ))   # 10 min to come up and settle
+            echo "Polling ${url} for version ${TAG} …" >&2
+            while :; do
+              body="$(curl -sS --max-time 10 "$url" || true)"
+              live="$(echo "$body" | jq -r '.version // empty' 2>/dev/null || true)"
+
+              if [ "$live" = "$TAG" ]; then
+                echo "✅ ${name} reports ${live}" >&2
+                echo "$live"
+                return 0
+              fi
+              echo "… ${name} is '${live:-unreachable}', want '${TAG}'" >&2
+
+              if [ "$SECONDS" -gt "$deadline" ]; then
+                echo "::error::Timed out after 10m. ${name} is still reporting '${live:-unreachable}' instead of '${TAG}' — the old image is still serving traffic. Do NOT tell anyone this is released."
+                echo "${live:-unreachable}"
+                return 1
+              fi
+              sleep 10
+            done
+          }
+
+          FAILED=0
+          LIVE="$(poll "live API" "$API_URL")" || FAILED=1
+
+          # mcp is verified only if its origin is configured, so the gate degrades to
+          # api-only rather than failing the release on a variable nobody set yet.
+          if [ -n "${MCP_URL:-}" ]; then
+            poll "live MCP" "$MCP_URL" >/dev/null || FAILED=1
+          else
+            echo "::warning::Repo variable MCP_BASE_URL is not set — skipping MCP verification."
+          fi
+
+          echo "live_version=${LIVE:-unreachable}" >> "$GITHUB_OUTPUT"
+          [ "$FAILED" -eq 0 ] || exit 1
+
+          {
+            echo "### ✅ Backend release verified"
+            echo ""
+            echo "\`GET ${API_URL%/}/healthz\` reports **${LIVE}**."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Post a release summary to Slack after the build/deploy finishes. Runs on both
+  # success and failure (if: always()) so a broken release is visible in Slack.
+  # The webhook is a repo secret; the job no-ops cleanly if it isn't set.
+  notify-slack:
+    name: Notify Slack
+    needs: [build-push, deploy]
+    if: always()
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    environment: production
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref_name }}
+          # Full history + tags so we can list what changed since the previous tag.
+          fetch-depth: 0
+
+      - name: Post release summary to Slack
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          BUILD_RESULT: ${{ needs.build-push.result }}
+          DEPLOY_RESULT: ${{ needs.deploy.result }}
+          IMAGE_REUSED: ${{ needs.build-push.outputs.image_reused }}
+          LIVE_VERSION: ${{ needs.deploy.outputs.live_version }}
+          ACTOR: ${{ github.actor }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${SLACK_WEBHOOK_URL:-}" ]; then
+            echo "SLACK_WEBHOOK_URL not set — skipping Slack notification."
+            exit 0
+          fi
+
+          # Collapse the two upstream jobs into one verdict. A release is only a
+          # success if BOTH landed; if the build failed, `deploy` reports 'skipped'
+          # and it is the build's failure that should be named.
+          if [ "$BUILD_RESULT" = "success" ] && [ "$DEPLOY_RESULT" = "success" ]; then
+            RESULT="success"
+          elif [ "$BUILD_RESULT" = "cancelled" ] || [ "$DEPLOY_RESULT" = "cancelled" ]; then
+            RESULT="cancelled"
+          else
+            RESULT="failure"
+          fi
+
+          # Status → header + label. "Success" here means the live API was confirmed
+          # to be serving $TAG, not merely that the image was pushed.
+          case "$RESULT" in
+            success)   HEADER=":rocket: Notulen backend LIVE — ${TAG}"; STATUS=":white_check_mark: Verified live" ;;
+            failure)   HEADER=":x: Notulen backend release FAILED — ${TAG}"; STATUS=":x: NOT live — old image still serving" ;;
+            cancelled) HEADER=":warning: Notulen backend release cancelled — ${TAG}"; STATUS=":warning: Cancelled — deploy state unknown" ;;
+            *)         HEADER=":grey_question: Notulen backend release — ${TAG}"; STATUS="$RESULT" ;;
+          esac
+
+          # Changelog since the previous tag (fall back to the whole history for the
+          # first-ever tag). Merges dropped; capped so the Slack block stays small.
+          PREV="$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)"
+          if [ -n "$PREV" ]; then RANGE="${PREV}..${TAG}"; RANGE_LABEL="since ${PREV}"; else RANGE="${TAG}"; RANGE_LABEL="all commits"; fi
+          LOG="$(git log --no-merges --pretty='• %s (%an)' "$RANGE" 2>/dev/null | head -25 || true)"
+          [ -n "$LOG" ] || LOG="_No commit summary available._"
+
+          # The single most important line in the message: what /healthz actually says.
+          if [ "$RESULT" = "success" ]; then
+            if [ "$IMAGE_REUSED" = "true" ]; then
+              IMAGE_LINE="• Image \`notulen-api:${TAG}\` (api + worker) reused from ECR — no rebuild"
+            else
+              IMAGE_LINE="• Image \`notulen-api:${TAG}\` (api + worker) built and pushed to ECR"
+            fi
+            DEPLOYED="*What's deployed*
+          ${IMAGE_LINE}
+          • Coolify rollout finished for api and worker
+          • \`GET /healthz\` confirms the live API is running \`${LIVE_VERSION:-unknown}\`"
+          elif [ "$BUILD_RESULT" != "success" ]; then
+            # Nothing was pushed, so there is no image to reuse and no rollout to blame.
+            DEPLOYED="*Deploy state*
+          • :warning: The image never built — \`${TAG}\` was not pushed to ECR and Coolify was never called.
+          • Production is untouched and still on the *previous* image.
+          • Fix the build, then re-run. Nothing needs cleaning up first."
+          else
+            DEPLOYED="*Deploy state*
+          • :warning: The rollout did not verify. Live \`/healthz\` reports \`${LIVE_VERSION:-unreachable}\`, expected \`${TAG}\`.
+          • Assume production is still on the *previous* image — do not report this as released.
+          • The image \`${TAG}\` IS in ECR. Fix, then hit *Re-run failed jobs* — only \`deploy\` repeats, no rebuild."
+          fi
+          CHANGES="*Changes ${RANGE_LABEL}*
+          ${LOG}"
+
+          PAYLOAD="$(jq -n \
+            --arg header "$HEADER" \
+            --arg tag "$TAG" \
+            --arg status "$STATUS" \
+            --arg actor "$ACTOR" \
+            --arg sha "${SHA:0:7}" \
+            --arg deployed "$DEPLOYED" \
+            --arg changes "$CHANGES" \
+            --arg runurl "$RUN_URL" \
+            '{
+              blocks: [
+                { type: "header", text: { type: "plain_text", text: $header, emoji: true } },
+                { type: "section", fields: [
+                  { type: "mrkdwn", text: ("*Version:*\n" + $tag) },
+                  { type: "mrkdwn", text: ("*Status:*\n" + $status) },
+                  { type: "mrkdwn", text: ("*Triggered by:*\n" + $actor) },
+                  { type: "mrkdwn", text: ("*Commit:*\n`" + $sha + "`") }
+                ] },
+                { type: "section", text: { type: "mrkdwn", text: $deployed } },
+                { type: "section", text: { type: "mrkdwn", text: $changes } },
+                { type: "context", elements: [ { type: "mrkdwn", text: ("<" + $runurl + "|View workflow run>") } ] }
+              ]
+            }')"
+
+          curl --fail -sS -X POST -H 'Content-type: application/json' \
+            --data "$PAYLOAD" "$SLACK_WEBHOOK_URL"

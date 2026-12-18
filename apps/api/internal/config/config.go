@@ -15,6 +15,9 @@ type Config struct {
 	Env      string `envconfig:"ENV" default:"development"`
 	Port     int    `envconfig:"PORT" default:"8080"`
 	LogLevel string `envconfig:"LOG_LEVEL" default:"debug"`
+	// MigrateOnStart applies database and River migrations before the API
+	// serves traffic (goose holds a Postgres lock, so replicas are safe).
+	MigrateOnStart bool `envconfig:"MIGRATE_ON_START" default:"true"`
 	// Process picks what the single image runs: api, worker or migrate.
 	Process string `envconfig:"NOTULEN_PROCESS" default:"api"`
 
@@ -57,6 +60,9 @@ type Config struct {
 	// Plan limits.
 	FreeStorageBytes int64 `envconfig:"FREE_STORAGE_BYTES" default:"1073741824"`
 	ProStorageBytes  int64 `envconfig:"PRO_STORAGE_BYTES" default:"21474836480"`
+
+	// Warnings are non-fatal misconfigurations, logged at boot.
+	Warnings []string `ignored:"true"`
 }
 
 // Load reads and validates the configuration.
@@ -79,8 +85,14 @@ func Load() (*Config, error) {
 		if len(cfg.SessionSecret) < 32 || strings.HasPrefix(cfg.SessionSecret, "dev-only") {
 			return nil, fmt.Errorf("SESSION_SECRET must be set to at least 32 random characters in production")
 		}
+		// Missing email or storage credentials don't stop the API from booting
+		// (sign-in by password and the ledger still work); they are reported
+		// as warnings at startup and surface as failed jobs or upload errors.
 		if !cfg.InfobipConfigured() && cfg.SMTPUser == "" {
-			return nil, fmt.Errorf("configure INFOBIP_BASE_URL and INFOBIP_API_KEY (or SMTP_*) in production")
+			cfg.Warnings = append(cfg.Warnings, "email is not configured: set INFOBIP_BASE_URL and INFOBIP_API_KEY")
+		}
+		if strings.Contains(cfg.S3Endpoint, "localhost") {
+			cfg.Warnings = append(cfg.Warnings, "object storage is not configured: set S3_ENDPOINT, S3_ACCESS_KEY, S3_SECRET_KEY and S3_BUCKET (Cloudflare R2)")
 		}
 	}
 	return &cfg, nil
