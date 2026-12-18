@@ -128,29 +128,3 @@ export function safeFileName(s: string): string {
 export function downloadName(header: string | null | undefined, fileName: string | undefined, format: string): string {
   return filenameFromDisposition(header) ?? `${safeFileName(fileName ?? 'report')}.${format}`
 }
-
-function csvField(s: string): string {
-  return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
-}
-
-/** CSV of a report, values plain (no grouping), like the server's CSV. For reports built in the browser. */
-export function reportToCsv(r: Report): string {
-  const lines = [r.columns.map((c) => csvField(c.label)).join(',')]
-  for (const row of [...(r.rows ?? []), ...(r.totals ?? [])]) {
-    if (row.kind === 'blank') {
-      lines.push('')
-      continue
-    }
-    lines.push(
-      r.columns
-        .map((_c, i) => {
-          const v = row.values[i]
-          if (v === null || v === undefined) return ''
-          const s = String(v)
-          return csvField(i === 0 && row.indent ? '  '.repeat(row.indent) + s : s)
-        })
-        .join(','),
-    )
-  }
-  return lines.join('\n') + '\n'
-}

@@ -112,7 +112,7 @@ export function TaxDialog({ businessId, open, onClose, tax, canDelete }: { busin
       title={tax ? t('tax.edit') : t('tax.new')}
       footer={
         <>
-          {tax && canDelete && (
+          {tax && canDelete && !tax.in_use && (
             <Button variant="ghost" className="mr-auto !text-negative" label={t('common.delete')} loading={remove.isPending} onClick={() => remove.mutate()} />
           )}
           <Button variant="ghost" label={t('common.cancel')} onClick={onClose} />
@@ -128,6 +128,7 @@ export function TaxDialog({ businessId, open, onClose, tax, canDelete }: { busin
         }}
       >
         {inUse && <p className="rounded-[8px] bg-negative/10 px-3 py-2 text-[13px] text-negative">{t('error.tax_in_use')}</p>}
+        {!inUse && tax?.in_use && canDelete && !tax.is_archived && <p className="text-[12px] leading-4 text-ink-faint">{t('error.tax_in_use')}</p>}
         <div className="grid grid-cols-[160px_1fr] gap-3">
           <TextField label={t('tax.code')} value={f.code} onChange={(e) => set('code', e.target.value)} error={errs.code ?? (codeTaken ? t('error.code_taken') : undefined)} autoFocus />
           <TextField label={t('tax.name')} value={f.name} onChange={(e) => set('name', e.target.value)} error={errs.name} />

@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { useT, type MessageKey } from '@notulen/i18n'
-import { Badge, Button, Card, Checkbox, Dialog, EmptyState, PageSpinner, Switch, Table, TBody, TD, TextField, TH, THead, TR } from '@notulen/ui'
+import { Badge, Button, Card, Checkbox, Combobox, Dialog, EmptyState, PageSpinner, SegmentedControl, Switch, Table, TBody, TD, TextField, TH, THead, TR } from '@notulen/ui'
 import { api, biz, isApiError } from '../lib/api'
 import { errorMessage } from '../lib/errors'
 import { can } from '../lib/grants'
-import { invKeys, useInventorySettings, useItemCategories, useUnits, useWarehouses } from '../lib/inventory'
+import { invKeys, useCoretaxUnits, useInventorySettings, useMasterRows, type ArchivedFilter } from '../lib/inventory'
 import { useSave } from '../lib/mutation'
 import { useBusiness } from '../lib/queries'
 import { Notice } from './AuthLayout'
@@ -39,6 +39,7 @@ interface Row {
   address?: string
   is_archived: boolean
   is_default?: boolean
+  coretax_unit_code?: string | null
 }
 
 interface Draft {
@@ -46,38 +47,34 @@ interface Draft {
   name: string
   address: string
   is_archived: boolean
+  coretax_unit_code: string | null
 }
+
+const FILTERS: ArchivedFilter[] = ['active', 'archived', 'all']
 
 const path: Record<Kind, string> = { units: '/units', categories: '/item-categories', warehouses: '/warehouses' }
 const titleKey: Record<Kind, MessageKey> = { units: 'inventory.units', categories: 'inventory.categories', warehouses: 'inventory.warehouses' }
 const newKey: Record<Kind, MessageKey> = { units: 'inventory.units.new', categories: 'inventory.categories.new', warehouses: 'inventory.warehouses.new' }
 const emptyKey: Record<Kind, MessageKey> = { units: 'inventory.units.empty', categories: 'inventory.categories.empty', warehouses: 'inventory.warehouses.empty' }
 const helpKey: Record<Kind, MessageKey> = { units: 'inventory.units.help', categories: 'inventory.categories.help', warehouses: 'inventory.warehouses.help' }
-const quiet = ['code_taken', 'unit_in_use', 'item_category_in_use', 'warehouse_in_use', 'warehouse_not_deletable', 'default_warehouse']
-
-function useRows(businessId: string, kind: Kind) {
-  const units = useUnits(businessId)
-  const cats = useItemCategories(businessId)
-  const whs = useWarehouses(businessId)
-  const q = kind === 'units' ? units : kind === 'categories' ? cats : whs
-  return { isPending: q.isPending, error: q.error, rows: (q.data ?? []) as Row[] }
-}
+const quiet = ['code_taken', 'unit_in_use', 'item_category_in_use', 'warehouse_in_use', 'warehouse_not_deletable', 'default_warehouse', 'warehouse_archived']
 
 /** Units, item categories or warehouses: a table with a create/edit dialog. */
 export function MasterList({ businessId, kind }: { businessId: string; kind: Kind }) {
   const t = useT()
   const grants = useBusiness(businessId).data?.grants
-  const { isPending, error, rows } = useRows(businessId, kind)
-  const [showArchived, setShowArchived] = useState(false)
+  const [filter, setFilter] = useState<ArchivedFilter>('active')
+  const { isPending, error, data } = useMasterRows<Row>(businessId, kind, filter)
   const [editing, setEditing] = useState<Row | 'new' | null>(null)
-  const visible = rows.filter((r) => showArchived || !r.is_archived)
+  const visible = data ?? []
   const hasCode = kind !== 'categories'
+  const unmapped = kind === 'units' ? visible.filter((r) => !r.is_archived && !r.coretax_unit_code).length : 0
   return (
     <Card
       title={t(titleKey[kind])}
       meta={
         <span className="flex items-center gap-4">
-          <Checkbox checked={showArchived} onChange={setShowArchived} label={t('inventory.showArchived')} />
+          <SegmentedControl<ArchivedFilter> size="sm" aria-label={t('inventory.showArchived')} value={filter} onChange={setFilter} options={FILTERS.map((f) => ({ value: f, label: t(`inventory.filter.${f}`) }))} />
           {can(grants, 'inventory', 'create') && <Button size="sm" variant="secondary" label={t(newKey[kind])} onClick={() => setEditing('new')} />}
         </span>
       }
@@ -89,11 +86,14 @@ export function MasterList({ businessId, kind }: { businessId: string; kind: Kin
       ) : visible.length === 0 ? (
         <EmptyState title={t(emptyKey[kind])} description={t(helpKey[kind])} />
       ) : (
+        <>
+        {unmapped > 0 && <p className="px-4 pb-2 text-[12px] text-warning">{t('inventory.units.coretaxMissing.count', { count: unmapped })}</p>}
         <Table>
           <THead>
             <tr>
               {hasCode && <TH className="w-36">{t('inventory.code')}</TH>}
               <TH>{t('inventory.name')}</TH>
+              {kind === 'units' && <TH className="w-56">{t('inventory.units.coretax')}</TH>}
               {kind === 'warehouses' && <TH>{t('inventory.address')}</TH>}
               <TH className="w-32" />
             </tr>
@@ -103,6 +103,15 @@ export function MasterList({ businessId, kind }: { businessId: string; kind: Kin
               <TR key={r.id} onClick={can(grants, 'inventory', 'edit') ? () => setEditing(r) : undefined}>
                 {hasCode && <TD mono>{r.code}</TD>}
                 <TD className="text-[13px]">{r.name}</TD>
+                {kind === 'units' && (
+                  <TD className="text-[13px]">
+                    {r.coretax_unit_code ? (
+                      <span className="font-mono text-ink-dim">{r.coretax_unit_code}</span>
+                    ) : (
+                      <Badge tone="warning">{t('inventory.units.coretaxMissing')}</Badge>
+                    )}
+                  </TD>
+                )}
                 {kind === 'warehouses' && (
                   <TD muted className="text-[13px]">
                     <span className="block max-w-[320px] truncate">{r.address || '–'}</span>
@@ -116,6 +125,7 @@ export function MasterList({ businessId, kind }: { businessId: string; kind: Kin
             ))}
           </TBody>
         </Table>
+        </>
       )}
       {editing && <MasterDialog businessId={businessId} kind={kind} row={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
     </Card>
@@ -125,10 +135,20 @@ export function MasterList({ businessId, kind }: { businessId: string; kind: Kin
 function MasterDialog({ businessId, kind, row, onClose }: { businessId: string; kind: Kind; row: Row | null; onClose: () => void }) {
   const t = useT()
   const grants = useBusiness(businessId).data?.grants
-  const [d, setD] = useState<Draft>({ code: row?.code ?? '', name: row?.name ?? '', address: row?.address ?? '', is_archived: row?.is_archived ?? false })
+  const [d, setD] = useState<Draft>({
+    code: row?.code ?? '',
+    name: row?.name ?? '',
+    address: row?.address ?? '',
+    is_archived: row?.is_archived ?? false,
+    coretax_unit_code: row?.coretax_unit_code ?? null,
+  })
+  const coretaxUnits = useCoretaxUnits(businessId)
   const body = () => {
     if (kind === 'categories') return row ? { name: d.name, is_archived: d.is_archived } : { name: d.name }
-    if (kind === 'units') return row ? { code: d.code, name: d.name, is_archived: d.is_archived } : { code: d.code, name: d.name }
+    if (kind === 'units')
+      return row
+        ? { code: d.code, name: d.name, is_archived: d.is_archived, coretax_unit_code: d.coretax_unit_code }
+        : { code: d.code, name: d.name, coretax_unit_code: d.coretax_unit_code }
     return row ? { code: d.code, name: d.name, address: d.address, is_archived: d.is_archived } : { code: d.code, name: d.name, address: d.address }
   }
   const save = useSave({
@@ -145,7 +165,14 @@ function MasterDialog({ businessId, kind, row, onClose }: { businessId: string; 
     quietCodes: quiet,
     onSuccess: onClose,
   })
-  const failure = [save.error, remove.error].find((e) => isApiError(e) && quiet.includes(e.code))
+  const makeDefault = useSave({
+    mutationFn: () => api.put(biz(businessId, `/warehouses/${row!.id}/default`)),
+    invalidate: () => [invKeys.all(businessId)],
+    success: 'inventory.warehouses.defaultSet',
+    quietCodes: quiet,
+    onSuccess: onClose,
+  })
+  const failure = [save.error, remove.error, makeDefault.error].find((e) => isApiError(e) && quiet.includes(e.code))
   const inUse = isApiError(remove.error) && remove.error.status === 409 && remove.error.code !== 'warehouse_not_deletable'
   return (
     <Dialog
@@ -157,6 +184,9 @@ function MasterDialog({ businessId, kind, row, onClose }: { businessId: string; 
         <>
           {row && can(grants, 'inventory', 'delete') && !row.is_default && (
             <Button variant="ghost" className="mr-auto !text-negative" label={t('common.delete')} loading={remove.isPending} onClick={() => remove.mutate()} />
+          )}
+          {kind === 'warehouses' && row && !row.is_default && !row.is_archived && can(grants, 'inventory', 'edit') && (
+            <Button variant="secondary" label={t('inventory.warehouses.makeDefault')} loading={makeDefault.isPending} onClick={() => makeDefault.mutate()} />
           )}
           <Button variant="ghost" label={t('common.cancel')} onClick={onClose} />
           <Button label={t('common.save')} loading={save.isPending} onClick={() => save.mutate()} />
@@ -181,6 +211,17 @@ function MasterDialog({ businessId, kind, row, onClose }: { businessId: string; 
           error={save.fieldErrors.name}
           autoFocus={kind === 'categories'}
         />
+        {kind === 'units' && (
+          <Combobox
+            label={t('inventory.units.coretax')}
+            helper={t('inventory.units.coretax.help')}
+            value={d.coretax_unit_code}
+            onChange={(v) => setD({ ...d, coretax_unit_code: v })}
+            options={(coretaxUnits.data ?? []).map((u) => ({ value: u.code, label: u.name, hint: u.code }))}
+            placeholder={coretaxUnits.isPending ? t('common.loading') : t('inventory.units.coretax.placeholder')}
+            error={save.fieldErrors.coretax_unit_code}
+          />
+        )}
         {kind === 'warehouses' && <TextField label={t('inventory.address')} value={d.address} onChange={(e) => setD({ ...d, address: e.target.value })} />}
         {row && !row.is_default && <Checkbox checked={d.is_archived} onChange={(v) => setD({ ...d, is_archived: v })} label={t('inventory.archive')} description={t('inventory.archive.help')} />}
         {failure ? (

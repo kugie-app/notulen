@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { docStatusKey, docStatusTone, qtyByItem, stockSourceKey } from './inventory'
-import { formatQty, parseQty, qtyNumber } from './qty'
+import { docStatusKey, docStatusTone, pageRange, qtyByItem, stockSourceKey } from './inventory'
+import { formatQty, parseQty, qtyDiff, qtyNumber } from './qty'
 
 describe('formatQty', () => {
   it('drops trailing zeros and groups thousands Indonesian style', () => {
@@ -89,5 +89,22 @@ describe('document helpers', () => {
   it('falls back to "other" for unknown stock sources', () => {
     expect(stockSourceKey('stock_count')).toBe('stock_count')
     expect(stockSourceKey('pos_sale')).toBe('other')
+  })
+})
+
+describe('qtyDiff', () => {
+  it('subtracts exactly', () => {
+    expect(qtyDiff('10', '12.5')).toBe('-2.5')
+    expect(qtyDiff('0.3', '0.1')).toBe('0.2')
+    expect(qtyDiff('5.0000', '5')).toBe('0')
+    expect(qtyDiff('x', '1')).toBeNull()
+  })
+})
+
+describe('pageRange', () => {
+  it('gives the first and last row of a page', () => {
+    expect(pageRange(0, 50, 120)).toEqual({ first: 1, last: 50, pages: 3 })
+    expect(pageRange(2, 50, 120)).toEqual({ first: 101, last: 120, pages: 3 })
+    expect(pageRange(0, 50, 0)).toEqual({ first: 0, last: 0, pages: 1 })
   })
 })

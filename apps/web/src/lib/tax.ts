@@ -32,6 +32,8 @@ export interface Tax {
   is_archived: boolean
   created_at: string
   updated_at: string
+  /** Referenced by a group, item, document or withholding: it can only be archived, not deleted. */
+  in_use: boolean
 }
 
 /** Body of POST and PUT /taxes. Dates are YYYY-MM-DD or "" for none. */

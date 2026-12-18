@@ -3,7 +3,7 @@ import { useLocale, useT } from '@notulen/i18n'
 import { Combobox, cx, Description, ErrorText, Field, Input, Label, MoneyInput } from '@notulen/ui'
 import type { SelectOption } from '@notulen/ui'
 import type { Item, Unit } from '../lib/inventory'
-import { formatQty, parseQty } from '../lib/qty'
+import { formatQty, parseQty, qtyDiff } from '../lib/qty'
 
 /**
  * Quantity field. value and onChange use API decimal strings ("12.5");
@@ -105,6 +105,7 @@ export function StockLinesEditor({
   units,
   errors,
   disabled,
+  bookQty,
 }: {
   mode: LineMode
   lines: StockEditorLine[]
@@ -115,8 +116,12 @@ export function StockLinesEditor({
   /** "lines.0.qty" style keys from the API */
   errors?: Record<string, string>
   disabled?: boolean
+  /** Count mode: book quantity per item id; shows book and difference columns. */
+  bookQty?: Map<string, string>
 }) {
   const t = useT()
+  const { locale } = useLocale()
+  const showBook = mode === 'count' && bookQty !== undefined
   const unitCode = useMemo(() => new Map(units.map((u) => [u.id, u.code])), [units])
   const set = (i: number, patch: Partial<StockEditorLine>) => onChange(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)))
   const head = 'font-sans text-[12px] text-ink-faint'
@@ -125,7 +130,9 @@ export function StockLinesEditor({
       <div className="flex h-8 items-center gap-3 border-y border-border bg-canvas px-4">
         <p className={cx(head, 'w-[260px] shrink-0')}>{t('inventory.line.item')}</p>
         {mode === 'adjustment' && <p className={cx(head, 'w-[104px] shrink-0')}>{t('inventory.line.direction')}</p>}
+        {showBook && <p className={cx(head, 'w-28 shrink-0 text-right')}>{t('inventory.line.book')}</p>}
         <p className={cx(head, 'w-36 shrink-0 text-right')}>{mode === 'count' ? t('inventory.line.counted') : t('inventory.line.qty')}</p>
+        {showBook && <p className={cx(head, 'w-24 shrink-0 text-right')}>{t('inventory.line.diff')}</p>}
         {mode === 'adjustment' && <p className={cx(head, 'w-40 shrink-0 text-right')}>{t('inventory.line.unitCost')}</p>}
         <p className={cx(head, 'min-w-0 flex-1')}>{t('inventory.line.description')}</p>
         <p className="w-8 shrink-0" />
@@ -157,7 +164,12 @@ export function StockLinesEditor({
                   ))}
                 </div>
               )}
+              {showBook && <p className="h-8 w-28 shrink-0 pt-1.5 text-right font-mono text-[13px] text-ink-dim">{l.item_id ? formatQty(bookQty.get(l.item_id) ?? '0', locale) : '–'}</p>}
               <QtyInput bare className="w-36 shrink-0" aria-label={t('inventory.line.qty')} value={l.qty} onChange={(v) => set(i, { qty: v.replace('-', '') })} suffix={unit} disabled={disabled} />
+              {showBook && (() => {
+                const d = l.item_id && l.qty !== '' ? qtyDiff(l.qty, bookQty.get(l.item_id) ?? '0') : null
+                return <p className={cx('h-8 w-24 shrink-0 pt-1.5 text-right font-mono text-[13px]', d && d.startsWith('-') ? 'text-negative' : d && d !== '0' ? 'text-positive' : 'text-ink-faint')}>{d === null ? '–' : formatQty(d, locale)}</p>
+              })()}
               {mode === 'adjustment' && (
                 <MoneyInput bare className="w-40 shrink-0" aria-label={t('inventory.line.unitCost')} placeholder={l.sign === 1 ? t('inventory.line.currentCost') : '–'} value={l.unit_cost} onChange={(v) => set(i, { unit_cost: v })} disabled={disabled || l.sign === -1} />
               )}

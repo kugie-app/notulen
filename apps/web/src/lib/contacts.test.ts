@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { contactKind, defaultNitku, formatTaxNumber, matchesTab, taxIdLine } from './contacts'
+import { contactKind, contactTabCounts, defaultNitku, formatTaxNumber, matchesTab, taxIdLine } from './contacts'
 
 describe('defaultNitku', () => {
   it('appends 000000 to a 16-digit NPWP or NIK', () => {
@@ -39,5 +39,18 @@ describe('contact tabs and tags', () => {
   it('describes the tax id', () => {
     expect(taxIdLine({ tax_id_type: 'NPWP', tax_id_number: '0912441033812000', is_foreign: false, country_code: 'IDN' })).toBe('NPWP 0912 4410 3381 2000')
     expect(taxIdLine({ tax_id_type: 'OTHER', tax_id_number: '', is_foreign: true, country_code: 'USA' })).toBe('USA')
+  })
+})
+
+describe('contactTabCounts', () => {
+  const c = (customer: boolean, supplier: boolean, foreign = false) => ({ is_customer: customer, is_supplier: supplier, is_employee: false, is_foreign: foreign })
+  const rows = [c(true, false), c(true, true), c(false, true, true)]
+  const server = { all: 10, customers: 6, suppliers: 5, employees: 1, archived: 2 }
+  it('uses server counts, but counts "both" from the rows', () => {
+    expect(contactTabCounts(rows, server, { foreignOnly: false, archived: false })).toEqual({ all: 10, customer: 6, supplier: 5, both: 1, employee: 1 })
+  })
+  it('counts locally with a filter the server does not know', () => {
+    expect(contactTabCounts(rows, server, { foreignOnly: true, archived: false })).toEqual({ all: 1, customer: 0, supplier: 1, both: 0, employee: 0 })
+    expect(contactTabCounts(rows, undefined, { foreignOnly: false, archived: false }).all).toBe(3)
   })
 })

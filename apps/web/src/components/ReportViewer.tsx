@@ -24,12 +24,12 @@ import {
   useToast,
 } from '@notulen/ui'
 import { api, biz } from '../lib/api'
-import { downloadReport, saveBlob } from '../lib/download'
+import { downloadReport } from '../lib/download'
 import { errorMessage } from '../lib/errors'
 import { useItemOptions, useWarehouseOptions } from '../lib/inventory'
 import { useAccountOptions } from '../lib/ledger'
 import { useBusiness } from '../lib/queries'
-import { formatCell, indentPx, reportToCsv, rowClass, safeFileName, type Report, type ReportRow } from '../lib/report'
+import { formatCell, indentPx, rowClass, type Report, type ReportRow } from '../lib/report'
 import { buildQuery, withDefaults, type ReportEntry, type ReportParams } from '../lib/reportRegistry'
 
 const reportKey = (businessId: string, key: string, query: unknown) => ['biz', businessId, 'ledger', 'report', key, query] as const
@@ -156,15 +156,12 @@ function Downloads({ businessId, entry, query, report, disabled }: { businessId:
   const t = useT()
   const toast = useToast()
   const [busy, setBusy] = useState<string | null>(null)
-  const formats = entry.adapt ? (['csv'] as const) : (['xlsx', 'csv', 'pdf'] as const)
+  const formats = ['xlsx', 'csv', 'pdf'] as const
   const run = async (f: 'xlsx' | 'csv' | 'pdf') => {
     setBusy(f)
     try {
-      if (entry.adapt) {
-        if (report) saveBlob(new Blob(['\uFEFF' + reportToCsv(report)], { type: 'text/csv;charset=utf-8' }), `${safeFileName(report.file_name)}.csv`)
-      } else {
-        await downloadReport(biz(businessId, entry.endpoint), query, f, report?.file_name)
-      }
+      // Every endpoint renders its own files with ?format=, adapted reports included.
+      await downloadReport(biz(businessId, entry.endpoint), query, f, report?.file_name)
     } catch (e) {
       toast.show({ tone: 'error', title: t('reports.downloadFailed'), description: errorMessage(e, t) })
     } finally {

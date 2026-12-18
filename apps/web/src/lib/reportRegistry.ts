@@ -58,21 +58,22 @@ export interface ReportEntry {
   requires?: ReportFilter
   /**
    * For endpoints that answer their own JSON rather than a Report: turns it
-   * into one. Such reports download as CSV built in the browser; XLSX and
-   * PDF need the endpoint to support ?format=.
+   * into one for the screen. Downloads still come from the endpoint with
+   * ?format=xlsx|csv|pdf, so the endpoint must support it.
    */
   adapt?: (json: unknown, ctx: AdaptContext) => Report
   /** Extra query parameters derived from the params (e.g. a start date for monthly columns). */
   extraQuery?: (p: ReportParams, ctx: { fiscalYearStart: number }) => Query
 }
 
-export type ReportGroup = 'finance' | 'assets' | 'inventory' | 'sales' | 'purchases' | 'bank'
+export type ReportGroup = 'finance' | 'assets' | 'inventory' | 'sales' | 'purchases' | 'bank' | 'tax'
 
 export const REPORT_GROUPS: Array<{ key: ReportGroup; label: MessageKey }> = [
   { key: 'finance', label: 'reports.group.finance' },
   { key: 'sales', label: 'reports.group.sales' },
   { key: 'purchases', label: 'reports.group.purchases' },
   { key: 'bank', label: 'reports.group.bank' },
+  { key: 'tax', label: 'reports.group.tax' },
   { key: 'assets', label: 'reports.group.assets' },
   { key: 'inventory', label: 'reports.group.inventory' },
 ]
@@ -338,6 +339,7 @@ export const REPORTS: ReportEntry[] = [
     requires: 'item',
     adapt: adaptStockCard,
   },
+  { key: 'pph-summary', group: 'tax', label: 'reports.pphSummary', description: 'reports.pphSummary.desc', module: 'tax', endpoint: '/pph/summary', period: 'range' },
   // Sales, purchases and bank reports: add entries here with group 'sales' | 'purchases' | 'bank'
   // once their endpoints answer an export.Report (see apps/web/README.md).
 ]

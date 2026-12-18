@@ -32,6 +32,8 @@ export interface AssetCategory {
   is_archived: boolean
   created_at: string
   updated_at: string
+  /** Assets using this category (it can't be deleted while used) */
+  usage_count: number
 }
 
 /** GET /assets rows and GET /assets/{id}: the asset with accumulated depreciation and book value. */
@@ -74,6 +76,35 @@ export interface Asset {
   accumulated_depreciation: string
   book_value: string
 }
+
+/** GET /assets/{id}: the asset with display names and whether depreciation is posted (which locks its figures). */
+export interface AssetDetail extends Asset {
+  has_posted_depreciation: boolean
+  category_name: string
+  contact_name: string
+  asset_account_name: string
+  accumulated_account_name: string
+  expense_account_name: string
+  credit_account_name: string
+  disposal_account_name: string
+  disposal_contact_name: string
+}
+
+/** Asset counts per status (before the status filter) from GET /assets?with_counts=1. */
+export interface AssetCounts {
+  all: number
+  active: number
+  disposed: number
+  fully_depreciated: number
+}
+
+export interface AssetPage {
+  rows: Asset[]
+  total: number
+  counts: AssetCounts
+}
+
+export const ASSET_PAGE = 50
 
 /** Body of POST and PATCH /assets. Every field is optional on PATCH. Dates YYYY-MM-DD. */
 export interface AssetInput {
@@ -125,6 +156,8 @@ export interface DueAsset {
   from: string
   months: number
   amount: string
+  /** The first month due is on or before the lock date: running it would be refused. */
+  locked: boolean
 }
 
 export interface DueResponse {
@@ -149,6 +182,7 @@ export interface DisposalInput {
 export const assetKeys = {
   all: (id: string) => ['biz', id, 'assets'] as const,
   list: (id: string, status: string) => ['biz', id, 'assets', 'list', status] as const,
+  page: (id: string, filter: { q?: string; status?: string; page: number }) => ['biz', id, 'assets', 'page', filter] as const,
   one: (id: string, assetId: string) => ['biz', id, 'assets', 'one', assetId] as const,
   schedule: (id: string, assetId: string) => ['biz', id, 'assets', 'schedule', assetId] as const,
   categories: (id: string) => ['biz', id, 'assets', 'categories'] as const,
@@ -159,8 +193,21 @@ export const assetKeys = {
 export const useAssets = (businessId: string, status = '') =>
   useQuery({ queryKey: assetKeys.list(businessId, status), queryFn: ({ signal }) => api.get<Asset[]>(biz(businessId, '/assets'), { status: status || undefined }, signal) })
 
+/** A page of the asset register with search and per-status counts. */
+export const useAssetPage = (businessId: string, filter: { q?: string; status?: string; page: number }) =>
+  useQuery({
+    queryKey: assetKeys.page(businessId, { ...filter, q: filter.q?.trim() || undefined, status: filter.status || undefined }),
+    queryFn: ({ signal }) =>
+      api.get<AssetPage>(
+        biz(businessId, '/assets'),
+        { q: filter.q?.trim() || undefined, status: filter.status || undefined, limit: ASSET_PAGE, offset: filter.page * ASSET_PAGE, with_counts: 1 },
+        signal,
+      ),
+    placeholderData: (prev) => prev,
+  })
+
 export const useAsset = (businessId: string, assetId: string) =>
-  useQuery({ queryKey: assetKeys.one(businessId, assetId), queryFn: ({ signal }) => api.get<Asset>(biz(businessId, `/assets/${assetId}`), undefined, signal) })
+  useQuery({ queryKey: assetKeys.one(businessId, assetId), queryFn: ({ signal }) => api.get<AssetDetail>(biz(businessId, `/assets/${assetId}`), undefined, signal) })
 
 export const useAssetSchedule = (businessId: string, assetId: string) =>
   useQuery({ queryKey: assetKeys.schedule(businessId, assetId), queryFn: ({ signal }) => api.get<AssetSchedule>(biz(businessId, `/assets/${assetId}/schedule`), undefined, signal) })

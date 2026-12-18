@@ -16,8 +16,20 @@ export interface Unit {
   code: string
   name: string
   is_archived: boolean
+  /** DJP unit code for the Coretax XML, e.g. "UM.0021"; null when not mapped. */
+  coretax_unit_code: string | null
   created_at: string
 }
+
+/** A DJP unit of measure (GET /units/coretax-codes). */
+export interface CoretaxUnit {
+  code: string
+  name: string
+}
+
+/** Archived filter of the master lists: ?archived=0 (active), 1 (archived) or all. */
+export type ArchivedFilter = 'active' | 'archived' | 'all'
+export const archivedParam = (f: ArchivedFilter): string => (f === 'active' ? '0' : f === 'archived' ? '1' : 'all')
 
 export interface ItemCategory {
   id: string
@@ -164,15 +176,46 @@ export interface LowStockRow {
   name: string
   qty: string
   min_stock: string
+  /** Set with ?by_warehouse=1 */
+  warehouse_id?: string
+  warehouse_name?: string
 }
 
-/** A row of GET /stock-adjustments, /stock-transfers, /stock-counts. */
+/** A row of GET /stock-adjustments, /stock-transfers, /stock-counts. For transfers warehouse_* is the source. */
 export interface StockDocRow {
   id: string
   number: string
   date: string
   status: string
   memo: string
+  warehouse_id: string
+  warehouse_name: string
+  to_warehouse_id?: string
+  to_warehouse_name?: string
+  /** Value moved (signed for adjustments and counts) */
+  total: string
+  line_count: number
+}
+
+export interface StockDocPage {
+  rows: StockDocRow[]
+  total: number
+}
+
+/** A row of GET /stock-counts/{id}/book: an item's book quantity in the count's warehouse. */
+export interface CountBookRow {
+  item_id: string
+  item_code: string
+  item_name: string
+  book_qty: string
+  book_value: string
+  on_count: boolean
+}
+
+export interface CountBook {
+  date: string
+  warehouse_id: string
+  rows: CountBookRow[]
 }
 
 export interface AdjustmentLine {
@@ -248,13 +291,15 @@ export const invKeys = {
   items: (id: string, filter: { type?: string; q?: string; archived?: boolean }) => ['biz', id, 'inventory', 'items', filter] as const,
   item: (id: string, itemId: string) => ['biz', id, 'inventory', 'item', itemId] as const,
   units: (id: string) => ['biz', id, 'inventory', 'units'] as const,
+  master: (id: string, kind: string, archived: ArchivedFilter) => ['biz', id, 'inventory', 'master', kind, archived] as const,
   categories: (id: string) => ['biz', id, 'inventory', 'categories'] as const,
   warehouses: (id: string) => ['biz', id, 'inventory', 'warehouses'] as const,
   settings: (id: string) => ['biz', id, 'inventory', 'settings'] as const,
   stock: (id: string, filter: { item_id?: string; warehouse_id?: string }) => ['biz', id, 'inventory', 'stock', filter] as const,
   card: (id: string, itemId: string, warehouseId: string, from: string, to: string) => ['biz', id, 'inventory', 'card', itemId, warehouseId, from, to] as const,
-  lowStock: (id: string) => ['biz', id, 'inventory', 'low-stock'] as const,
-  docs: (id: string, kind: StockDocKind, from: string, to: string) => ['biz', id, 'inventory', 'docs', kind, from, to] as const,
+  lowStock: (id: string, byWarehouse = false) => ['biz', id, 'inventory', 'low-stock', byWarehouse] as const,
+  docs: (id: string, kind: StockDocKind, filter: StockDocFilter) => ['biz', id, 'inventory', 'docs', kind, filter] as const,
+  book: (id: string, countId: string, date: string) => ['biz', id, 'inventory', 'count-book', countId, date] as const,
   doc: (id: string, kind: StockDocKind, docId: string) => ['biz', id, 'inventory', 'doc', kind, docId] as const,
 }
 
@@ -264,7 +309,7 @@ export const useItems = (businessId: string, filter: { type?: ItemType; q?: stri
   useQuery({
     queryKey: invKeys.items(businessId, { type: filter.type, q: filter.q?.trim() || undefined, archived: filter.archived }),
     queryFn: ({ signal }) =>
-      api.get<Item[]>(biz(businessId, '/items'), { type: filter.type, q: filter.q?.trim() || undefined, archived: filter.archived ? 'true' : undefined, limit: 1000 }, signal),
+      api.get<ItemView[]>(biz(businessId, '/items'), { type: filter.type, q: filter.q?.trim() || undefined, archived: filter.archived ? 'true' : undefined, limit: 1000 }, signal),
     placeholderData: (prev) => prev,
   })
 
@@ -290,11 +335,64 @@ export const useStockCard = (businessId: string, itemId: string, warehouseId: st
     enabled: Boolean(itemId),
   })
 
-export const useLowStock = (businessId: string, enabled = true) =>
-  useQuery({ queryKey: invKeys.lowStock(businessId), queryFn: ({ signal }) => api.get<LowStockRow[]>(biz(businessId, '/inventory/low-stock'), undefined, signal), enabled })
+export const useLowStock = (businessId: string, enabled = true, byWarehouse = false) =>
+  useQuery({
+    queryKey: invKeys.lowStock(businessId, byWarehouse),
+    queryFn: ({ signal }) => api.get<LowStockRow[]>(biz(businessId, '/inventory/low-stock'), { by_warehouse: byWarehouse ? 1 : undefined }, signal),
+    enabled,
+  })
 
-export const useStockDocs = (businessId: string, kind: StockDocKind, from: string, to: string) =>
-  useQuery({ queryKey: invKeys.docs(businessId, kind, from, to), queryFn: ({ signal }) => api.get<StockDocRow[]>(biz(businessId, `/${kind}`), { from, to }, signal) })
+export const STOCK_DOC_PAGE = 50
+
+export interface StockDocFilter {
+  from: string
+  to: string
+  q?: string
+  status?: string
+  page?: number
+}
+
+/** A page of stock documents (server-side search, status filter and paging). */
+export const useStockDocs = (businessId: string, kind: StockDocKind, f: StockDocFilter) =>
+  useQuery({
+    queryKey: invKeys.docs(businessId, kind, { ...f, q: f.q?.trim() || undefined }),
+    queryFn: ({ signal }) =>
+      api.get<StockDocPage>(
+        biz(businessId, `/${kind}`),
+        { from: f.from, to: f.to, q: f.q?.trim() || undefined, status: f.status || undefined, limit: STOCK_DOC_PAGE, offset: (f.page ?? 0) * STOCK_DOC_PAGE },
+        signal,
+      ),
+    placeholderData: (prev) => prev,
+  })
+
+/** Book quantities for a stock count at the end of date. */
+export const useCountBook = (businessId: string, countId: string, date: string, enabled = true) =>
+  useQuery({
+    queryKey: invKeys.book(businessId, countId, date),
+    queryFn: ({ signal }) => api.get<CountBook>(biz(businessId, `/stock-counts/${countId}/book`), { date: date || undefined }, signal),
+    enabled: enabled && Boolean(countId),
+  })
+
+/** Units, categories or warehouses with the server-side archived filter (settings lists). */
+export const useMasterRows = <T,>(businessId: string, kind: 'units' | 'categories' | 'warehouses', archived: ArchivedFilter) =>
+  useQuery({
+    queryKey: invKeys.master(businessId, kind, archived),
+    queryFn: ({ signal }) =>
+      api.get<T[]>(biz(businessId, kind === 'units' ? '/units' : kind === 'categories' ? '/item-categories' : '/warehouses'), { archived: archivedParam(archived) }, signal),
+    placeholderData: (prev) => prev,
+  })
+
+/** The DJP unit codes (static on the server). */
+export const useCoretaxUnits = (businessId: string) =>
+  useQuery({ queryKey: ['coretax-units'] as const, queryFn: ({ signal }) => api.get<CoretaxUnit[]>(biz(businessId, '/units/coretax-codes'), undefined, signal), staleTime: Infinity })
+
+/** "Showing 51–100 of 230": the 1-based first and last row of a page. */
+export function pageRange(page: number, size: number, total: number): { first: number; last: number; pages: number } {
+  const pages = Math.max(1, Math.ceil(total / size))
+  if (total === 0) return { first: 0, last: 0, pages }
+  const first = page * size + 1
+  return { first, last: Math.min(total, first + size - 1), pages }
+}
 
 export const useInventorySettings = (businessId: string) =>
   useQuery({ queryKey: invKeys.settings(businessId), queryFn: ({ signal }) => api.get<{ allow_negative_stock: boolean }>(biz(businessId, '/inventory/settings'), undefined, signal) })
