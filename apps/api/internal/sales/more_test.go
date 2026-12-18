@@ -37,12 +37,12 @@ func TestAutomaticRemindersSkipWhenCapped(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 12, 11, 3, 0, 0, 0, time.UTC) // 10:00 WIB, one day after due
-	n, err := sales.RunReminders(ctx, f.c.Deps, now)
+	n, err := sales.RunRemindersFor(ctx, f.c.Deps, f.c.BusinessID, now)
 	if err != nil || n != 1 {
 		t.Fatalf("reminders %d %v", n, err)
 	}
 	// Idempotent per offset.
-	if n, _ := sales.RunReminders(ctx, f.c.Deps, now); n != 0 {
+	if n, _ := sales.RunRemindersFor(ctx, f.c.Deps, f.c.BusinessID, now); n != 0 {
 		t.Fatalf("second run sent %d", n)
 	}
 	// Fill the daily cap, then the 7-day reminder is skipped (no error).
@@ -57,7 +57,7 @@ func TestAutomaticRemindersSkipWhenCapped(t *testing.T) {
 	}
 	later := time.Date(2026, 12, 17, 3, 0, 0, 0, time.UTC)
 	// The cap counts today's customer emails (real clock), already full.
-	n, err = sales.RunReminders(ctx, f.c.Deps, later)
+	n, err = sales.RunRemindersFor(ctx, f.c.Deps, f.c.BusinessID, later)
 	if err != nil || n != 0 {
 		t.Fatalf("capped run: %d %v", n, err)
 	}
