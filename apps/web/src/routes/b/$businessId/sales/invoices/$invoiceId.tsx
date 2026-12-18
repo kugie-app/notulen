@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
 import { useQueries } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
-import { formatDate, useLocale, useT } from '@notulen/i18n'
-import { Badge, Breadcrumb, Button, buttonClasses, Card, EmptyState, formatIDR, PageContent, PageSpinner, toCents, TopBar, useToast } from '@notulen/ui'
+import { formatDate, hasKey, useLocale, useT } from '@notulen/i18n'
+import { Badge, Breadcrumb, Button, buttonClasses, Card, DateInput, EmptyState, formatIDR, PageContent, PageSpinner, toCents, TextField, TopBar, useToast } from '@notulen/ui'
 import { AcceptClaimDialog, ApplyDepositDialog, SendInvoiceDialog } from '../../../../../components/SalesDialogs'
 import { SalesDocView, useDocDates } from '../../../../../components/SalesDocView'
 import { AttachmentsCard, ConfirmDialog, InfoRow, InvoiceStatusBadge, PdfButton, ProofLink, statusLabel, TimelineItem } from '../../../../../components/SalesShared'
@@ -57,7 +57,7 @@ function InvoicePage() {
     mutationFn: () => api.delete(biz(businessId, `/sales/invoices/${invoiceId}`)),
     invalidate: () => [salesKeys.all(businessId)],
     success: 'sales.invoice.deleted',
-    onSuccess: () => void navigate({ to: '/b/$businessId/sales', params: { businessId } }),
+    onSuccess: () => void navigate({ to: '/b/$businessId/sales/invoices', params: { businessId } }),
   })
   const share = useSave({
     mutationFn: (_: void, ctx) => api.post<{ public_url: string; token: string }>(biz(businessId, `/sales/invoices/${invoiceId}/share`), {}, ctx),
@@ -65,7 +65,7 @@ function InvoicePage() {
       const url = publicInvoiceUrl(window.location.origin, r.token)
       void navigator.clipboard
         .writeText(url)
-        .then(() => toast.show({ tone: 'positive', title: t('sales.share.copied'), description: url }))
+        .then(() => toast.show({ tone: 'success', title: t('sales.share.copied'), description: url }))
         .catch(() => toast.show({ title: t('sales.share.link'), description: url }))
     },
   })
@@ -84,7 +84,7 @@ function InvoicePage() {
           <div className="flex items-center gap-3">
             <Breadcrumb
               items={[
-                <Link key="l" to="/b/$businessId/sales" params={{ businessId }} className="hover:text-ink">
+                <Link key="l" to="/b/$businessId/sales/invoices" params={{ businessId }} className="hover:text-ink">
                   {t('sales.invoices')}
                 </Link>,
                 <span key="n" className="font-mono">
@@ -152,6 +152,8 @@ function InvoicePage() {
             </section>
 
             <InvoiceClaims businessId={businessId} invoice={inv} canEdit={canEdit} />
+
+            {posted && <FakturCard businessId={businessId} invoice={inv} canEdit={canEdit} />}
 
             <section className="flex flex-col gap-3 rounded-[12px] bg-canvas p-5">
               <TotalsBlock totals={figuresFromDoc(inv)} code={inv.transaction_code} paid={inv.paid_amount} balance={inv.balance} />
@@ -246,6 +248,38 @@ function InvoiceClaims({ businessId, invoice, canEdit }: { businessId: string; i
       />
     </>
   )
+}
+
+/**
+ * The tax invoice number (NSFP) of a posted invoice. Saved on its own
+ * (PUT /faktur) so it works in a reported VAT period without a re-post.
+ */
+function FakturCard({ businessId, invoice, canEdit }: { businessId: string; invoice: Invoice; canEdit: boolean }) {
+  const t = useT()
+  const [nsfp, setNsfp] = useState(invoice.faktur_number)
+  const [date, setDate] = useState(invoice.faktur_date?.slice(0, 10) ?? '')
+  const dirty = nsfp !== invoice.faktur_number || date !== (invoice.faktur_date?.slice(0, 10) ?? '')
+  const save = useSave({
+    mutationFn: (_: void) => api.put<Invoice>(biz(businessId, `/sales/invoices/${invoice.id}/faktur`), { nsfp: nsfp.trim(), date: date || null, status: '' }),
+    invalidate: () => [salesKeys.all(businessId)],
+    success: 'sales.faktur.saved',
+  })
+  return (
+    <section className="flex flex-col gap-3 rounded-[12px] border border-border bg-surface p-5">
+      <div className="flex items-center justify-between">
+        <p className="text-[14px] font-semibold text-ink">{t('sales.taxInvoice')}</p>
+        {invoice.faktur_status && invoice.faktur_status !== 'none' && <Badge tone="faint" label={fakturLabel(t, invoice.faktur_status)} />}
+      </div>
+      <TextField label={t('sales.field.fakturNumber')} value={nsfp} disabled={!canEdit} onChange={(e) => setNsfp(e.target.value)} error={save.fieldErrors.nsfp} placeholder={t('sales.field.fakturNumberPlaceholder')} />
+      <DateInput label={t('sales.field.fakturDate')} value={date} disabled={!canEdit} onChange={setDate} error={save.fieldErrors.date} />
+      {canEdit && dirty && <Button size="sm" variant="secondary" label={t('common.save')} loading={save.isPending} onClick={() => save.mutate()} />}
+    </section>
+  )
+}
+
+function fakturLabel(t: ReturnType<typeof useT>, status: string): string {
+  const key = `sales.faktur.${status}`
+  return hasKey(key) ? t(key) : status
 }
 
 interface Event {

@@ -35,9 +35,21 @@ export const navGroups: NavGroup[] = [
     ],
   },
   {
+    label: 'nav.sales',
+    items: [
+      { to: '/b/$businessId/sales/invoices', label: 'nav.sales.invoices', icon: 'faktur', module: 'sales' },
+      { to: '/b/$businessId/sales/quotes', label: 'nav.sales.quotes', icon: 'penawaran', module: 'sales' },
+      { to: '/b/$businessId/sales/orders', label: 'nav.sales.orders', icon: 'penawaran', module: 'sales' },
+      { to: '/b/$businessId/sales/deliveries', label: 'nav.sales.deliveries', icon: 'persediaan', module: 'sales' },
+      { to: '/b/$businessId/sales/payments', label: 'nav.sales.payments', icon: 'kas', module: 'sales' },
+      { to: '/b/$businessId/sales/deposits', label: 'nav.sales.deposits', icon: 'kas', module: 'sales' },
+      { to: '/b/$businessId/sales/returns', label: 'nav.sales.returns', icon: 'faktur', module: 'sales' },
+      { to: '/b/$businessId/sales/claims', label: 'nav.sales.claims', icon: 'tindakan', module: 'sales' },
+    ],
+  },
+  {
     label: 'nav.section.transactions',
     items: [
-      { to: '/b/$businessId/sales', label: 'nav.sales', icon: 'faktur', module: 'sales' },
       { to: '/b/$businessId/purchases', label: 'nav.purchases', icon: 'tagihan', module: 'purchases' },
       { to: '/b/$businessId/bank', label: 'nav.bank', icon: 'kas', module: 'bank' },
     ],

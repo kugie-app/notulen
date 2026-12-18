@@ -340,6 +340,12 @@ export const REPORTS: ReportEntry[] = [
   },
   // Sales, purchases and bank reports: add entries here with group 'sales' | 'purchases' | 'bank'
   // once their endpoints answer an export.Report (see apps/web/README.md).
+  { key: 'ar-ageing', group: 'sales', label: 'reports.arAgeing', description: 'reports.arAgeing.desc', module: 'sales', endpoint: '/sales/reports/ar-ageing', period: 'asOf' },
+  { key: 'ar-ageing-detail', group: 'sales', label: 'reports.arAgeingDetail', description: 'reports.arAgeingDetail.desc', module: 'sales', endpoint: '/sales/reports/ar-ageing-detail', period: 'asOf' },
+  { key: 'sales-by-customer', group: 'sales', label: 'reports.salesByCustomer', description: 'reports.salesByCustomer.desc', module: 'sales', endpoint: '/sales/reports/by-customer', period: 'range' },
+  { key: 'sales-by-item', group: 'sales', label: 'reports.salesByItem', description: 'reports.salesByItem.desc', module: 'sales', endpoint: '/sales/reports/by-item', period: 'range' },
+  { key: 'sales-invoices', group: 'sales', label: 'reports.salesInvoices', description: 'reports.salesInvoices.desc', module: 'sales', endpoint: '/sales/reports/invoices', period: 'range' },
+  { key: 'sales-payments', group: 'sales', label: 'reports.salesPayments', description: 'reports.salesPayments.desc', module: 'sales', endpoint: '/sales/reports/payments', period: 'range' },
 ]
 
 export function findReport(key: string): ReportEntry | undefined {

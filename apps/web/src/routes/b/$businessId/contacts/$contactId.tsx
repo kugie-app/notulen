@@ -24,6 +24,7 @@ import {
   TR,
 } from '@notulen/ui'
 import { ContactDrawer, txTypeLabel } from '../../../../components/ContactDrawer'
+import { CustomerStatement } from '../../../../components/CustomerStatement'
 import { api, biz } from '../../../../lib/api'
 import { contactKeys, contactKind, contactToInput, formatTaxNumber, useContact, useContactBalance, useContactLedger, type Contact } from '../../../../lib/contacts'
 import { rangeSearch, withMonthDefault } from '../../../../lib/dates'
@@ -111,6 +112,7 @@ function ContactPage() {
           <TaxDetails contact={c} />
         </div>
         <ContactLedgerCard businessId={businessId} contactId={contactId} />
+        {c.is_customer && can(grants, 'sales') && <CustomerStatement businessId={businessId} contactId={contactId} name={c.name} />}
       </PageContent>
       <ContactDrawer businessId={businessId} open={editing} onClose={() => setEditing(false)} contact={c} />
       <Dialog

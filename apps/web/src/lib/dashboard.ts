@@ -2,7 +2,9 @@ import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { fromCents, toCents } from '@notulen/ui'
 import { api, biz } from './api'
-import { useAccounts } from './queries'
+import { can } from './grants'
+import { useAccounts, useBusiness } from './queries'
+import { useInvoices, type InvoiceRow } from './sales'
 import type { AccountCategory, AccountWithBalance } from './types'
 
 function sumCategory(accounts: AccountWithBalance[], cats: AccountCategory[]): bigint {
@@ -125,9 +127,29 @@ export function useDashboardActions(_businessId: string): { items: DashboardActi
   return { items: [], isPending: false }
 }
 
-/** Latest sales invoices for the "Faktur terbaru" card. */
-export function useRecentInvoices(_businessId: string): { items: Array<{ id: string; number: string; customer: string; due: string; overdue: boolean; status: 'paid' | 'due' | 'overdue' | 'draft' | 'sent'; amount: string }>; isPending: boolean } {
-  return { items: [], isPending: false }
+/** Latest sales invoices for the "Faktur terbaru" card (sales: GET /sales/invoices). */
+export function useRecentInvoices(businessId: string): { items: RecentInvoice[]; isPending: boolean } {
+  const grants = useBusiness(businessId).data?.grants
+  const enabled = can(grants, 'sales')
+  const q = useInvoices(businessId, { limit: 5 }, enabled)
+  const items = useMemo(() => (q.data ?? []).slice(0, 5).map(recentInvoice), [q.data])
+  return { items, isPending: enabled && q.isPending }
+}
+
+export interface RecentInvoice {
+  id: string
+  number: string
+  customer: string
+  due: string
+  overdue: boolean
+  status: 'paid' | 'due' | 'overdue' | 'draft' | 'sent' | 'claimed'
+  amount: string
+}
+
+/** A sales invoice row as the dashboard card shows it. due is the ISO due date. */
+export function recentInvoice(r: InvoiceRow): RecentInvoice {
+  const status = r.status === 'paid' ? 'paid' : r.status === 'overdue' ? 'overdue' : r.status === 'draft' ? 'draft' : r.status === 'awaiting_bank' ? 'claimed' : r.status === 'partial' ? 'due' : 'sent'
+  return { id: r.id, number: r.number, customer: r.contact_name, due: r.due_date, overdue: r.status === 'overdue', status, amount: r.total }
 }
 
 /** Monthly money in and out for the cash-flow chart. */

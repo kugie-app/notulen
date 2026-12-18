@@ -209,7 +209,7 @@ export function SalesDocEditor({ businessId, kind, doc, onSaved }: { businessId:
   })
   const fe = save.fieldErrors
 
-  const listTo = kind === 'invoice' ? '/b/$businessId/sales' : kind === 'quote' ? '/b/$businessId/sales/quotes' : '/b/$businessId/sales/orders'
+  const listTo = kind === 'invoice' ? '/b/$businessId/sales/invoices' : kind === 'quote' ? '/b/$businessId/sales/quotes' : '/b/$businessId/sales/orders'
   const title = t(kind === 'invoice' ? 'sales.invoices' : kind === 'quote' ? 'sales.quotes' : 'sales.orders')
   const newTitle = t(kind === 'invoice' ? 'sales.invoice.new' : kind === 'quote' ? 'sales.quote.new' : 'sales.order.new')
   const date2Label = t(kind === 'invoice' ? 'sales.field.dueDate' : kind === 'quote' ? 'sales.field.expiryDate' : 'sales.field.expectedDate')
@@ -308,7 +308,7 @@ export function SalesDocEditor({ businessId, kind, doc, onSaved }: { businessId:
                   ]}
                 />
               </div>
-              {kind === 'invoice' && (
+              {kind === 'invoice' && state !== 'posted' && (
                 <>
                   <TextField
                     label={t('sales.field.fakturNumber')}

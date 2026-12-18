@@ -70,7 +70,7 @@ export function SendInvoiceDialog({ businessId, invoice, mode, open, onClose }: 
         </div>
       )}
       {storage && <p className="text-[12px] text-negative">{t('sales.send.storageBody')}</p>}
-      {send.error && !limit && !storage && !send.fieldErrors.to && !send.fieldErrors.cc && isApiError(send.error) && send.error.status < 500 && (
+      {isApiError(send.error) && !limit && !storage && !send.fieldErrors.to && !send.fieldErrors.cc && send.error.status < 500 && (
         <p className="text-[12px] text-negative">{errorMessage(send.error, t)}</p>
       )}
     </Dialog>

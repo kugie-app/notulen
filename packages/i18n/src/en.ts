@@ -5,6 +5,7 @@ import { inventoryEn } from './modules/inventory'
 import { assetsEn } from './modules/assets'
 import { reportsEn } from './modules/reports'
 import { platformEn } from './modules/platform'
+import { salesEn } from './modules/sales'
 
 // English messages. Same keys as id.ts.
 
@@ -15,6 +16,7 @@ export const en: Record<keyof typeof idMessages, string> = {
   ...assetsEn,
   ...reportsEn,
   ...platformEn,
+  ...salesEn,
   "common.save": "Save",
   "common.cancel": "Cancel",
   "common.close": "Close",

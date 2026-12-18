@@ -22,6 +22,7 @@ import {
   TopBar,
   TotalRow,
 } from '@notulen/ui'
+import { ReceivablesAction } from '../../../components/SalesDashboard'
 import { TrendChart } from '../../../components/TrendChart'
 import { useDepreciationDue } from '../../../lib/assets'
 import { accountName } from '../../../lib/ledger'
@@ -145,7 +146,7 @@ function Dashboard() {
                   </MenuItem>
                 )}
                 <MenuItem>
-                  <Link to="/b/$businessId/sales" params={{ businessId }} className="rounded-[6px] px-2.5 py-2 text-[13px] text-ink data-[focus]:bg-raised">
+                  <Link to="/b/$businessId/sales/invoices/new" params={{ businessId }} className="rounded-[6px] px-2.5 py-2 text-[13px] text-ink data-[focus]:bg-raised">
                     {t('dashboard.create.invoice')}
                   </Link>
                 </MenuItem>
@@ -191,7 +192,7 @@ function Dashboard() {
               )
             }
           />
-          <StatCard label={t('dashboard.receivable')} value={value(receivable)} loading={canSee && loading} icon={icons.receivable} note={t('dashboard.asOfToday')} action={ledgerOk ? open('/b/$businessId/accounting/accounts') : undefined} />
+          <StatCard label={t('dashboard.receivable')} value={value(receivable)} loading={canSee && loading} icon={icons.receivable} note={t('dashboard.asOfToday')} action={can(business?.grants, 'sales') ? <ReceivablesAction businessId={businessId} /> : ledgerOk ? open('/b/$businessId/accounting/accounts') : undefined} />
           <StatCard label={t('dashboard.payable')} value={value(payable)} loading={canSee && loading} icon={icons.payable} upIsGood={false} note={t('dashboard.asOfToday')} action={ledgerOk ? open('/b/$businessId/accounting/accounts') : undefined} />
           {totals ? (
             <StatCard
@@ -263,7 +264,7 @@ function Dashboard() {
             className="flex-1"
             title={t('dashboard.invoices.title')}
             meta={
-              <Link to="/b/$businessId/sales" params={{ businessId }} className="hover:text-ink">
+              <Link to="/b/$businessId/sales/invoices" params={{ businessId }} className="hover:text-ink">
                 {t('common.seeAll')}
               </Link>
             }
@@ -273,7 +274,17 @@ function Dashboard() {
               <EmptyState className="py-8" title={t('dashboard.invoices.empty')} description={t('dashboard.invoices.emptyBody')} />
             ) : (
               invoices.items.map((inv, i) => (
-                <InvoiceRow key={inv.id} number={inv.number} customer={inv.customer} due={inv.due} overdue={inv.overdue} amount={formatIDR(inv.amount)} status={<Badge status={inv.status} />} last={i === invoices.items.length - 1} />
+                <InvoiceRow
+                  key={inv.id}
+                  number={inv.number}
+                  customer={inv.customer}
+                  due={inv.status === 'draft' ? '–' : formatDate(inv.due, locale, 'short')}
+                  overdue={inv.overdue}
+                  amount={formatIDR(inv.amount)}
+                  status={<Badge status={inv.status} label={inv.status === 'claimed' ? t('sales.status.awaiting_bank') : undefined} />}
+                  last={i === invoices.items.length - 1}
+                  onClick={() => void navigate({ to: '/b/$businessId/sales/invoices/$invoiceId', params: { businessId, invoiceId: inv.id } })}
+                />
               ))
             )}
           </Card>
