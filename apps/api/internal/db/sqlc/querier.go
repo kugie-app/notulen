@@ -6,6 +6,7 @@ package sqlc
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -15,7 +16,9 @@ type Querier interface {
 	AccountHasLines(ctx context.Context, arg AccountHasLinesParams) (bool, error)
 	ActiveEntriesForSource(ctx context.Context, arg ActiveEntriesForSourceParams) ([]JournalEntry, error)
 	AddStorageUsed(ctx context.Context, arg AddStorageUsedParams) (int64, error)
+	AuthorizeOAuthRequest(ctx context.Context, arg AuthorizeOAuthRequestParams) error
 	ConsumeAuthToken(ctx context.Context, arg ConsumeAuthTokenParams) (ConsumeAuthTokenRow, error)
+	CountEmailsSince(ctx context.Context, arg CountEmailsSinceParams) (int64, error)
 	CountOwners(ctx context.Context, businessID uuid.UUID) (int64, error)
 	CreateAttachment(ctx context.Context, arg CreateAttachmentParams) (Attachment, error)
 	CreateAuthToken(ctx context.Context, arg CreateAuthTokenParams) error
@@ -26,44 +29,71 @@ type Querier interface {
 	DeleteAccount(ctx context.Context, arg DeleteAccountParams) (int64, error)
 	DeleteAttachment(ctx context.Context, arg DeleteAttachmentParams) (Attachment, error)
 	DeleteMembership(ctx context.Context, arg DeleteMembershipParams) (int64, error)
+	DenyOAuthRequest(ctx context.Context, id uuid.UUID) error
+	DowngradeExpiredPlans(ctx context.Context, today time.Time) ([]DowngradeExpiredPlansRow, error)
 	GetAccount(ctx context.Context, arg GetAccountParams) (Account, error)
 	GetAccountByCode(ctx context.Context, arg GetAccountByCodeParams) (Account, error)
 	GetAttachment(ctx context.Context, arg GetAttachmentParams) (Attachment, error)
 	GetBusiness(ctx context.Context, id uuid.UUID) (Business, error)
+	GetConnectionByTokenHash(ctx context.Context, tokenHash []byte) (McpConnection, error)
 	GetEntry(ctx context.Context, arg GetEntryParams) (JournalEntry, error)
 	GetInviteByToken(ctx context.Context, tokenHash []byte) (GetInviteByTokenRow, error)
+	GetLiveMCPConnection(ctx context.Context, id uuid.UUID) (McpConnection, error)
+	GetMCPClient(ctx context.Context, id string) (McpClient, error)
 	GetMapping(ctx context.Context, arg GetMappingParams) (GetMappingRow, error)
 	GetUser(ctx context.Context, id uuid.UUID) (User, error)
 	GetUserByEmail(ctx context.Context, email string) (User, error)
 	InsertAccount(ctx context.Context, arg InsertAccountParams) (Account, error)
+	InsertEmailLog(ctx context.Context, arg InsertEmailLogParams) (EmailLog, error)
 	InsertEntry(ctx context.Context, arg InsertEntryParams) (JournalEntry, error)
 	InsertLine(ctx context.Context, arg InsertLineParams) error
+	InsertMCPClient(ctx context.Context, arg InsertMCPClientParams) error
+	InsertMCPConnection(ctx context.Context, arg InsertMCPConnectionParams) (McpConnection, error)
+	InsertMCPToken(ctx context.Context, arg InsertMCPTokenParams) error
+	InsertOAuthRequest(ctx context.Context, arg InsertOAuthRequestParams) (uuid.UUID, error)
 	InsertYearClose(ctx context.Context, arg InsertYearCloseParams) error
 	ListAccounts(ctx context.Context, businessID uuid.UUID) ([]Account, error)
 	ListAttachments(ctx context.Context, arg ListAttachmentsParams) ([]Attachment, error)
 	ListAudit(ctx context.Context, arg ListAuditParams) ([]AuditLog, error)
+	ListEmailLog(ctx context.Context, arg ListEmailLogParams) ([]EmailLog, error)
 	ListEntries(ctx context.Context, arg ListEntriesParams) ([]ListEntriesRow, error)
 	ListEntryLines(ctx context.Context, entryID uuid.UUID) ([]ListEntryLinesRow, error)
 	ListInvites(ctx context.Context, businessID uuid.UUID) ([]Invite, error)
+	ListMCPConnections(ctx context.Context, arg ListMCPConnectionsParams) ([]ListMCPConnectionsRow, error)
 	ListMappings(ctx context.Context, businessID uuid.UUID) ([]ListMappingsRow, error)
 	ListMembers(ctx context.Context, businessID uuid.UUID) ([]ListMembersRow, error)
 	ListMyBusinesses(ctx context.Context, userID uuid.UUID) ([]ListMyBusinessesRow, error)
 	ListYearCloses(ctx context.Context, businessID uuid.UUID) ([]FiscalYearClose, error)
+	LockOAuthCode(ctx context.Context, codeHash []byte) (McpOauthRequest, error)
+	LockOAuthRequest(ctx context.Context, id uuid.UUID) (LockOAuthRequestRow, error)
+	LockRefreshToken(ctx context.Context, tokenHash []byte) (McpToken, error)
+	LookupBearerToken(ctx context.Context, arg LookupBearerTokenParams) (LookupBearerTokenRow, error)
+	MarkEmailFailed(ctx context.Context, arg MarkEmailFailedParams) error
+	MarkEmailSent(ctx context.Context, arg MarkEmailSentParams) error
 	MarkEmailVerified(ctx context.Context, id uuid.UUID) error
 	MarkMappingUsed(ctx context.Context, arg MarkMappingUsedParams) error
+	MarkPlanReminded(ctx context.Context, id uuid.UUID) error
+	PlansExpiringOn(ctx context.Context, day time.Time) ([]PlansExpiringOnRow, error)
 	RevokeInvite(ctx context.Context, arg RevokeInviteParams) (int64, error)
+	RevokeMCPConnection(ctx context.Context, arg RevokeMCPConnectionParams) (int64, error)
+	RevokeMCPConnectionByID(ctx context.Context, id uuid.UUID) error
 	SetBranding(ctx context.Context, arg SetBrandingParams) (Business, error)
+	SetBrandingAndSender(ctx context.Context, arg SetBrandingAndSenderParams) (Business, error)
 	SetBusinessLogo(ctx context.Context, arg SetBusinessLogoParams) error
 	SetLockDate(ctx context.Context, arg SetLockDateParams) error
 	SetPlan(ctx context.Context, arg SetPlanParams) (Business, error)
 	SetReversedBy(ctx context.Context, arg SetReversedByParams) error
+	SetSenderDomainVerified(ctx context.Context, arg SetSenderDomainVerifiedParams) (Business, error)
 	SetUserPassword(ctx context.Context, arg SetUserPasswordParams) error
+	TouchMCPConnection(ctx context.Context, id uuid.UUID) error
 	UpdateAccount(ctx context.Context, arg UpdateAccountParams) (Account, error)
 	UpdateBusinessProfile(ctx context.Context, arg UpdateBusinessProfileParams) (Business, error)
 	UpdateInvoiceSettings(ctx context.Context, arg UpdateInvoiceSettingsParams) (Business, error)
 	UpdateMembership(ctx context.Context, arg UpdateMembershipParams) (Membership, error)
 	UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) (User, error)
 	UpsertMapping(ctx context.Context, arg UpsertMappingParams) error
+	UseMCPToken(ctx context.Context, id uuid.UUID) error
+	UseOAuthCode(ctx context.Context, id uuid.UUID) error
 }
 
 var _ Querier = (*Queries)(nil)

@@ -141,7 +141,7 @@ func (q *Queries) CreateAuthToken(ctx context.Context, arg CreateAuthTokenParams
 const createBusiness = `-- name: CreateBusiness :one
 INSERT INTO businesses (name, sells, team_size, revenue_band, locale, created_by)
 VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, name, legal_name, sells, team_size, revenue_band, npwp, nitku, is_pkp, pkp_since, address, city, phone, email, logo_key, base_currency, fiscal_year_start, locale, plan, plan_until, custom_domain, sender_email, storage_used_bytes, invoice_settings, lock_date, created_by, created_at, updated_at
+RETURNING id, name, legal_name, sells, team_size, revenue_band, npwp, nitku, is_pkp, pkp_since, address, city, phone, email, logo_key, base_currency, fiscal_year_start, locale, plan, plan_until, custom_domain, sender_email, storage_used_bytes, invoice_settings, lock_date, created_by, created_at, updated_at, sender_domain_verified, plan_reminder_for
 `
 
 type CreateBusinessParams struct {
@@ -192,6 +192,8 @@ func (q *Queries) CreateBusiness(ctx context.Context, arg CreateBusinessParams) 
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SenderDomainVerified,
+		&i.PlanReminderFor,
 	)
 	return i, err
 }
@@ -368,7 +370,7 @@ func (q *Queries) GetAttachment(ctx context.Context, arg GetAttachmentParams) (A
 }
 
 const getBusiness = `-- name: GetBusiness :one
-SELECT id, name, legal_name, sells, team_size, revenue_band, npwp, nitku, is_pkp, pkp_since, address, city, phone, email, logo_key, base_currency, fiscal_year_start, locale, plan, plan_until, custom_domain, sender_email, storage_used_bytes, invoice_settings, lock_date, created_by, created_at, updated_at FROM businesses WHERE id = $1
+SELECT id, name, legal_name, sells, team_size, revenue_band, npwp, nitku, is_pkp, pkp_since, address, city, phone, email, logo_key, base_currency, fiscal_year_start, locale, plan, plan_until, custom_domain, sender_email, storage_used_bytes, invoice_settings, lock_date, created_by, created_at, updated_at, sender_domain_verified, plan_reminder_for FROM businesses WHERE id = $1
 `
 
 func (q *Queries) GetBusiness(ctx context.Context, id uuid.UUID) (Business, error) {
@@ -403,6 +405,8 @@ func (q *Queries) GetBusiness(ctx context.Context, id uuid.UUID) (Business, erro
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SenderDomainVerified,
+		&i.PlanReminderFor,
 	)
 	return i, err
 }
@@ -736,7 +740,7 @@ func (q *Queries) RevokeInvite(ctx context.Context, arg RevokeInviteParams) (int
 }
 
 const setBranding = `-- name: SetBranding :one
-UPDATE businesses SET custom_domain = $2, sender_email = $3, updated_at = now() WHERE id = $1 RETURNING id, name, legal_name, sells, team_size, revenue_band, npwp, nitku, is_pkp, pkp_since, address, city, phone, email, logo_key, base_currency, fiscal_year_start, locale, plan, plan_until, custom_domain, sender_email, storage_used_bytes, invoice_settings, lock_date, created_by, created_at, updated_at
+UPDATE businesses SET custom_domain = $2, sender_email = $3, updated_at = now() WHERE id = $1 RETURNING id, name, legal_name, sells, team_size, revenue_band, npwp, nitku, is_pkp, pkp_since, address, city, phone, email, logo_key, base_currency, fiscal_year_start, locale, plan, plan_until, custom_domain, sender_email, storage_used_bytes, invoice_settings, lock_date, created_by, created_at, updated_at, sender_domain_verified, plan_reminder_for
 `
 
 type SetBrandingParams struct {
@@ -777,6 +781,8 @@ func (q *Queries) SetBranding(ctx context.Context, arg SetBrandingParams) (Busin
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SenderDomainVerified,
+		&i.PlanReminderFor,
 	)
 	return i, err
 }
@@ -810,7 +816,7 @@ func (q *Queries) SetLockDate(ctx context.Context, arg SetLockDateParams) error 
 }
 
 const setPlan = `-- name: SetPlan :one
-UPDATE businesses SET plan = $2, plan_until = $3, updated_at = now() WHERE id = $1 RETURNING id, name, legal_name, sells, team_size, revenue_band, npwp, nitku, is_pkp, pkp_since, address, city, phone, email, logo_key, base_currency, fiscal_year_start, locale, plan, plan_until, custom_domain, sender_email, storage_used_bytes, invoice_settings, lock_date, created_by, created_at, updated_at
+UPDATE businesses SET plan = $2, plan_until = $3, updated_at = now() WHERE id = $1 RETURNING id, name, legal_name, sells, team_size, revenue_band, npwp, nitku, is_pkp, pkp_since, address, city, phone, email, logo_key, base_currency, fiscal_year_start, locale, plan, plan_until, custom_domain, sender_email, storage_used_bytes, invoice_settings, lock_date, created_by, created_at, updated_at, sender_domain_verified, plan_reminder_for
 `
 
 type SetPlanParams struct {
@@ -851,6 +857,8 @@ func (q *Queries) SetPlan(ctx context.Context, arg SetPlanParams) (Business, err
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SenderDomainVerified,
+		&i.PlanReminderFor,
 	)
 	return i, err
 }
@@ -875,7 +883,7 @@ UPDATE businesses SET
   address = $8, city = $9, phone = $10, email = $11, fiscal_year_start = $12, locale = $13,
   updated_at = now()
 WHERE id = $1
-RETURNING id, name, legal_name, sells, team_size, revenue_band, npwp, nitku, is_pkp, pkp_since, address, city, phone, email, logo_key, base_currency, fiscal_year_start, locale, plan, plan_until, custom_domain, sender_email, storage_used_bytes, invoice_settings, lock_date, created_by, created_at, updated_at
+RETURNING id, name, legal_name, sells, team_size, revenue_band, npwp, nitku, is_pkp, pkp_since, address, city, phone, email, logo_key, base_currency, fiscal_year_start, locale, plan, plan_until, custom_domain, sender_email, storage_used_bytes, invoice_settings, lock_date, created_by, created_at, updated_at, sender_domain_verified, plan_reminder_for
 `
 
 type UpdateBusinessProfileParams struct {
@@ -940,12 +948,14 @@ func (q *Queries) UpdateBusinessProfile(ctx context.Context, arg UpdateBusinessP
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SenderDomainVerified,
+		&i.PlanReminderFor,
 	)
 	return i, err
 }
 
 const updateInvoiceSettings = `-- name: UpdateInvoiceSettings :one
-UPDATE businesses SET invoice_settings = $2, updated_at = now() WHERE id = $1 RETURNING id, name, legal_name, sells, team_size, revenue_band, npwp, nitku, is_pkp, pkp_since, address, city, phone, email, logo_key, base_currency, fiscal_year_start, locale, plan, plan_until, custom_domain, sender_email, storage_used_bytes, invoice_settings, lock_date, created_by, created_at, updated_at
+UPDATE businesses SET invoice_settings = $2, updated_at = now() WHERE id = $1 RETURNING id, name, legal_name, sells, team_size, revenue_band, npwp, nitku, is_pkp, pkp_since, address, city, phone, email, logo_key, base_currency, fiscal_year_start, locale, plan, plan_until, custom_domain, sender_email, storage_used_bytes, invoice_settings, lock_date, created_by, created_at, updated_at, sender_domain_verified, plan_reminder_for
 `
 
 type UpdateInvoiceSettingsParams struct {
@@ -985,6 +995,8 @@ func (q *Queries) UpdateInvoiceSettings(ctx context.Context, arg UpdateInvoiceSe
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SenderDomainVerified,
+		&i.PlanReminderFor,
 	)
 	return i, err
 }

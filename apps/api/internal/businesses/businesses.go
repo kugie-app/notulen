@@ -25,6 +25,7 @@ import (
 	"github.com/kugie-app/notulen/apps/api/internal/dbx"
 	"github.com/kugie-app/notulen/apps/api/internal/email"
 	"github.com/kugie-app/notulen/apps/api/internal/httpjson"
+	"github.com/kugie-app/notulen/apps/api/internal/plans"
 	"github.com/kugie-app/notulen/apps/api/internal/tenancy"
 )
 
@@ -41,6 +42,7 @@ func UserRoutes(r chi.Router, d *app.Deps) {
 		a.Use(h.adminOnly)
 		a.Method("GET", "/businesses", httpjson.Handler(h.adminList))
 		a.Method("PUT", "/businesses/{id}/plan", httpjson.Handler(h.adminSetPlan))
+		a.Method("PUT", "/businesses/{id}/sender-domain", httpjson.Handler(h.adminSetSenderDomain))
 	})
 }
 
@@ -81,6 +83,7 @@ type Profile struct {
 	Grants       tenancy.Grants          `json:"grants"`
 	IsPro        bool                    `json:"is_pro"`
 	StorageLimit int64                   `json:"storage_limit_bytes"`
+	Limits       plans.Limits            `json:"limits"`
 	InvoiceSettings json.RawMessage      `json:"invoice_settings"`
 }
 
@@ -90,11 +93,8 @@ func (h *handlers) profile(r *http.Request) (Profile, error) {
 	if err != nil {
 		return Profile{}, err
 	}
-	limit := h.d.Cfg.FreeStorageBytes
-	if b.IsPro() {
-		limit = h.d.Cfg.ProStorageBytes
-	}
-	return Profile{Business: row, Role: b.Role, Grants: b.Grants, IsPro: b.IsPro(), StorageLimit: limit, InvoiceSettings: row.InvoiceSettings}, nil
+	lim := plans.For(h.d.Cfg, b)
+	return Profile{Business: row, Role: b.Role, Grants: b.Grants, IsPro: lim.Plan == plans.Pro, StorageLimit: lim.StorageBytes, Limits: lim, InvoiceSettings: row.InvoiceSettings}, nil
 }
 
 func (h *handlers) get(w http.ResponseWriter, r *http.Request) error {
@@ -204,7 +204,7 @@ func (h *handlers) updateInvoiceSettings(w http.ResponseWriter, r *http.Request)
 	}
 	b := tenancy.From(r.Context())
 	// White label is Pro only: Free always shows the Notulen line.
-	if !b.IsPro() {
+	if !plans.For(h.d.Cfg, b).WhiteLabel {
 		settings["hide_notulen_branding"] = false
 	}
 	out, _ := json.Marshal(settings)
@@ -223,10 +223,23 @@ func (h *handlers) updateBranding(w http.ResponseWriter, r *http.Request) error 
 		return err
 	}
 	b := tenancy.From(r.Context())
-	if !b.IsPro() && (req.CustomDomain != "" || req.SenderEmail != "") {
-		return httpjson.NewError(http.StatusPaymentRequired, "pro_required", "custom domain and sender email are part of Notulen Pro")
+	lim := plans.For(h.d.Cfg, b)
+	if (!lim.CustomDomain && req.CustomDomain != "") || (!lim.SenderDomain && req.SenderEmail != "") {
+		return plans.ErrProRequired("custom domain and sender email are part of Notulen Pro")
 	}
-	if _, err := sqlc.New(h.d.Pool).SetBranding(r.Context(), sqlc.SetBrandingParams{ID: b.ID, CustomDomain: strings.ToLower(strings.TrimSpace(req.CustomDomain)), SenderEmail: strings.ToLower(strings.TrimSpace(req.SenderEmail))}); err != nil {
+	sender := strings.ToLower(strings.TrimSpace(req.SenderEmail))
+	if sender != "" && (!strings.Contains(sender, "@") || strings.ContainsAny(sender, " <>\r\n")) {
+		return httpjson.Invalid(map[string]string{"sender_email": "invalid_email"})
+	}
+	// Changing the sender address clears the verified flag until a Kugie
+	// admin confirms the new domain with the mail provider.
+	err := dbx.WithTx(r.Context(), h.d.Pool, func(tx pgx.Tx) error {
+		if _, err := sqlc.New(tx).SetBrandingAndSender(r.Context(), sqlc.SetBrandingAndSenderParams{ID: b.ID, CustomDomain: strings.ToLower(strings.TrimSpace(req.CustomDomain)), SenderEmail: sender}); err != nil {
+			return err
+		}
+		return audit.Record(r.Context(), tx, audit.Entry{Action: "update", Entity: "business", EntityID: b.ID, Summary: "branding"})
+	})
+	if err != nil {
 		return err
 	}
 	return h.get(w, r)
@@ -512,11 +525,7 @@ func (h *handlers) upload(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	limit := h.d.Cfg.FreeStorageBytes
-	if b.IsPro() {
-		limit = h.d.Cfg.ProStorageBytes
-	}
-	if biz.StorageUsedBytes+hdr.Size > limit {
+	if biz.StorageUsedBytes+hdr.Size > plans.For(h.d.Cfg, b).StorageBytes {
 		return httpjson.NewError(http.StatusPaymentRequired, "storage_full", "storage is full for this plan")
 	}
 	entity := r.FormValue("entity")
@@ -621,17 +630,32 @@ func (h *handlers) adminOnly(next http.Handler) http.Handler {
 	})
 }
 
-// adminList shows every business with its lead answers and simple usage
-// counts, so Kugie can spot Orbit and custom-build leads.
+// adminList shows every business with its lead answers and usage (storage,
+// customer emails today and this month, members, agents, last activity), so
+// Kugie can spot Orbit and custom-build leads and plan abuse.
 func (h *handlers) adminList(w http.ResponseWriter, r *http.Request) error {
+	now := time.Now()
+	sod := plans.StartOfDay(now)
+	monthStart := time.Date(sod.Year(), sod.Month(), 1, 0, 0, 0, 0, plans.Location)
 	rows, err := h.d.Pool.Query(r.Context(), `
-		SELECT b.id, b.name, b.sells, b.team_size, b.revenue_band, b.plan, b.plan_until, b.created_at,
-		       u.email AS owner_email,
+		SELECT b.id::text AS id, b.name, b.sells, b.team_size, b.revenue_band, b.plan, b.plan_until, b.created_at,
+		       (b.plan = 'pro' AND (b.plan_until IS NULL OR b.plan_until >= (now() AT TIME ZONE 'Asia/Jakarta')::date)) AS pro_active,
+		       b.custom_domain, b.sender_email, b.sender_domain_verified,
+		       u.email::text AS owner_email,
+		       b.storage_used_bytes,
 		       (SELECT count(*) FROM memberships m WHERE m.business_id = b.id) AS members,
 		       (SELECT count(*) FROM journal_entries e WHERE e.business_id = b.id) AS entries,
-		       (SELECT max(e.created_at) FROM journal_entries e WHERE e.business_id = b.id) AS last_activity
+		       (SELECT count(*) FROM email_log l WHERE l.business_id = b.id AND l.created_at >= $1) AS emails_today,
+		       (SELECT count(*) FROM email_log l WHERE l.business_id = b.id AND l.created_at >= $2) AS emails_this_month,
+		       (SELECT count(*) FROM mcp_connections c WHERE c.business_id = b.id AND c.revoked_at IS NULL) AS agents,
+		       GREATEST(
+		         (SELECT max(e.created_at) FROM journal_entries e WHERE e.business_id = b.id),
+		         (SELECT max(a.created_at) FROM audit_log a WHERE a.business_id = b.id),
+		         (SELECT max(l.created_at) FROM email_log l WHERE l.business_id = b.id),
+		         (SELECT max(c.last_used_at) FROM mcp_connections c WHERE c.business_id = b.id)
+		       ) AS last_activity
 		FROM businesses b LEFT JOIN users u ON u.id = b.created_by
-		ORDER BY b.created_at DESC LIMIT 500`)
+		ORDER BY b.created_at DESC LIMIT 500`, plans.StartOfDay(now), monthStart)
 	if err != nil {
 		return err
 	}
@@ -663,6 +687,29 @@ func (h *handlers) adminSetPlan(w http.ResponseWriter, r *http.Request) error {
 		return httpjson.ErrNotFound
 	}
 	h.d.Log.Info("plan changed by admin", "business_id", id, "plan", req.Plan)
+	httpjson.OK(w, b)
+	return nil
+}
+
+// adminSetSenderDomain records that the business's sender_email domain is
+// (or is no longer) verified with the mail provider. Only then do Pro
+// customer emails go out From that address.
+func (h *handlers) adminSetSenderDomain(w http.ResponseWriter, r *http.Request) error {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		return httpjson.ErrNotFound
+	}
+	var req struct {
+		Verified bool `json:"verified"`
+	}
+	if err := httpjson.Decode(r, &req); err != nil {
+		return err
+	}
+	b, err := sqlc.New(h.d.Pool).SetSenderDomainVerified(r.Context(), sqlc.SetSenderDomainVerifiedParams{ID: id, SenderDomainVerified: req.Verified})
+	if err != nil {
+		return httpjson.ErrNotFound
+	}
+	h.d.Log.Info("sender domain verification changed by admin", "business_id", id, "verified", req.Verified)
 	httpjson.OK(w, b)
 	return nil
 }

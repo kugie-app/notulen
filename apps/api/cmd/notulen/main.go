@@ -22,6 +22,7 @@ import (
 	"github.com/kugie-app/notulen/apps/api/internal/config"
 	"github.com/kugie-app/notulen/apps/api/internal/db"
 	"github.com/kugie-app/notulen/apps/api/internal/email"
+	"github.com/kugie-app/notulen/apps/api/internal/emailx"
 	"github.com/kugie-app/notulen/apps/api/internal/httpx"
 	"github.com/kugie-app/notulen/apps/api/internal/integrations/infobip"
 	"github.com/kugie-app/notulen/apps/api/internal/jobs"
@@ -100,7 +101,7 @@ func run(ctx context.Context, process string, cfg *config.Config, log *slog.Logg
 		if err != nil {
 			return err
 		}
-		jobs.Register(&jobs.SendEmailWorker{Mailer: mailer, Files: d.Files})
+		jobs.Register(&jobs.SendEmailWorker{Mailer: mailer, Files: d.Files, Log: emailx.Logger{Pool: pool}})
 		app.RegisterWorkers(d)
 		c, err := jobs.NewWorker(pool, log)
 		if err != nil {

@@ -75,6 +75,13 @@ func New(t Transport, fromAuth, fromNotif FromAddress) (*Service, error) {
 
 // Send delivers msg.
 func (s *Service) Send(ctx context.Context, msg Message) error {
+	_, err := s.SendID(ctx, msg)
+	return err
+}
+
+// SendID delivers msg and returns the provider's message id ("" when the
+// transport doesn't report one).
+func (s *Service) SendID(ctx context.Context, msg Message) (string, error) {
 	var from FromAddress
 	switch msg.Sender {
 	case SenderAuth:
@@ -82,7 +89,7 @@ func (s *Service) Send(ctx context.Context, msg Message) error {
 	case SenderNotifications:
 		from = s.fromNotif
 	default:
-		return fmt.Errorf("email: unknown sender %q", msg.Sender)
+		return "", fmt.Errorf("email: unknown sender %q", msg.Sender)
 	}
 	if msg.FromName != "" {
 		from.Name = msg.FromName
@@ -90,9 +97,15 @@ func (s *Service) Send(ctx context.Context, msg Message) error {
 	if msg.FromEmail != "" {
 		from.Email = msg.FromEmail
 	}
-	_, err := s.transport.Send(ctx, infobip.SendRequest{
+	resp, err := s.transport.Send(ctx, infobip.SendRequest{
 		From: from.String(), To: msg.To, CC: msg.CC, Subject: msg.Subject, HTML: msg.HTML,
 		Text: msg.Text, ReplyTo: msg.ReplyTo, MessageID: msg.MessageID, Attachments: msg.Attachments,
 	})
-	return err
+	if err != nil {
+		return "", err
+	}
+	if resp != nil && len(resp.Messages) > 0 {
+		return resp.Messages[0].MessageID, nil
+	}
+	return "", nil
 }

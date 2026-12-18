@@ -32,6 +32,22 @@ Local: `make up` (Postgres :5441 with logical replication, Electric :3010, Mailp
   - Within a range, use the next free number (00401, 00402...). Always write a `-- +goose Down`.
 - **Document numbers**: `numbering.Next(ctx, tx, businessID, "sales_invoice", date)` gives e.g. `INV/2026/12/0007`. Add new doc types to `numbering.Prefixes`.
 
+## Plans, customer email and MCP (apps/api)
+
+- **Plans** (`internal/plans`, PRO-2005): never check `b.Plan` or `b.IsPro()` in feature code. Call `plans.For(d.Cfg, b)` and read `StorageBytes`, `MCPWrite`, `WhiteLabel`, `CustomDomain`, `SenderDomain`. Refuse a Pro feature with `plans.ErrProRequired(msg)` (402 `pro_required`). A Pro plan past `plan_until` counts as Free at once; the daily `plan_expiry` River job writes the downgrade and emails the owner 7 days ahead.
+- **Customer email** (`internal/emailx`, PRO-2007): invoices, reminders, receipts and statements go through `emailx.SendCustomerEmail(ctx, tx, d, b, emailx.CustomerEmail{Kind, Entity, EntityID, Message}, attachments...)`. It enforces the daily cap (2 x paying clients in the last year, at least 20, same on Free and Pro, WIB day; over the cap returns 402 `email_limit_reached`), writes `email_log`, sets From to the business's verified sender domain on Pro, queues the River job and audits a `send`. Render the body with `email.Render(key, b.Locale, data, app.Footer(b))`. Account email (verify, magic link, reset, invite, plan notices) uses `d.SendEmail` and is never counted or blocked. Sales may replace the paying-client counter with `plans.SetPayingClients`.
+- **MCP tools** (`internal/mcp`, PRO-2006): a module exposes tools to AI agents in `init()`:
+
+  ```go
+  app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{
+      Name: "list_invoices", Description: "...",
+      Module: tenancy.ModSales, Action: tenancy.View, // permission the caller needs
+      Write: false,                                     // true = Pro only
+  }, func(ctx context.Context, d *app.Deps, in listInvoicesIn) (any, error) { ... }))
+  ```
+
+  `In` is a struct with `json` and `jsonschema:"description"` tags (amounts as decimal strings, dates as YYYY-MM-DD strings). `tenancy.From(ctx)` is the token's business and user with `Agent` set, so `audit.Record` writes `actor_type='agent'`. Write tools do what the HTTP handler does: own transaction, `tenancy.CheckLockDate`, `audit.Record`. Share the logic with the handler (see `ledger.PostManual`). Return `*httpjson.Error` for anything the agent should read. See `ledger/mcp_tools.go`.
+
 ## Money and ledger rules (non-negotiable)
 
 - Dates in request bodies use `datex.Date` (JSON "YYYY-MM-DD").
