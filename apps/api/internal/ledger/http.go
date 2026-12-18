@@ -425,28 +425,10 @@ func (h *handlers) createJournal(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return httpjson.Invalid(map[string]string{"date": "invalid_date"})
 	}
-	if err := tenancy.CheckLockDate(r.Context(), date); err != nil {
-		return err
-	}
-	lines := make([]Line, 0, len(req.Lines))
-	for _, l := range req.Lines {
-		lines = append(lines, Line{AccountID: l.AccountID, Debit: l.Debit, Credit: l.Credit, ContactID: l.ContactID, Description: l.Description})
-	}
-	n := Normalize(lines)
-	d, c := Totals(n)
-	if len(n) < 2 || !d.Equal(c) {
-		return httpjson.Invalid(map[string]string{"lines": "unbalanced"})
-	}
 	var id uuid.UUID
-	err = dbx.WithTx(r.Context(), h.d.Pool, func(tx pgx.Tx) error {
-		if err := checkAccounts(r.Context(), tx, n); err != nil {
-			return err
-		}
-		id, err = Post(r.Context(), tx, Entry{Date: date, SourceType: "manual", Memo: req.Memo, Lines: n})
-		if err != nil {
-			return err
-		}
-		return audit.Record(r.Context(), tx, audit.Entry{Action: "create", Entity: "journal", EntityID: id, Summary: req.Memo + " " + d.StringFixed(2)})
+	err = dbx.WithTx(r.Context(), h.d.Pool, func(tx pgx.Tx) (err error) {
+		id, err = PostManual(r.Context(), tx, date, req.Memo, req.Lines)
+		return err
 	})
 	if err != nil {
 		return err
@@ -480,28 +462,14 @@ func (h *handlers) reverseJournal(w http.ResponseWriter, r *http.Request) error 
 		Date string `json:"date"`
 	}
 	_ = httpjson.Decode(r, &req)
-	b := tenancy.From(r.Context())
+	var date *time.Time
+	if v, err := time.Parse("2006-01-02", req.Date); err == nil {
+		date = &v
+	}
 	var rev uuid.UUID
-	err = dbx.WithTx(r.Context(), h.d.Pool, func(tx pgx.Tx) error {
-		e, err := sqlc.New(tx).GetEntry(r.Context(), sqlc.GetEntryParams{BusinessID: b.ID, ID: id})
-		if err != nil {
-			return httpjson.ErrNotFound
-		}
-		if e.SourceType != "manual" {
-			return httpjson.Conflict("not_manual", "this entry belongs to a document; change or void the document instead")
-		}
-		date := e.Date
-		if v, err := time.Parse("2006-01-02", req.Date); err == nil {
-			date = v
-		}
-		if err := tenancy.CheckLockDate(r.Context(), date); err != nil {
-			return err
-		}
-		rev, err = Reverse(r.Context(), tx, id, date)
-		if err != nil {
-			return err
-		}
-		return audit.Record(r.Context(), tx, audit.Entry{Action: "reverse", Entity: "journal", EntityID: id, Summary: e.Number})
+	err = dbx.WithTx(r.Context(), h.d.Pool, func(tx pgx.Tx) (err error) {
+		rev, err = ReverseManual(r.Context(), tx, id, date)
+		return err
 	})
 	if err != nil {
 		return err

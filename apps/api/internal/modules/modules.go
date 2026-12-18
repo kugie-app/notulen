@@ -5,6 +5,9 @@ package modules
 
 import (
 	_ "github.com/kugie-app/notulen/apps/api/internal/assets"
+	_ "github.com/kugie-app/notulen/apps/api/internal/emailx"
 	_ "github.com/kugie-app/notulen/apps/api/internal/ledger"
+	_ "github.com/kugie-app/notulen/apps/api/internal/mcp"
+	_ "github.com/kugie-app/notulen/apps/api/internal/plans"
 	_ "github.com/kugie-app/notulen/apps/api/internal/reports"
 )

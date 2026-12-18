@@ -33,7 +33,13 @@ type Client struct {
 }
 
 // New starts the router, signs up a new user and business, and returns a client.
-func New(t testing.TB) *Client {
+func New(t testing.TB) *Client { return NewWith(t, nil) }
+
+// Wire builds the handlers cmd wires outside the module registry (MCP, OAuth).
+type Wire func(d *app.Deps, sessions *auth.SessionManager) httpx.Extra
+
+// NewWith is New with extra handlers. cfg.APIBaseURL is the test server URL.
+func NewWith(t testing.TB, wire Wire) *Client {
 	t.Helper()
 	pool := testutil.DB(t)
 	cfg, err := config.Load()
@@ -42,8 +48,16 @@ func New(t testing.TB) *Client {
 	}
 	cfg.DatabaseURL = testutil.DSN()
 	d := &app.Deps{Pool: pool, Log: testutil.Logger(), Cfg: cfg}
-	srv := httptest.NewServer(httpx.NewRouter(d, auth.NewSessionManager(pool, false), httpx.Extra{}))
+	var handler http.Handler
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(w, r) }))
 	t.Cleanup(srv.Close)
+	cfg.APIBaseURL = srv.URL
+	sessions := auth.NewSessionManager(pool, false)
+	extra := httpx.Extra{}
+	if wire != nil {
+		extra = wire(d, sessions)
+	}
+	handler = httpx.NewRouter(d, sessions, extra)
 	jar, _ := cookiejar.New(nil)
 	c := &Client{t: t, srv: srv, http: &http.Client{Jar: jar}, Deps: d}
 	var tok struct {
@@ -105,6 +119,12 @@ func (c *Client) Raw(method, path string, body any) (int, []byte) {
 
 // B prefixes path with the business route: B("/accounts").
 func (c *Client) B(path string) string { return "/api/v1/businesses/" + c.BusinessID.String() + path }
+
+// HTTP returns a copy of the signed-in HTTP client (same cookie jar) that
+// does not follow redirects.
+func (c *Client) HTTP() *http.Client {
+	return &http.Client{Jar: c.http.Jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
 
 // URL is the test server base URL.
 func (c *Client) URL() string { return c.srv.URL }
