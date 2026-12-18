@@ -127,8 +127,11 @@ export function AssetCategoryDialog({
       title={category ? t('assets.cat.edit') : t('assets.cat.new')}
       footer={
         <>
-          {category && canDelete && (
+          {category && canDelete && category.usage_count === 0 && (
             <Button variant="ghost" className="mr-auto !text-negative" label={t('common.delete')} loading={remove.isPending} onClick={() => remove.mutate()} />
+          )}
+          {category && canDelete && category.usage_count > 0 && (
+            <p className="mr-auto max-w-[280px] text-[12px] leading-4 text-ink-faint">{t('assets.cat.inUse', { count: category.usage_count })}</p>
           )}
           <Button variant="ghost" label={t('common.cancel')} onClick={onClose} />
           <Button label={t('common.save')} loading={save.isPending} onClick={() => save.mutate(f)} />

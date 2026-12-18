@@ -98,6 +98,53 @@ export const useContacts = (businessId: string, filter: { type?: ContactKindFilt
     placeholderData: (prev) => prev,
   })
 
+/** A row of GET /contacts: the contact with its open balances and last journal activity. */
+export interface ContactListRow extends Contact {
+  receivable: string
+  payable: string
+  last_activity_at: string | null
+}
+
+/** Active contacts per type (and archived ones), from GET /contacts?with_counts=1. */
+export interface ContactCounts {
+  all: number
+  customers: number
+  suppliers: number
+  employees: number
+  archived: number
+}
+
+/** The contact list screen: rows with balances plus type counts for the tabs. */
+export const useContactList = (businessId: string, filter: { q?: string; archived?: boolean }) =>
+  useQuery({
+    queryKey: [...contactKeys.list(businessId, { q: filter.q?.trim() || undefined, archived: filter.archived }), 'counts'] as const,
+    queryFn: ({ signal }) =>
+      api.get<{ rows: ContactListRow[]; counts: ContactCounts }>(
+        biz(businessId, '/contacts'),
+        { q: filter.q?.trim() || undefined, archived: filter.archived ? 'true' : undefined, limit: 1000, with_counts: 1 },
+        signal,
+      ),
+    placeholderData: (prev) => prev,
+  })
+
+/**
+ * Tab counts for the contact list. The server counts active contacts per
+ * type; "both" (and any count with the foreign-only or archived filter on)
+ * is counted from the loaded rows.
+ */
+export function contactTabCounts(
+  rows: Array<Pick<Contact, 'is_customer' | 'is_supplier' | 'is_employee' | 'is_foreign'>>,
+  server: ContactCounts | undefined,
+  opts: { foreignOnly: boolean; archived: boolean },
+): Record<ContactTab, number> {
+  const list = rows.filter((c) => !opts.foreignOnly || c.is_foreign)
+  const local = (k: ContactTab) => list.filter((c) => matchesTab(c, k)).length
+  if (!server || opts.foreignOnly || opts.archived) {
+    return { all: local('all'), customer: local('customer'), supplier: local('supplier'), both: local('both'), employee: local('employee') }
+  }
+  return { all: server.all, customer: server.customers, supplier: server.suppliers, both: local('both'), employee: server.employees }
+}
+
 export const useContact = (businessId: string, contactId: string) =>
   useQuery({ queryKey: contactKeys.one(businessId, contactId), queryFn: ({ signal }) => api.get<Contact>(biz(businessId, `/contacts/${contactId}`), undefined, signal) })
 

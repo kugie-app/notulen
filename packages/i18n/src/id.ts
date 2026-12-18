@@ -12,6 +12,7 @@ import { bankId } from './modules/bank'
 import { expensesId } from './modules/expenses'
 import { actionsId } from './modules/actions'
 import { salesId } from './modules/sales'
+import { vatId } from './modules/vat'
 
 export const id = {
   ...contactsId,
@@ -25,6 +26,7 @@ export const id = {
   ...expensesId,
   ...actionsId,
   ...salesId,
+  ...vatId,
   "common.save": "Simpan",
   "common.cancel": "Batal",
   "common.close": "Tutup",

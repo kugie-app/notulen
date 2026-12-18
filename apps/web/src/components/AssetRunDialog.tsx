@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { formatDate, useLocale, useT } from '@notulen/i18n'
-import { Amount, Button, Dialog, EmptyState, formatIDR, Select, Spinner, sumAmounts, Table, TBody, TD, TH, THead, TR } from '@notulen/ui'
+import { Amount, Badge, Button, Dialog, EmptyState, formatIDR, Select, Spinner, sumAmounts, Table, TBody, TD, TH, THead, TR } from '@notulen/ui'
 import { api, biz } from '../lib/api'
 import { assetKeys, thisMonth, useDepreciationDue, type RunResult } from '../lib/assets'
 import { useSave } from '../lib/mutation'
@@ -26,6 +26,8 @@ export function AssetRunDialog({ businessId, open, onClose }: { businessId: stri
   const due = useDepreciationDue(businessId, through, open)
   const rows = due.data?.assets ?? []
   const total = sumAmounts(rows.map((r) => r.amount))
+  // The run posts every due asset in one go, so one locked month refuses the whole run.
+  const locked = rows.filter((r) => r.locked).length
 
   const run = useSave({
     mutationFn: (v: { through: string }, ctx) => api.post<RunResult>(biz(businessId, '/assets/depreciation/run'), v, ctx),
@@ -44,7 +46,7 @@ export function AssetRunDialog({ businessId, open, onClose }: { businessId: stri
       footer={
         <>
           <Button variant="ghost" label={t('common.cancel')} onClick={onClose} />
-          <Button label={t('assets.run.submit', { count: rows.length })} disabled={rows.length === 0} loading={run.isPending} onClick={() => run.mutate({ through })} />
+          <Button label={t('assets.run.submit', { count: rows.length })} disabled={rows.length === 0 || locked > 0} loading={run.isPending} onClick={() => run.mutate({ through })} />
         </>
       }
     >
@@ -55,6 +57,11 @@ export function AssetRunDialog({ businessId, open, onClose }: { businessId: stri
         onChange={setThrough}
         options={months.map((m) => ({ value: m, label: formatDate(`${m}-01`, locale, 'monthYear') }))}
       />
+      {locked > 0 && (
+        <div role="alert" className="rounded-[8px] bg-warning-tint px-4 py-3 text-[13px] leading-[19px] text-warning">
+          {t('assets.run.locked', { count: locked })}
+        </div>
+      )}
       <div className="max-h-[360px] overflow-auto rounded-[10px] border border-border">
         {due.isPending ? (
           <div className="flex justify-center py-10">
@@ -85,7 +92,12 @@ export function AssetRunDialog({ businessId, open, onClose }: { businessId: stri
                   <TD mono muted>
                     {r.number}
                   </TD>
-                  <TD className="text-[13px]">{r.name}</TD>
+                  <TD className="text-[13px]">
+                    <span className="flex items-center gap-2">
+                      {r.name}
+                      {r.locked && <Badge tone="warning">{t('assets.run.lockedBadge')}</Badge>}
+                    </span>
+                  </TD>
                   <TD muted className="text-[13px]">
                     {formatDate(`${r.from}-01`, locale, 'monthYear')}
                   </TD>

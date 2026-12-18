@@ -1,9 +1,9 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
-import { useT } from '@notulen/i18n'
+import { formatDate, useLocale, useT } from '@notulen/i18n'
 import { Button, Checkbox, ContactRow, EmptyState, formatIDR, PageContent, PageSpinner, SearchField, SegmentedControl, TopBar } from '@notulen/ui'
 import { ContactDrawer } from '../../../../components/ContactDrawer'
-import { contactKind, matchesTab, taxIdLine, useContacts, type ContactTab } from '../../../../lib/contacts'
+import { contactKind, contactTabCounts, matchesTab, taxIdLine, useContactList, type ContactTab } from '../../../../lib/contacts'
 import { useLedgerSummary } from '../../../../lib/dashboard'
 import { can } from '../../../../lib/grants'
 import { useBusiness } from '../../../../lib/queries'
@@ -21,19 +21,18 @@ function ContactsPage() {
   const { businessId } = Route.useParams()
   const tab = Route.useSearch().tab ?? 'all'
   const t = useT()
+  const { locale } = useLocale()
   const navigate = useNavigate({ from: Route.fullPath })
   const grants = useBusiness(businessId).data?.grants
   const [query, setQuery] = useState('')
   const [archived, setArchived] = useState(false)
   const [foreignOnly, setForeignOnly] = useState(false)
   const [creating, setCreating] = useState(false)
-  const { data, isPending, error } = useContacts(businessId, { q: query, archived })
+  const { data, isPending, error } = useContactList(businessId, { q: query, archived })
+  const showMoney = can(grants, 'ledger')
 
-  const rows = useMemo(() => (data ?? []).filter((c) => matchesTab(c, tab) && (!foreignOnly || c.is_foreign)), [data, tab, foreignOnly])
-  const counts = useMemo(() => {
-    const all = (data ?? []).filter((c) => !foreignOnly || c.is_foreign)
-    return Object.fromEntries(TABS.map((k) => [k, all.filter((c) => matchesTab(c, k)).length])) as Record<ContactTab, number>
-  }, [data, foreignOnly])
+  const rows = useMemo(() => (data?.rows ?? []).filter((c) => matchesTab(c, tab) && (!foreignOnly || c.is_foreign)), [data, tab, foreignOnly])
+  const counts = useMemo(() => contactTabCounts(data?.rows ?? [], data?.counts, { foreignOnly, archived }), [data, foreignOnly, archived])
   const bothCount = counts.both
 
   return (
@@ -52,7 +51,11 @@ function ContactsPage() {
           <div className="ml-auto flex items-center gap-4">
             {bothCount > 0 && tab !== 'both' && <p className="hidden text-[12px] text-ink-faint xl:block">{t('contacts.bothNote', { count: bothCount })}</p>}
             <Checkbox checked={foreignOnly} onChange={setForeignOnly} label={t('contacts.foreignOnly')} />
-            <Checkbox checked={archived} onChange={setArchived} label={t('contacts.showArchived')} />
+            <Checkbox
+              checked={archived}
+              onChange={setArchived}
+              label={data?.counts.archived ? `${t('contacts.showArchived')} · ${data.counts.archived}` : t('contacts.showArchived')}
+            />
           </div>
         </div>
         <div className="overflow-hidden rounded-[10px] border border-border">
@@ -76,8 +79,9 @@ function ContactsPage() {
                       name={c.name}
                       type={contactKind(c)}
                       taxId={[c.code, taxIdLine(c) || (c.is_foreign ? '' : t('contacts.noTaxId'))].filter(Boolean).join(' · ')}
-                      // TODO(api): GET /contacts has no per-contact balance or last activity; fill these when it does.
-                      lastActivity={c.is_archived ? t('contacts.archived') : undefined}
+                      receivable={showMoney && Number(c.receivable) !== 0 ? formatIDR(c.receivable) : undefined}
+                      payable={showMoney && Number(c.payable) !== 0 ? formatIDR(c.payable) : undefined}
+                      lastActivity={c.is_archived ? t('contacts.archived') : c.last_activity_at ? formatDate(c.last_activity_at, locale, 'medium') : t('contacts.noActivity')}
                       last={i === rows.length - 1}
                       onClick={() => void navigate({ to: '/b/$businessId/contacts/$contactId', params: { businessId, contactId: c.id } })}
                     />

@@ -99,6 +99,9 @@ export const reportsId = {
   "reports.col.unitCost": "Harga satuan",
   "reports.col.balanceQty": "Saldo jumlah",
   "reports.col.balanceValue": "Saldo nilai",
+  "reports.group.tax": "Pajak",
+  "reports.pphSummary": "Rekap PPh",
+  "reports.pphSummary.desc": "PPh yang Anda potong dan PPh yang dipotong pelanggan (kredit pajak), per jenis dan kode objek pajak.",
 } as const satisfies Record<string, string>
 
 export const reportsEn: Record<keyof typeof reportsId, string> = {
@@ -200,4 +203,7 @@ export const reportsEn: Record<keyof typeof reportsId, string> = {
   "reports.col.unitCost": "Unit cost",
   "reports.col.balanceQty": "Qty balance",
   "reports.col.balanceValue": "Value balance",
+  "reports.group.tax": "Tax",
+  "reports.pphSummary": "PPh summary",
+  "reports.pphSummary.desc": "PPh you withheld and PPh withheld by customers (tax credits), by kind and tax object code.",
 }

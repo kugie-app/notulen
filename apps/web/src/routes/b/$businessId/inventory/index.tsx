@@ -112,6 +112,11 @@ function Items() {
                           {it.is_archived && <Badge tone="faint">{t('inventory.archived')}</Badge>}
                           {lowIds.has(it.id) && <Badge tone="warning">{t('inventory.lowStock.badge')}</Badge>}
                         </span>
+                        {it.units && it.units.length > 0 && (
+                          <span className="block truncate text-[12px] text-ink-faint">
+                            {it.units.map((u) => `1 ${u.unit_code} = ${formatQty(u.factor, locale)} ${(it.unit_id && unitCode.get(it.unit_id)) || ''}`.trim()).join(' · ')}
+                          </span>
+                        )}
                       </TD>
                       <TD muted className="text-[13px]">
                         {(it.category_id && catName.get(it.category_id)) || '–'}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cleanQuery, downloadName, filenameFromDisposition, formatCell, indentPx, reportToCsv, rowClass, safeFileName, type Report, type ReportColumn } from './report'
+import { cleanQuery, downloadName, filenameFromDisposition, formatCell, indentPx, rowClass, safeFileName, type Report, type ReportColumn } from './report'
 import { buildQuery, findReport, fiscalYearStart, withDefaults, adaptFiscalCorrection } from './reportRegistry'
 import type { TFunction } from '@notulen/i18n'
 
@@ -95,12 +95,5 @@ describe('adapters and CSV', () => {
     expect(r.columns).toHaveLength(8)
     expect(r.rows?.[0]?.values[0]).toBe('FA-1 Laptop')
     expect(r.totals?.[0]?.values[6]).toBe('1000000.00')
-    const csv = reportToCsv(r)
-    expect(csv.split('\n')[0]).toBe(r.columns.map((c) => c.label).join(','))
-    expect(csv).toContain('FA-1 Laptop,2026-01-10')
-  })
-  it('quotes fields and indents the first column in CSV', () => {
-    const r = { columns: [text, money], rows: [{ kind: 'account', indent: 1, values: ['Kas, kecil', '10.00'] }], totals: null } as unknown as Report
-    expect(reportToCsv(r).split('\n')[1]).toBe('"  Kas, kecil",10.00')
   })
 })

@@ -51,7 +51,7 @@ describe('applyCategory', () => {
   it('copies the category defaults', () => {
     const c: AssetCategory = {
       id: 'k', business_id: 'b', name: 'Kendaraan', asset_account_id: 'a1', accumulated_account_id: null, expense_account_id: null,
-      method: 'straight_line', useful_life_months: 96, fiscal_group: 'kelompok_2', fiscal_method: 'straight_line', is_archived: false, created_at: '', updated_at: '',
+      method: 'straight_line', useful_life_months: 96, fiscal_group: 'kelompok_2', fiscal_method: 'straight_line', is_archived: false, created_at: '', updated_at: '', usage_count: 0,
     }
     const f = applyCategory(blankAssetForm('2026-01-01'), c)
     expect(f).toMatchObject({ category_id: 'k', useful_life_months: '96', fiscal_group: 'kelompok_2', asset_account_id: 'a1', accumulated_account_id: '' })

@@ -5,10 +5,8 @@ import { Amount, Breadcrumb, Button, buttonClasses, Card, cx, DateInput, Dialog,
 import { AssetDisposeDialog } from '../../../../components/AssetDisposeDialog'
 import { AssetStatusBadge } from '../../../../components/AssetTabs'
 import { api, biz } from '../../../../lib/api'
-import { assetKeys, fiscalYearLabel, mergeSchedules, uiModeOf, useAsset, useAssetCategories, useAssetSchedule, useFiscalGroups, type Asset } from '../../../../lib/assets'
-import { useContactOptions } from '../../../../lib/contacts'
+import { assetKeys, fiscalYearLabel, mergeSchedules, uiModeOf, useAsset, useAssetSchedule, useFiscalGroups, type Asset, type AssetDetail } from '../../../../lib/assets'
 import { can } from '../../../../lib/grants'
-import { accountName, useAccountOptions } from '../../../../lib/ledger'
 import { useSave } from '../../../../lib/mutation'
 import { useBusiness } from '../../../../lib/queries'
 
@@ -100,19 +98,12 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-function Figures({ businessId, asset: a }: { businessId: string; asset: Asset }) {
+function Figures({ businessId, asset: a }: { businessId: string; asset: AssetDetail }) {
   const t = useT()
   const { locale } = useLocale()
-  const categories = useAssetCategories(businessId)
   const groups = useFiscalGroups(businessId)
-  const accounts = useAccountOptions(businessId)
-  const contacts = useContactOptions(businessId, 'all', Boolean(a.contact_id || a.disposal_contact_id))
-  const category = categories.data?.find((c) => c.id === a.category_id)
   const group = groups.data?.find((g) => g.key === a.fiscal_group)
-  const acct = (id: string | null) => {
-    const r = id ? accounts.byId.get(id) : undefined
-    return r ? `${r.code} ${accountName(r, locale)}` : '—'
-  }
+  const acct = (name: string) => name || '—'
   const life = (m: DepLife) => (m.method === 'none' ? t('assets.method.none') : `${t(`assets.method.${m.method}`)} · ${t('assets.months', { n: m.months })}`)
   const mode = uiModeOf(a)
 
@@ -131,22 +122,22 @@ function Figures({ businessId, asset: a }: { businessId: string; asset: Asset })
         <Fact label={t('assets.col.bookValue')}>
           <Amount value={a.book_value} />
         </Fact>
-        <Fact label={t('assets.col.category')}>{category?.name ?? t('assets.noCategory')}</Fact>
+        <Fact label={t('assets.col.category')}>{a.category_name || t('assets.noCategory')}</Fact>
         <Fact label={t('assets.col.acquired')}>
           {formatDate(a.acquisition_date, locale)}
-          {a.contact_id && <span className="block text-[12px] text-ink-faint">{contacts.byId.get(a.contact_id)?.name}</span>}
+          {a.contact_name && <span className="block text-[12px] text-ink-faint">{a.contact_name}</span>}
         </Fact>
         <Fact label={t('assets.detail.life')}>{life({ method: a.method, months: a.useful_life_months })}</Fact>
         <Fact label={t('assets.detail.fiscal')}>
           {group ? (locale === 'en' ? group.label_en : group.label) : a.fiscal_group}
           <span className="block text-[12px] text-ink-faint">{t(`assets.method.${a.fiscal_method}`)}</span>
         </Fact>
-        <Fact label={t('assets.f.assetAccount')}>{acct(a.asset_account_id)}</Fact>
-        <Fact label={t('assets.f.accumAccount')}>{acct(a.accumulated_account_id)}</Fact>
-        <Fact label={t('assets.f.expenseAccount')}>{acct(a.expense_account_id)}</Fact>
+        <Fact label={t('assets.f.assetAccount')}>{acct(a.asset_account_name)}</Fact>
+        <Fact label={t('assets.f.accumAccount')}>{acct(a.accumulated_account_name)}</Fact>
+        <Fact label={t('assets.f.expenseAccount')}>{acct(a.expense_account_name)}</Fact>
         <Fact label={t('assets.detail.acquisition')}>
           {t(`assets.mode.${mode}`)}
-          {mode !== 'paid' && <span className="block text-[12px] text-ink-faint">{acct(a.credit_account_id)}</span>}
+          {mode !== 'paid' && <span className="block text-[12px] text-ink-faint">{acct(a.credit_account_name)}</span>}
         </Fact>
         {(a.location || Number(a.quantity) !== 1) && (
           <Fact label={t('assets.detail.location')}>
@@ -159,7 +150,8 @@ function Figures({ businessId, asset: a }: { businessId: string; asset: Asset })
             <Fact label={t(`assets.dispose.type.${a.disposal_type ?? 'write_off'}`)}>{formatDate(a.disposal_date, locale)}</Fact>
             <Fact label={t('assets.detail.proceeds')}>
               <Amount value={a.disposal_proceeds} />
-              {a.disposal_contact_id && <span className="block text-[12px] text-ink-faint">{contacts.byId.get(a.disposal_contact_id)?.name}</span>}
+              {a.disposal_contact_name && <span className="block text-[12px] text-ink-faint">{a.disposal_contact_name}</span>}
+              {a.disposal_account_name && <span className="block text-[12px] text-ink-faint">{a.disposal_account_name}</span>}
             </Fact>
             <Fact label={t('assets.detail.gainLoss')}>
               <Amount value={a.disposal_gain_loss} colorNegative />

@@ -70,6 +70,9 @@ function AssetCategoriesPage() {
                   <TH className="w-24">{t('assets.cat.col.life')}</TH>
                   <TH className="w-48">{t('assets.f.fiscalGroup')}</TH>
                   <TH>{t('assets.section.accounts')}</TH>
+                  <TH align="right" className="w-24">
+                    {t('assets.cat.col.assets')}
+                  </TH>
                 </tr>
               </THead>
               <TBody>
@@ -94,6 +97,9 @@ function AssetCategoriesPage() {
                     <TD className="text-[12px] text-ink-dim">
                       <span className="block truncate">{acct(c.asset_account_id)}</span>
                       {c.method !== 'none' && <span className="block truncate text-ink-faint">{`${acct(c.accumulated_account_id)} · ${acct(c.expense_account_id)}`}</span>}
+                    </TD>
+                    <TD align="right" mono muted>
+                      {c.usage_count}
                     </TD>
                   </TR>
                 ))}

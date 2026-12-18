@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
+import { useState } from 'react'
 import { useLocale, useT } from '@notulen/i18n'
 import { Amount, Card, EmptyState, PageContent, PageSpinner, SegmentedControl, Select, Table, TBody, TD, TH, THead, TopBar, TotalRow, TR } from '@notulen/ui'
 import { InventoryCrumb, InventoryTabs } from '../../../../components/InventoryTabs'
@@ -138,10 +139,28 @@ function LowStock({ businessId }: { businessId: string }) {
   const t = useT()
   const { locale } = useLocale()
   const navigate = useNavigate()
-  const q = useLowStock(businessId)
+  const [byWarehouse, setByWarehouse] = useState(false)
+  const q = useLowStock(businessId, true, byWarehouse)
   const rows = q.data ?? []
   return (
-    <Card title={t('inventory.lowStock')} meta={t('inventory.lowStock.meta')}>
+    <Card
+      title={t('inventory.lowStock')}
+      meta={
+        <span className="flex items-center gap-3">
+          <span className="hidden lg:inline">{t('inventory.lowStock.meta')}</span>
+          <SegmentedControl<'total' | 'warehouse'>
+            size="sm"
+            aria-label={t('inventory.lowStock')}
+            value={byWarehouse ? 'warehouse' : 'total'}
+            onChange={(v) => setByWarehouse(v === 'warehouse')}
+            options={[
+              { value: 'total', label: t('inventory.lowStock.total') },
+              { value: 'warehouse', label: t('inventory.lowStock.byWarehouse') },
+            ]}
+          />
+        </span>
+      }
+    >
       {q.isPending ? (
         <PageSpinner />
       ) : q.error ? (
@@ -154,6 +173,7 @@ function LowStock({ businessId }: { businessId: string }) {
             <tr>
               <TH className="w-36">{t('inventory.item.code')}</TH>
               <TH>{t('inventory.item.name')}</TH>
+              {byWarehouse && <TH className="w-48">{t('inventory.warehouse')}</TH>}
               <TH align="right" className="w-40">
                 {t('inventory.onHand')}
               </TH>
@@ -167,11 +187,16 @@ function LowStock({ businessId }: { businessId: string }) {
           </THead>
           <TBody>
             {rows.map((r) => (
-              <TR key={r.item_id} onClick={() => void navigate({ to: '/b/$businessId/inventory/items/$itemId', params: { businessId, itemId: r.item_id } })}>
+              <TR key={`${r.item_id}:${r.warehouse_id ?? ''}`} onClick={() => void navigate({ to: '/b/$businessId/inventory/items/$itemId', params: { businessId, itemId: r.item_id } })}>
                 <TD mono className="text-[13px]">
                   {r.code}
                 </TD>
                 <TD className="text-[13px]">{r.name}</TD>
+                {byWarehouse && (
+                  <TD muted className="text-[13px]">
+                    {r.warehouse_name || '–'}
+                  </TD>
+                )}
                 <TD align="right" mono className="text-warning">
                   {formatQty(r.qty, locale)}
                 </TD>

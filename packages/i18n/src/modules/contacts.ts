@@ -122,6 +122,7 @@ export const contactsId = {
   "error.invalid_transaction_code": "Kode transaksi harus 01 sampai 10.",
   "error.negative": "Tidak boleh negatif.",
   "error.invalid_account": "Akun ini tidak bisa dipakai di sini.",
+  "contacts.noActivity": "Belum ada transaksi",
 } as const satisfies Record<string, string>
 
 export const contactsEn: Record<keyof typeof contactsId, string> = {
@@ -247,4 +248,5 @@ export const contactsEn: Record<keyof typeof contactsId, string> = {
   "error.invalid_transaction_code": "Transaction code must be 01 to 10.",
   "error.negative": "Cannot be negative.",
   "error.invalid_account": "This account cannot be used here.",
+  "contacts.noActivity": "No activity yet",
 }

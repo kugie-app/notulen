@@ -12,6 +12,7 @@ import {
   useFiscalGroups,
   type AcquisitionUiMode,
   type Asset,
+  type AssetDetail,
   type AssetForm as Form,
   type AssetInput,
   type DepMethod,
@@ -42,7 +43,7 @@ function Row({ children }: { children: ReactNode }) {
 }
 
 /** New-asset and edit-asset form. On edit, only changed fields are sent. */
-export function AssetForm({ businessId, initial, asset }: { businessId: string; initial: Form; asset?: Asset }) {
+export function AssetForm({ businessId, initial, asset }: { businessId: string; initial: Form; asset?: AssetDetail }) {
   const t = useT()
   const { locale } = useLocale()
   const navigate = useNavigate()
@@ -80,9 +81,12 @@ export function AssetForm({ businessId, initial, asset }: { businessId: string; 
     [groups.data, locale, t],
   )
 
+  // Posted depreciation (or a disposal) locks the figures, dates, methods and accounts.
+  const fin = Boolean(asset && (asset.has_posted_depreciation || asset.status === 'disposed'))
   const pickCategory = (id: string | null) => {
     const c = categories.data?.find((x) => x.id === id)
-    setF((x) => (c ? applyCategory(x, c) : { ...x, category_id: '' }))
+    // With locked figures a new category only changes the label, not the defaults.
+    setF((x) => (c ? (fin ? { ...x, category_id: c.id } : applyCategory(x, c)) : { ...x, category_id: '' }))
   }
   const pickGroup = (key: string) => {
     const g = groups.data?.find((x) => x.key === key)
@@ -125,9 +129,9 @@ export function AssetForm({ businessId, initial, asset }: { businessId: string; 
   const depreciates = f.method !== 'none'
   return (
     <div className="flex flex-col gap-5">
-      {(lockedCode || asset?.status === 'disposed') && (
+      {(lockedCode || fin) && (
         <div role="alert" className="rounded-[8px] bg-warning-tint px-4 py-3 text-[13px] leading-[19px] text-warning">
-          {t(lockedCode === 'depreciation_posted' ? 'assets.locked.posted' : 'assets.locked.disposed')}{' '}
+          {t(lockedCode === 'depreciation_posted' || (!lockedCode && asset?.status !== 'disposed') ? 'assets.locked.posted' : 'assets.locked.disposed')}{' '}
           {asset && (
             <Link to="/b/$businessId/assets/$assetId" params={{ businessId, assetId: asset.id }} className="font-medium underline">
               {asset.number}
@@ -150,9 +154,9 @@ export function AssetForm({ businessId, initial, asset }: { businessId: string; 
           />
         </Row>
         <Row>
-          <DateInput label={t('assets.f.acquisitionDate')} value={f.acquisition_date} onChange={(v) => set('acquisition_date', v)} error={errs.acquisition_date} />
+          <DateInput label={t('assets.f.acquisitionDate')} disabled={fin} value={f.acquisition_date} onChange={(v) => set('acquisition_date', v)} error={errs.acquisition_date} />
           <DateInput
-            label={t('assets.f.depreciationStart')}
+            label={t('assets.f.depreciationStart')} disabled={fin}
             value={f.depreciation_start}
             onChange={(v) => set('depreciation_start', v)}
             min={f.acquisition_date || undefined}
@@ -161,8 +165,8 @@ export function AssetForm({ businessId, initial, asset }: { businessId: string; 
           />
         </Row>
         <Row>
-          <MoneyInput label={t('assets.f.cost')} value={f.cost} onChange={(v) => set('cost', v)} error={errs.cost} />
-          <MoneyInput label={t('assets.f.residual')} value={f.residual_value} onChange={(v) => set('residual_value', v)} error={errs.residual_value} />
+          <MoneyInput label={t('assets.f.cost')} disabled={fin} value={f.cost} onChange={(v) => set('cost', v)} error={errs.cost} />
+          <MoneyInput label={t('assets.f.residual')} disabled={fin} value={f.residual_value} onChange={(v) => set('residual_value', v)} error={errs.residual_value} />
           <TextField label={t('assets.f.quantity')} numeric inputMode="decimal" value={f.quantity} onChange={(e) => set('quantity', e.target.value)} error={errs.quantity} />
         </Row>
         <Row>
@@ -181,10 +185,10 @@ export function AssetForm({ businessId, initial, asset }: { businessId: string; 
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Section title={t('assets.section.depreciation')}>
-          <Select label={t('assets.f.method')} value={f.method} onChange={(v) => set('method', v)} options={METHODS.map((m) => ({ value: m, label: t(`assets.method.${m}`) }))} error={errs.method} />
+          <Select label={t('assets.f.method')} disabled={fin} value={f.method} onChange={(v) => set('method', v)} options={METHODS.map((m) => ({ value: m, label: t(`assets.method.${m}`) }))} error={errs.method} />
           {depreciates && (
             <TextField
-              label={t('assets.f.life')}
+              label={t('assets.f.life')} disabled={fin}
               numeric
               inputMode="numeric"
               value={f.useful_life_months}
@@ -193,12 +197,12 @@ export function AssetForm({ businessId, initial, asset }: { businessId: string; 
               error={errs.useful_life_months}
             />
           )}
-          {f.method === 'declining_balance' && <Checkbox checked={f.switch_to_straight_line} onChange={(v) => set('switch_to_straight_line', v)} label={t('assets.f.switch')} />}
+          {f.method === 'declining_balance' && <Checkbox checked={f.switch_to_straight_line} onChange={(v) => set('switch_to_straight_line', v)} label={t('assets.f.switch')} disabled={fin} />}
         </Section>
         <Section title={t('assets.section.fiscal')}>
-          <Select label={t('assets.f.fiscalGroup')} value={f.fiscal_group} onChange={pickGroup} options={groupOptions} error={errs.fiscal_group} disabled={groups.isPending} />
+          <Select label={t('assets.f.fiscalGroup')} value={f.fiscal_group} onChange={pickGroup} options={groupOptions} error={errs.fiscal_group} disabled={groups.isPending || fin} />
           <Select
-            label={t('assets.f.fiscalMethod')}
+            label={t('assets.f.fiscalMethod')} disabled={fin}
             value={f.fiscal_method}
             onChange={(v) => set('fiscal_method', v)}
             options={(['straight_line', 'declining_balance'] as const).map((m) => ({ value: m, label: t(`assets.method.${m}`), disabled: m === 'declining_balance' && straightOnly }))}
@@ -212,7 +216,7 @@ export function AssetForm({ businessId, initial, asset }: { businessId: string; 
         <p className="text-[13px] text-ink-faint">{t('assets.f.accounts.help')}</p>
         <Row>
           <Combobox
-            label={t('assets.f.assetAccount')}
+            label={t('assets.f.assetAccount')} disabled={fin}
             value={f.asset_account_id || null}
             onChange={(v) => set('asset_account_id', v ?? '')}
             options={assetAccounts.options}
@@ -220,7 +224,7 @@ export function AssetForm({ businessId, initial, asset }: { businessId: string; 
             error={errs.asset_account_id}
           />
           <Combobox
-            label={t('assets.f.accumAccount')}
+            label={t('assets.f.accumAccount')} disabled={fin}
             value={f.accumulated_account_id || null}
             onChange={(v) => set('accumulated_account_id', v ?? '')}
             options={accumAccounts.options}
@@ -228,7 +232,7 @@ export function AssetForm({ businessId, initial, asset }: { businessId: string; 
             error={errs.accumulated_account_id}
           />
           <Combobox
-            label={t('assets.f.expenseAccount')}
+            label={t('assets.f.expenseAccount')} disabled={fin}
             value={f.expense_account_id || null}
             onChange={(v) => set('expense_account_id', v ?? '')}
             options={expenseAccounts.options}
@@ -239,31 +243,34 @@ export function AssetForm({ businessId, initial, asset }: { businessId: string; 
       </Section>
 
       <Section title={t('assets.section.acquisition')}>
-        <SegmentedControl<AcquisitionUiMode>
-          value={f.mode}
-          onChange={pickMode}
-          options={(['paid', 'credit', 'opening'] as const).map((m) => ({ value: m, label: t(`assets.mode.${m}`) }))}
-        />
+        <fieldset disabled={fin} className={fin ? 'pointer-events-none opacity-60' : undefined}>
+          <SegmentedControl<AcquisitionUiMode>
+            value={f.mode}
+            onChange={pickMode}
+            options={(['paid', 'credit', 'opening'] as const).map((m) => ({ value: m, label: t(`assets.mode.${m}`) }))}
+          />
+        </fieldset>
         <p className="text-[13px] leading-[19px] text-ink-dim">{t(`assets.mode.${f.mode}.help`)}</p>
         {errs.acquisition_mode && <p className="text-[13px] text-negative">{errs.acquisition_mode}</p>}
         {f.mode !== 'paid' && (
           <Row>
             <Combobox
               label={t(f.mode === 'opening' ? 'assets.f.openingAccount' : 'assets.f.creditAccount')}
+              disabled={fin}
               value={f.credit_account_id || null}
               onChange={(v) => set('credit_account_id', v ?? '')}
               options={allAccounts.options}
               error={errs.credit_account_id}
             />
             {f.mode === 'opening' && (
-              <DateInput label={t('assets.f.openingAsOf')} value={f.opening_as_of} onChange={(v) => set('opening_as_of', v)} min={f.acquisition_date || undefined} error={errs.opening_as_of} />
+              <DateInput label={t('assets.f.openingAsOf')} disabled={fin} value={f.opening_as_of} onChange={(v) => set('opening_as_of', v)} min={f.acquisition_date || undefined} error={errs.opening_as_of} />
             )}
           </Row>
         )}
         {f.mode === 'opening' && (
           <Row>
-            <MoneyInput label={t('assets.f.openingAccum')} value={f.opening_accumulated} onChange={(v) => set('opening_accumulated', v)} error={errs.opening_accumulated} />
-            <MoneyInput label={t('assets.f.openingFiscalAccum')} value={f.opening_fiscal_accumulated} onChange={(v) => set('opening_fiscal_accumulated', v)} error={errs.opening_fiscal_accumulated} />
+            <MoneyInput label={t('assets.f.openingAccum')} disabled={fin} value={f.opening_accumulated} onChange={(v) => set('opening_accumulated', v)} error={errs.opening_accumulated} />
+            <MoneyInput label={t('assets.f.openingFiscalAccum')} disabled={fin} value={f.opening_fiscal_accumulated} onChange={(v) => set('opening_fiscal_accumulated', v)} error={errs.opening_fiscal_accumulated} />
           </Row>
         )}
       </Section>

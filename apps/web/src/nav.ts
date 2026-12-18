@@ -16,7 +16,7 @@ export interface NavEntry {
   icon: NavIconName
   /** Hidden unless the member's grants include view on this module. Omit for always visible. */
   module?: Module
-  /** Active only on an exact path match (the dashboard). */
+  /** Active only on an exact path match (the dashboard, and screens with sibling entries below them). */
   exact?: boolean
   /** A live count shown on the right of the entry ('actions': open "Perlu tindakan" items). */
   count?: 'actions'
@@ -79,7 +79,9 @@ export const navGroups: NavGroup[] = [
   {
     label: 'nav.section.taxReports',
     items: [
-      { to: '/b/$businessId/tax', label: 'nav.tax', icon: 'ppn', module: 'tax' },
+      { to: '/b/$businessId/tax', label: 'nav.tax', icon: 'ppn', module: 'tax', exact: true },
+      { to: '/b/$businessId/tax/vat', label: 'nav.vat', icon: 'coretax', module: 'tax' },
+      { to: '/b/$businessId/tax/pph', label: 'nav.pph', icon: 'pajak', module: 'tax' },
       { to: '/b/$businessId/reports', label: 'nav.reports', icon: 'laporan', module: 'reports' },
     ],
   },

@@ -47,3 +47,22 @@ export function qtyNumber(v: string | null | undefined): number {
   const n = Number(v)
   return Number.isFinite(n) ? n : 0
 }
+
+function toUnits(v: string): bigint | null {
+  const m = /^(-)?(\d+)(?:\.(\d{1,4}))?$/.exec(v.trim())
+  if (!m) return null
+  const n = BigInt(m[2] ?? '0') * 10000n + BigInt(((m[3] ?? '') + '0000').slice(0, 4))
+  return m[1] ? -n : n
+}
+
+/** a − b for 4-place quantity strings, exact: qtyDiff("10", "12.5") → "-2.5". Null if either is not a number. */
+export function qtyDiff(a: string, b: string): string | null {
+  const x = toUnits(a)
+  const y = toUnits(b)
+  if (x === null || y === null) return null
+  const d = x - y
+  const neg = d < 0n
+  const abs = neg ? -d : d
+  const frac = (abs % 10000n).toString().padStart(4, '0').replace(/0+$/, '')
+  return `${neg ? '-' : ''}${abs / 10000n}${frac ? '.' + frac : ''}`
+}

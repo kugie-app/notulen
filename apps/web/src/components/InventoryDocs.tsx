@@ -1,5 +1,5 @@
 import { Link, useNavigate } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { formatDate, useLocale, useT, type MessageKey } from '@notulen/i18n'
 import {
   Amount,
@@ -14,6 +14,7 @@ import {
   PageContent,
   PageHeading,
   PageSpinner,
+  SearchField,
   Select,
   Table,
   TBody,
@@ -31,6 +32,9 @@ import { errorMessage } from '../lib/errors'
 import { can } from '../lib/grants'
 import {
   invKeys,
+  pageRange,
+  STOCK_DOC_PAGE,
+  useCountBook,
   useItemOptions,
   useStockDoc,
   useStockDocs,
@@ -40,6 +44,7 @@ import {
   type Adjustment,
   type StockCount,
   type StockDocKind,
+  type StockDocStatus,
   type Transfer,
 } from '../lib/inventory'
 import { useAccountOptions } from '../lib/ledger'
@@ -95,49 +100,100 @@ export function NewDocButton({ businessId, kind }: { businessId: string; kind: S
   )
 }
 
-/** List of adjustments, transfers or counts in a date range. */
+const statusOptions: Record<StockDocKind, StockDocStatus[]> = {
+  'stock-adjustments': ['posted', 'void'],
+  'stock-transfers': ['in_transit', 'received', 'void'],
+  'stock-counts': ['draft', 'posted', 'void'],
+}
+
+/** List of adjustments, transfers or counts in a date range, with search, status filter and paging. */
 export function StockDocList({ businessId, kind, from, to }: { businessId: string; kind: StockDocKind; from: string; to: string }) {
   const t = useT()
   const { locale } = useLocale()
   const open = useOpenDoc(businessId)
-  const q = useStockDocs(businessId, kind, from, to)
-  const rows = q.data ?? []
+  const [search, setSearch] = useState('')
+  const [status, setStatus] = useState<StockDocStatus | ''>('')
+  const [page, setPage] = useState(0)
+  const q = useStockDocs(businessId, kind, { from, to, q: search, status, page })
+  // A new filter starts on the first page.
+  useEffect(() => setPage(0), [from, to, search, status])
+  const rows = q.data?.rows ?? []
+  const total = q.data?.total ?? 0
+  const range = pageRange(page, STOCK_DOC_PAGE, total)
+  const filtered = search.trim() !== '' || status !== ''
+  const transfer = kind === 'stock-transfers'
   return (
-    <div className="overflow-hidden rounded-[10px] border border-border">
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <SearchField className="w-72 max-w-full" size="sm" shortcut="" placeholder={t('inventory.docs.search')} aria-label={t('inventory.docs.search')} value={search} onChange={(e) => setSearch(e.target.value)} />
+        <Select<StockDocStatus | ''>
+          className="w-48"
+          value={status}
+          onChange={setStatus}
+          options={[{ value: '', label: t('inventory.docs.allStatuses') }, ...statusOptions[kind].map((s) => ({ value: s, label: t(`inventory.status.${s}`) }))]}
+        />
+      </div>
+      <div className="overflow-hidden rounded-[10px] border border-border">
         {q.isPending ? (
           <PageSpinner />
         ) : q.error ? (
           <EmptyState title={t('error.title')} description={t('error.loadFailed')} />
         ) : rows.length === 0 ? (
-          <EmptyState title={t(emptyLabel[kind])} description={t('inventory.docs.emptyBody')} />
+          <EmptyState title={filtered ? t('inventory.docs.emptyFiltered') : t(emptyLabel[kind])} description={filtered ? undefined : t('inventory.docs.emptyBody')} />
         ) : (
-          <Table>
-            <THead>
-              <tr>
-                <TH className="w-32">{t('ledger.date')}</TH>
-                <TH className="w-48">{t('ledger.number')}</TH>
-                <TH>{t('inventory.memo')}</TH>
-                <TH className="w-40">{t('inventory.status')}</TH>
-              </tr>
-            </THead>
-            <TBody>
-              {rows.map((d) => (
-                <TR key={d.id} onClick={() => void open(kind, d.id)}>
-                  <TD muted className="text-[13px]">
-                    {formatDate(d.date, locale)}
-                  </TD>
-                  <TD mono>{d.number}</TD>
-                  <TD className="text-[13px]">
-                    <span className="block max-w-[480px] truncate">{d.memo || '–'}</span>
-                  </TD>
-                  <TD>
-                    <DocStatusBadge status={d.status} />
-                  </TD>
-                </TR>
-              ))}
-            </TBody>
-          </Table>
+          <div className="overflow-x-auto">
+            <Table className="min-w-[860px]">
+              <THead>
+                <tr>
+                  <TH className="w-28">{t('ledger.date')}</TH>
+                  <TH className="w-44">{t('ledger.number')}</TH>
+                  <TH className="w-56">{transfer ? t('inventory.docs.route') : t('inventory.warehouse')}</TH>
+                  <TH>{t('inventory.memo')}</TH>
+                  <TH align="right" className="w-16">
+                    {t('inventory.docs.lines')}
+                  </TH>
+                  <TH align="right" className="w-36">
+                    {t('inventory.line.value')}
+                  </TH>
+                  <TH className="w-36">{t('inventory.status')}</TH>
+                </tr>
+              </THead>
+              <TBody>
+                {rows.map((d) => (
+                  <TR key={d.id} onClick={() => void open(kind, d.id)} className={d.status === 'void' ? 'opacity-60' : undefined}>
+                    <TD muted className="text-[13px]">
+                      {formatDate(d.date, locale)}
+                    </TD>
+                    <TD mono>{d.number}</TD>
+                    <TD className="text-[13px]">
+                      <span className="block max-w-[220px] truncate">{transfer ? `${d.warehouse_name} → ${d.to_warehouse_name ?? ''}` : d.warehouse_name}</span>
+                    </TD>
+                    <TD muted className="text-[13px]">
+                      <span className="block max-w-[320px] truncate">{d.memo || '–'}</span>
+                    </TD>
+                    <TD align="right" mono muted>
+                      {d.line_count}
+                    </TD>
+                    <TD align="right" mono className={d.total.startsWith('-') ? 'text-negative' : undefined}>
+                      <Amount value={d.total} symbol={false} />
+                    </TD>
+                    <TD>
+                      <DocStatusBadge status={d.status} />
+                    </TD>
+                  </TR>
+                ))}
+              </TBody>
+            </Table>
+          </div>
         )}
+      </div>
+      {total > STOCK_DOC_PAGE && (
+        <div className="flex items-center justify-end gap-3 text-[13px] text-ink-dim">
+          <span>{t('inventory.docs.pageRange', { first: range.first, last: range.last, total })}</span>
+          <Button size="sm" variant="secondary" label={t('inventory.docs.prev')} disabled={page === 0 || q.isFetching} onClick={() => setPage((p) => Math.max(0, p - 1))} />
+          <Button size="sm" variant="secondary" label={t('inventory.docs.next')} disabled={page + 1 >= range.pages || q.isFetching} onClick={() => setPage((p) => p + 1)} />
+        </div>
+      )}
     </div>
   )
 }
@@ -165,6 +221,8 @@ function headerOf(kind: StockDocKind, doc: AnyDoc | null, defaultWh: string | nu
     h.warehouse_id = tr.from_warehouse_id
     h.to_warehouse_id = tr.to_warehouse_id
     h.received_date = tr.received_date?.slice(0, 10) ?? ''
+    // Editing an in-transit transfer re-sends it; receiving stays a separate step.
+    h.receive_now = false
   } else {
     const d = doc as Adjustment | StockCount
     h.warehouse_id = d.warehouse_id
@@ -217,7 +275,7 @@ function bodyOf(kind: StockDocKind, h: Header, lines: StockEditorLine[]) {
 
 /**
  * Create or edit a stock document. Adjustments can be edited after posting
- * (the server reposts); counts only while draft; transfers are create-only.
+ * (the server reposts); counts only while draft; transfers while in transit.
  */
 export function StockDocForm({ businessId, kind, doc, onDone }: { businessId: string; kind: StockDocKind; doc: AnyDoc | null; onDone?: (id: string) => void }) {
   const t = useT()
@@ -244,18 +302,30 @@ export function StockDocForm({ businessId, kind, doc, onDone }: { businessId: st
       doc ? api.put<AnyDoc>(biz(businessId, `/${kind}/${doc.id}`), bodyOf(kind, h, lines)) : api.post<AnyDoc>(biz(businessId, `/${kind}`), bodyOf(kind, h, lines), ctx),
     invalidate: () => [invKeys.all(businessId), ['biz', businessId, 'ledger']],
     success: kind === 'stock-counts' ? 'inventory.counts.saved' : 'inventory.doc.saved',
-    quietCodes: ['period_locked', 'insufficient_stock', 'stock_already_used'],
+    quietCodes: ['period_locked', 'insufficient_stock', 'stock_already_used', 'not_in_transit'],
     onSuccess: (r) => {
       if (onDone) onDone(r.id)
       else void open(kind, r.id)
     },
   })
-  const serverError = isApiError(save.error) && (['period_locked', 'insufficient_stock', 'stock_already_used'].includes(save.error.code) || save.error.isInvalid) ? errorMessage(save.error, t) : null
+  const serverError = isApiError(save.error) && (['period_locked', 'insufficient_stock', 'stock_already_used', 'not_in_transit'].includes(save.error.code) || save.error.isInvalid) ? errorMessage(save.error, t) : null
 
-  // Counts: start from the book quantities of the chosen warehouse.
-  const book = useStockOnHand(businessId, { warehouse_id: h.warehouse_id ?? undefined })
+  // Counts: book quantities at the count date. A saved draft asks the server for its
+  // warehouse on that date (ignoring the count itself); a new count uses stock on hand now.
+  const savedCount = kind === 'stock-counts' && doc !== null && h.warehouse_id === (doc as StockCount).warehouse_id
+  const countBook = useCountBook(businessId, doc?.id ?? '', h.date, savedCount)
+  const onHand = useStockOnHand(businessId, { warehouse_id: h.warehouse_id ?? undefined })
+  const bookRows = useMemo(
+    () =>
+      savedCount
+        ? (countBook.data?.rows ?? []).map((r) => ({ item_id: r.item_id, qty: r.book_qty }))
+        : (onHand.data?.rows ?? []).map((r) => ({ item_id: r.item_id, qty: r.qty })),
+    [savedCount, countBook.data, onHand.data],
+  )
+  const bookQty = useMemo(() => (kind === 'stock-counts' && h.warehouse_id ? new Map(bookRows.map((r) => [r.item_id, r.qty])) : undefined), [kind, h.warehouse_id, bookRows])
+  const bookPending = savedCount ? countBook.isPending : onHand.isPending
   const fillFromBook = () => {
-    const rows = (book.data?.rows ?? []).filter((r) => items.byId.has(r.item_id))
+    const rows = bookRows.filter((r) => items.byId.has(r.item_id) && Number(r.qty) !== 0)
     if (rows.length) setLines(rows.map((r) => ({ ...newStockLine(), item_id: r.item_id, qty: r.qty })))
   }
 
@@ -312,7 +382,7 @@ export function StockDocForm({ businessId, kind, doc, onDone }: { businessId: st
         title={t('inventory.lines')}
         meta={
           kind === 'stock-counts' && h.warehouse_id ? (
-            <button type="button" className="font-medium text-ink hover:underline" onClick={fillFromBook} disabled={book.isPending}>
+            <button type="button" className="font-medium text-ink hover:underline" onClick={fillFromBook} disabled={bookPending}>
               {t('inventory.counts.fillFromBook')}
             </button>
           ) : undefined
@@ -321,7 +391,7 @@ export function StockDocForm({ businessId, kind, doc, onDone }: { businessId: st
       >
         <div className="overflow-x-auto">
           <div className="min-w-[760px]">
-            <StockLinesEditor mode={mode} lines={lines} onChange={setLines} items={items.options} itemsById={items.byId} units={units} errors={save.fieldErrors} />
+            <StockLinesEditor mode={mode} lines={lines} onChange={setLines} items={items.options} itemsById={items.byId} units={units} errors={save.fieldErrors} bookQty={bookQty} />
           </div>
         </div>
       </Card>
@@ -554,7 +624,8 @@ export function StockDocPage({ businessId, kind, docId }: { businessId: string; 
   const doc = q.data
   const status = doc?.status ?? ''
   const editable =
-    can(grants, 'inventory', 'edit') && ((kind === 'stock-adjustments' && status === 'posted') || (kind === 'stock-counts' && status === 'draft'))
+    can(grants, 'inventory', 'edit') &&
+    ((kind === 'stock-adjustments' && status === 'posted') || (kind === 'stock-counts' && status === 'draft') || (kind === 'stock-transfers' && status === 'in_transit'))
 
   return (
     <>
@@ -594,7 +665,13 @@ export function StockDocPage({ businessId, kind, docId }: { businessId: string; 
                   <DocStatusBadge status={doc.status} />
                 </span>
               }
-              subtitle={kind === 'stock-counts' && status === 'draft' ? t('inventory.counts.draftHelp') : undefined}
+              subtitle={
+                kind === 'stock-counts' && status === 'draft'
+                  ? t('inventory.counts.draftHelp')
+                  : kind === 'stock-transfers' && editable
+                    ? t('inventory.transfers.editHelp')
+                    : undefined
+              }
             />
             {editable ? (
               <StockDocForm key={`${doc.id}:${doc.status}`} businessId={businessId} kind={kind} doc={doc} onDone={() => undefined} />

@@ -82,4 +82,4 @@ Every report screen is one generic viewer (`src/components/ReportViewer.tsx`, ro
 }
 ```
 
-No screen code is needed. If the endpoint answers its own JSON instead of an `export.Report`, give the entry an `adapt(json, ctx)` that builds a `Report` in the browser (see `adaptAssetRegister`). Adapted reports download as CSV only, built in the browser, until the endpoint supports `?format=`. Row and cell formatting lives in `src/lib/report.ts` and is unit tested.
+No screen code is needed. If the endpoint answers its own JSON instead of an `export.Report`, give the entry an `adapt(json, ctx)` that builds a `Report` in the browser (see `adaptAssetRegister`). The screen uses the adapted JSON; downloads always come from the endpoint with `?format=xlsx|csv|pdf`, so the endpoint must support it (plain JSON keeps its own shape). Row and cell formatting lives in `src/lib/report.ts` and is unit tested.
