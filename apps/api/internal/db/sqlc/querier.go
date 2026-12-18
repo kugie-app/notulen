@@ -15,7 +15,10 @@ type Querier interface {
 	AccountHasLines(ctx context.Context, arg AccountHasLinesParams) (bool, error)
 	ActiveEntriesForSource(ctx context.Context, arg ActiveEntriesForSourceParams) ([]JournalEntry, error)
 	AddStorageUsed(ctx context.Context, arg AddStorageUsedParams) (int64, error)
+	AssetCategoryInUse(ctx context.Context, arg AssetCategoryInUseParams) (bool, error)
+	ClearFixedAssetDisposal(ctx context.Context, arg ClearFixedAssetDisposalParams) error
 	ConsumeAuthToken(ctx context.Context, arg ConsumeAuthTokenParams) (ConsumeAuthTokenRow, error)
+	CountLiveDepreciations(ctx context.Context, arg CountLiveDepreciationsParams) (int64, error)
 	CountOwners(ctx context.Context, businessID uuid.UUID) (int64, error)
 	CreateAttachment(ctx context.Context, arg CreateAttachmentParams) (Attachment, error)
 	CreateAuthToken(ctx context.Context, arg CreateAuthTokenParams) error
@@ -24,42 +27,59 @@ type Querier interface {
 	CreateMembership(ctx context.Context, arg CreateMembershipParams) (Membership, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	DeleteAccount(ctx context.Context, arg DeleteAccountParams) (int64, error)
+	DeleteAssetCategory(ctx context.Context, arg DeleteAssetCategoryParams) (int64, error)
 	DeleteAttachment(ctx context.Context, arg DeleteAttachmentParams) (Attachment, error)
+	DeleteFixedAsset(ctx context.Context, arg DeleteFixedAssetParams) (int64, error)
 	DeleteMembership(ctx context.Context, arg DeleteMembershipParams) (int64, error)
 	GetAccount(ctx context.Context, arg GetAccountParams) (Account, error)
 	GetAccountByCode(ctx context.Context, arg GetAccountByCodeParams) (Account, error)
+	GetAssetCategory(ctx context.Context, arg GetAssetCategoryParams) (AssetCategory, error)
 	GetAttachment(ctx context.Context, arg GetAttachmentParams) (Attachment, error)
 	GetBusiness(ctx context.Context, id uuid.UUID) (Business, error)
 	GetEntry(ctx context.Context, arg GetEntryParams) (JournalEntry, error)
+	GetFixedAsset(ctx context.Context, arg GetFixedAssetParams) (FixedAsset, error)
+	GetFixedAssetForUpdate(ctx context.Context, arg GetFixedAssetForUpdateParams) (FixedAsset, error)
 	GetInviteByToken(ctx context.Context, tokenHash []byte) (GetInviteByTokenRow, error)
 	GetMapping(ctx context.Context, arg GetMappingParams) (GetMappingRow, error)
 	GetUser(ctx context.Context, id uuid.UUID) (User, error)
 	GetUserByEmail(ctx context.Context, email string) (User, error)
 	InsertAccount(ctx context.Context, arg InsertAccountParams) (Account, error)
+	InsertAssetCategory(ctx context.Context, arg InsertAssetCategoryParams) (AssetCategory, error)
+	InsertAssetDepreciation(ctx context.Context, arg InsertAssetDepreciationParams) error
 	InsertEntry(ctx context.Context, arg InsertEntryParams) (JournalEntry, error)
+	InsertFixedAsset(ctx context.Context, arg InsertFixedAssetParams) (FixedAsset, error)
 	InsertLine(ctx context.Context, arg InsertLineParams) error
 	InsertYearClose(ctx context.Context, arg InsertYearCloseParams) error
 	ListAccounts(ctx context.Context, businessID uuid.UUID) ([]Account, error)
+	ListAssetCategories(ctx context.Context, businessID uuid.UUID) ([]AssetCategory, error)
 	ListAttachments(ctx context.Context, arg ListAttachmentsParams) ([]Attachment, error)
 	ListAudit(ctx context.Context, arg ListAuditParams) ([]AuditLog, error)
+	ListDepreciableAssetsForUpdate(ctx context.Context, businessID uuid.UUID) ([]FixedAsset, error)
 	ListEntries(ctx context.Context, arg ListEntriesParams) ([]ListEntriesRow, error)
 	ListEntryLines(ctx context.Context, entryID uuid.UUID) ([]ListEntryLinesRow, error)
+	ListFixedAssets(ctx context.Context, arg ListFixedAssetsParams) ([]FixedAsset, error)
 	ListInvites(ctx context.Context, businessID uuid.UUID) ([]Invite, error)
+	ListLiveDepreciations(ctx context.Context, arg ListLiveDepreciationsParams) ([]AssetDepreciation, error)
 	ListMappings(ctx context.Context, businessID uuid.UUID) ([]ListMappingsRow, error)
 	ListMembers(ctx context.Context, businessID uuid.UUID) ([]ListMembersRow, error)
 	ListMyBusinesses(ctx context.Context, userID uuid.UUID) ([]ListMyBusinessesRow, error)
 	ListYearCloses(ctx context.Context, businessID uuid.UUID) ([]FiscalYearClose, error)
+	MarkDepreciationReversed(ctx context.Context, arg MarkDepreciationReversedParams) error
 	MarkEmailVerified(ctx context.Context, id uuid.UUID) error
 	MarkMappingUsed(ctx context.Context, arg MarkMappingUsedParams) error
 	RevokeInvite(ctx context.Context, arg RevokeInviteParams) (int64, error)
 	SetBranding(ctx context.Context, arg SetBrandingParams) (Business, error)
 	SetBusinessLogo(ctx context.Context, arg SetBusinessLogoParams) error
+	SetFixedAssetDisposal(ctx context.Context, arg SetFixedAssetDisposalParams) (FixedAsset, error)
+	SetFixedAssetStatus(ctx context.Context, arg SetFixedAssetStatusParams) error
 	SetLockDate(ctx context.Context, arg SetLockDateParams) error
 	SetPlan(ctx context.Context, arg SetPlanParams) (Business, error)
 	SetReversedBy(ctx context.Context, arg SetReversedByParams) error
 	SetUserPassword(ctx context.Context, arg SetUserPasswordParams) error
 	UpdateAccount(ctx context.Context, arg UpdateAccountParams) (Account, error)
+	UpdateAssetCategory(ctx context.Context, arg UpdateAssetCategoryParams) (AssetCategory, error)
 	UpdateBusinessProfile(ctx context.Context, arg UpdateBusinessProfileParams) (Business, error)
+	UpdateFixedAsset(ctx context.Context, arg UpdateFixedAssetParams) (FixedAsset, error)
 	UpdateInvoiceSettings(ctx context.Context, arg UpdateInvoiceSettingsParams) (Business, error)
 	UpdateMembership(ctx context.Context, arg UpdateMembershipParams) (Membership, error)
 	UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) (User, error)
