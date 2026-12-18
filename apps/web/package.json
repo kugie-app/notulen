@@ -1,0 +1,42 @@
+{
+  "name": "@notulen/web",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsr generate && tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsr generate && tsc --noEmit",
+    "lint": "tsr generate && eslint .",
+    "test": "vitest run",
+    "deploy": "vite build && wrangler deploy"
+  },
+  "dependencies": {
+    "@headlessui/react": "^2.2.0",
+    "@notulen/i18n": "workspace:*",
+    "@notulen/ui": "workspace:*",
+    "@tanstack/db": "1.0.0-rc.1.10",
+    "@tanstack/electric-db-collection": "1.0.0-rc.1.10",
+    "@tanstack/react-db": "1.0.0-rc.1.10",
+    "@tanstack/react-query": "^5.80.0",
+    "@tanstack/react-router": "^1.130.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.0",
+    "@tanstack/router-cli": "^1.130.0",
+    "@tanstack/router-plugin": "^1.130.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "eslint": "^9.39.0",
+    "tailwindcss": "^4.1.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.3.0",
+    "vitest": "^3.2.0",
+    "wrangler": "^4.20.0"
+  }
+}

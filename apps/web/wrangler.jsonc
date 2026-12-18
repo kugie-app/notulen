@@ -1,0 +1,11 @@
+// Cloudflare Workers static assets: the SPA only, no server code.
+// Build first (pnpm --filter @notulen/web build, with VITE_API_URL set), then `wrangler deploy`.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "notulen-web",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  }
+}
