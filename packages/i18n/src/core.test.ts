@@ -21,7 +21,8 @@ describe('dictionaries', () => {
       'storage_full', 'not_found', 'forbidden', 'unauthenticated', 'internal', 'last_owner', 'cannot_remove',
       'already_closed', 'not_fiscal_year_end', 'not_manual', 'npwp_length', 'nitku_length', 'invalid_date',
       'invalid_role', 'header_or_archived', 'self_parent', 'invalid_category', 'idempotency_key_conflict',
-      'sync_unavailable', 'storage_unavailable', 'bad_json', 'network', 'csrf',
+      'sync_unavailable', 'storage_unavailable', 'bad_json', 'network', 'csrf', 'csrf_failed', 'reconciled',
+      'vat_period_closed', 'unknown_coretax_code', 'nothing_to_export', 'invalid_period', 'columns_not_found',
     ]) {
       expect(hasKey(`error.${code}`), code).toBe(true)
     }

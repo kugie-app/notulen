@@ -1,7 +1,7 @@
-import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
 import { formatDate, useLocale, useT } from '@notulen/i18n'
-import { Badge, Button, Card, Checkbox, EmptyState, PageContent, PageSpinner, Table, TBody, TD, TH, THead, TopBar, TR, Tabs } from '@notulen/ui'
+import { Badge, Button, Checkbox, EmptyState, PageContent, PageSpinner, Table, TBody, TD, TH, THead, TopBar, TR, Tabs } from '@notulen/ui'
 import { TaxCalculator } from '../../../../components/TaxCalculator'
 import { TaxDialog } from '../../../../components/TaxDialog'
 import { TaxGroupDialog } from '../../../../components/TaxGroupDialog'
@@ -43,15 +43,10 @@ function TaxPage() {
         {tab === 'taxes' && <TaxList businessId={businessId} onOpen={can(grants, 'tax', 'edit') ? setEditingTax : undefined} />}
         {tab === 'groups' && <GroupList businessId={businessId} onOpen={can(grants, 'tax', 'edit') ? setEditingGroup : undefined} />}
         {tab === 'calculator' && <TaxCalculator businessId={businessId} />}
-        <Card padded>
-          <div className="flex items-start justify-between gap-6">
-            <div className="flex flex-col gap-1">
-              <p className="text-[14px] font-semibold text-ink">{t('tax.spt.title')}</p>
-              <p className="max-w-[640px] text-[13px] leading-5 text-ink-dim">{t('tax.spt.body')}</p>
-            </div>
-            <Badge tone="faint">{t('comingSoon.badge')}</Badge>
-          </div>
-        </Card>
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          <HubCard to="/b/$businessId/tax/vat" businessId={businessId} title={t('taxhub.vat.title')} body={t('taxhub.vat.body')} />
+          <HubCard to="/b/$businessId/tax/pph" businessId={businessId} title={t('taxhub.pph.title')} body={t('taxhub.pph.body')} />
+        </div>
       </PageContent>
       <TaxDialog businessId={businessId} open={editingTax !== null} onClose={() => setEditingTax(null)} tax={editingTax === 'new' ? null : editingTax} canDelete={can(grants, 'tax', 'delete')} />
       <TaxGroupDialog
@@ -62,6 +57,19 @@ function TaxPage() {
         canDelete={can(grants, 'tax', 'delete')}
       />
     </>
+  )
+}
+
+function HubCard({ to, businessId, title, body }: { to: '/b/$businessId/tax/vat' | '/b/$businessId/tax/pph'; businessId: string; title: string; body: string }) {
+  const t = useT()
+  return (
+    <Link to={to} params={{ businessId }} className="group flex items-start justify-between gap-6 rounded-[10px] border border-border bg-surface px-5 py-4 hover:border-border-strong">
+      <div className="flex flex-col gap-1">
+        <p className="text-[14px] font-semibold text-ink">{title}</p>
+        <p className="max-w-[560px] text-[13px] leading-5 text-ink-dim">{body}</p>
+      </div>
+      <span className="text-[13px] font-medium whitespace-nowrap text-ink-dim group-hover:text-ink">{t('taxhub.open')} →</span>
+    </Link>
   )
 }
 

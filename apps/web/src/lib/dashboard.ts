@@ -2,8 +2,10 @@ import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { fromCents, toCents } from '@notulen/ui'
 import { api, biz } from './api'
-import { useAccounts } from './queries'
+import { can } from './grants'
+import { useAccounts, useBusiness } from './queries'
 import type { AccountCategory, AccountWithBalance } from './types'
+import { periodOf, useWorksheet } from './vat'
 
 function sumCategory(accounts: AccountWithBalance[], cats: AccountCategory[]): bigint {
   let s = 0n
@@ -135,7 +137,11 @@ export function useCashFlowSeries(_businessId: string): { months: Array<{ month:
   return { months: [], isPending: false }
 }
 
-/** VAT estimate for the current period. */
-export function useVatEstimate(_businessId: string): { output: string; input: string; payable: string } | null {
-  return null
+/** VAT estimate for the current period, from the live VAT worksheet (tax:view). */
+export function useVatEstimate(businessId: string): { output: string; input: string; payable: string } | null {
+  const business = useBusiness(businessId).data
+  const enabled = Boolean(business?.is_pkp) && can(business?.grants, 'tax')
+  const ws = useWorksheet(businessId, periodOf(new Date()), enabled).data
+  if (!enabled || !ws) return null
+  return { output: ws.output.net_ppn, input: ws.input.net_ppn, payable: ws.net_ppn }
 }
