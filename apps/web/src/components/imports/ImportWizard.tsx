@@ -249,8 +249,8 @@ function MappingStep({
     onSuccess: (next) => {
       qc.setQueryData(importKeys.one(businessId, imp.id), next)
       void qc.invalidateQueries({ queryKey: importKeys.preview(businessId, imp.id) })
-      // A sheet the API could not place comes back without headers; once it has
-      // an entity the API reads them. Stay here when no column matched yet so
+      // The API guesses the title row of a sheet it could not place, so its
+      // columns can be picked from a list. Stay here when no column matched yet so
       // the person can pick them.
       const unmatched = next.sheets.findIndex((x) => x.entity !== '' && Object.keys(x.matched ?? {}).length === 0)
       if (unmatched >= 0) {

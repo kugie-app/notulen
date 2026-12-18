@@ -141,6 +141,7 @@ func Redetect(ctx context.Context, q dbx.Querier, imp *Import) error {
 				}
 				_, _, a = Parse(sh, s, a)
 			}
+			withGuessedHeaders(&a, sh)
 			imp.Sheets = append(imp.Sheets, a)
 		}
 	}
@@ -183,6 +184,11 @@ func SetMapping(ctx context.Context, q dbx.Querier, id uuid.UUID, preset string,
 		}
 		for i, a := range sheets {
 			if a.Entity == "" {
+				if sh, ok := findSheet(files, a.FileNo, a.Sheet); ok {
+					a.Headers, a.Rows = nil, 0
+					withGuessedHeaders(&a, sh)
+					sheets[i] = a
+				}
 				continue
 			}
 			if _, ok := entityHandlers[a.Entity]; !ok {
@@ -201,6 +207,7 @@ func SetMapping(ctx context.Context, q dbx.Querier, id uuid.UUID, preset string,
 			}
 			a.SpecID, a.File = s.ID, sh.File
 			_, _, sheets[i] = Parse(sh, s, a)
+			withGuessedHeaders(&sheets[i], sh)
 		}
 		imp.Sheets = sheets
 	}
@@ -739,4 +746,35 @@ func tryDelete(ctx context.Context, q dbx.Querier, biz uuid.UUID, table, entity 
 		return err
 	}
 	return sp.Commit(ctx)
+}
+
+// withGuessedHeaders fills Headers and Rows for a sheet no spec could read,
+// so the mapping screen can offer its columns: the title row is taken to be
+// the first of the first 10 rows with the most filled cells.
+func withGuessedHeaders(a *Assignment, sh Sheet) {
+	if len(a.Headers) > 0 {
+		return
+	}
+	best, bestN := -1, 0
+	for i := 0; i < len(sh.Rows) && i < 10; i++ {
+		n := 0
+		for _, c := range sh.Rows[i] {
+			if strings.TrimSpace(c) != "" {
+				n++
+			}
+		}
+		if n > bestN {
+			best, bestN = i, n
+		}
+	}
+	if best < 0 {
+		return
+	}
+	a.Headers = sh.Rows[best]
+	a.Rows = 0
+	for _, r := range sh.Rows[best+1:] {
+		if !blankRow(r) {
+			a.Rows++
+		}
+	}
 }

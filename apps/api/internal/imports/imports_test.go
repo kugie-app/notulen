@@ -601,6 +601,10 @@ func TestManualMapping(t *testing.T) {
 	if imp.Sheets[0].Entity != "" {
 		t.Fatalf("unexpected detection %+v", imp.Sheets[0])
 	}
+	// An unplaced sheet still offers its column titles for the mapping screen.
+	if h := imp.Sheets[0].Headers; len(h) != 3 || h[0] != "Nama Pelanggan" || imp.Sheets[0].Rows != 1 {
+		t.Fatalf("guessed headers %+v", imp.Sheets[0])
+	}
 	a := imp.Sheets[0]
 	a.Entity = "contact"
 	a.Columns = map[string]string{"name": "Nama Pelanggan", "code": "B", "opening_balance": "Piutang Awal"}
