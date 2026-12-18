@@ -83,9 +83,11 @@ func TestActionCenter(t *testing.T) {
 	if !ok || dep.Key != "depreciation_due:2026-11" || dep.Count != 1 {
 		t.Fatalf("depreciation_due missing: %+v", list)
 	}
-	ar, ok := keys["receivables_overdue"]
-	if !ok || !ar.Amount.Equal(dec("2500000")) {
-		t.Fatalf("receivables_overdue: %+v", list)
+	// The registered receivables_overdue source is document-based (package
+	// actionsources); the ledger fallback still ages raw journal receivables.
+	ar, err := actions.LedgerOverdue(ctx, pool, true, actions.Today())
+	if err != nil || len(ar) != 1 || !ar[0].Amount.Equal(dec("2500000")) {
+		t.Fatalf("ledger receivables overdue: %+v %v", ar, err)
 	}
 	if _, ok := keys["close_month"]; !ok {
 		t.Fatalf("close_month missing: %+v", list)
