@@ -1,0 +1,5 @@
+@import "tailwindcss";
+@import "@notulen/ui/theme.css";
+
+/* Let Tailwind see the class names used inside the UI package. */
+@source "../../../packages/ui/src";

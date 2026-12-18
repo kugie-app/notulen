@@ -75,6 +75,14 @@ Local: `make up` (Postgres :5441 with logical replication, Electric :3010, Mailp
 - Indonesian and English from day one: every user-facing string goes through `t('key')` from `@notulen/i18n`; add keys to both `id.ts` and `en.ts`. Code, routes and API fields are English.
 - Components come from `@notulen/ui` (ported from Paper: Button, Badge, Card, InvoiceRow, LineItemRow, StatementLine, AppSidebar, ...). Tokens are CSS variables from Paper (`--color-ink`, `--color-surface`, Geist / Geist Mono). Amounts render in Geist Mono with `formatIDR`.
 - Data: reads come from Electric-synced TanStack DB collections where a table is synced, otherwise TanStack Query. Writes go to the Go API with an `Idempotency-Key` header and optimistic updates. A failed save must be visible, never silent.
+- Where things live (details in `apps/web/README.md`):
+  - API client: `apps/web/src/lib/api.ts` (`api.get/post/put/patch/delete`, `biz(id, path)`, `ApiError`). CSRF and `Idempotency-Key` are handled there.
+  - Query hooks and keys: `apps/web/src/lib/queries.ts`. Everything for one business sits under `['biz', id]`; ledger data under `['biz', id, 'ledger']`.
+  - Electric collections: `apps/web/src/lib/collections.ts` (`businessCollections(id)`; add a table with `shapeCollection<Row>(id, 'table')` once the API's shape proxy syncs it).
+  - Writes: `useSave` in `apps/web/src/lib/mutation.ts` (optimistic update, error toast with Retry that reuses the same idempotency key, 422 field errors returned as `fieldErrors`).
+  - Sidebar: add an entry to `navGroups` in `apps/web/src/nav.ts` (route path, label key, icon, permission module). Entries without a `view` grant are hidden.
+  - Permission checks: `can(grants, module, action)` from `apps/web/src/lib/grants.ts`.
+- API error codes are translated as `error.<code>` keys; a new code needs both dictionaries.
 
 ## Clean-room rule
 

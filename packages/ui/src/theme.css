@@ -1,0 +1,90 @@
+/*
+ * Notulen design tokens, exported 1:1 from the Paper file "Notulen"
+ * (get_tokens, Tailwind v4 format). Import after `@import "tailwindcss"`.
+ * Do not hand-edit values: change them in Paper and re-export.
+ */
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+@theme {
+  --color-canvas: #f4f2f0;
+  --color-surface: #ffffff;
+  --color-raised: #edebe8;
+  --color-border: #e5e7eb;
+  --color-border-strong: #d3d3d3;
+  --color-ink: #0c0a08;
+  --color-ink-dim: #6d6c6b;
+  --color-ink-faint: #9a9896;
+  --color-inverse: #1a1919;
+  --color-carbon: #0c0a08;
+  --color-carbon-tint: #eceae6;
+  --color-positive: #1e7f4b;
+  --color-positive-tint: #e5f1e8;
+  --color-negative: #c23b2b;
+  --color-negative-tint: #f8e8e4;
+  --color-warning: #a8620e;
+  --color-warning-tint: #f6ecda;
+  --color-highlight: #e4f222;
+  /* Focus ring used by Paper's focused Input */
+  --color-focus: #edf0fd;
+
+  --font-sans: "Geist", "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono", "Geist Mono Variable", ui-monospace, monospace;
+
+  --text-caption: 12px;
+  --text-body-s: 13px;
+  --text-body: 14px;
+  --text-title: 16px;
+  --text-h3: 20px;
+  --text-h2: 28px;
+  --text-h1: 40px;
+  --text-display: 64px;
+
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+
+  --tracking-tight: -0.02em;
+  --tracking-label: 0.06em;
+
+  --leading-caption: 16px;
+  --leading-body: 20px;
+
+  --opacity-muted: 60%;
+
+  --breakpoint-desktop: 1440px;
+  --container-content: 1200px;
+
+  --spacing-1: 4px;
+  --spacing-2: 8px;
+  --spacing-3: 12px;
+  --spacing-4: 16px;
+  --spacing-6: 24px;
+  --spacing-8: 32px;
+  --spacing-12: 48px;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-pill: 999px;
+
+  --shadow-pop: 0 12px 32px rgb(25 30 39 / 12%), 0 2px 6px rgb(25 30 39 / 6%);
+  --shadow-segment: 0 1px 2px rgb(25 30 39 / 8%);
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    color: var(--color-ink);
+    background-color: var(--color-surface);
+    -webkit-font-smoothing: antialiased;
+  }
+  p {
+    margin: 0;
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+}
