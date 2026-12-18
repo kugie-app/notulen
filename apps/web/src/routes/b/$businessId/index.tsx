@@ -1,7 +1,7 @@
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react'
-import { createFileRoute, Link } from '@tanstack/react-router'
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
-import { useLocale, useT } from '@notulen/i18n'
+import { formatDate, useLocale, useT } from '@notulen/i18n'
 import {
   ActionItem,
   Badge,
@@ -10,6 +10,8 @@ import {
   Card,
   EmptyState,
   formatIDR,
+  formatIDRShort,
+  sumAmounts,
   InvoiceRow,
   InvoiceTableHeader,
   OpenArrow,
@@ -20,8 +22,10 @@ import {
   TopBar,
   TotalRow,
 } from '@notulen/ui'
+import { TrendChart } from '../../../components/TrendChart'
+import { useDepreciationDue } from '../../../lib/assets'
 import { accountName } from '../../../lib/ledger'
-import { useDashboardActions, useLedgerSummary, useRecentInvoices, useVatEstimate } from '../../../lib/dashboard'
+import { percentChange, periodTotals, useDashboardActions, useExecutiveSummary, useLedgerSummary, useRecentInvoices, useVatEstimate, type DashboardPeriod } from '../../../lib/dashboard'
 import { can } from '../../../lib/grants'
 import { useBusiness, useMe } from '../../../lib/queries'
 
@@ -60,17 +64,53 @@ function Dashboard() {
   const { locale } = useLocale()
   const me = useMe().data
   const business = useBusiness(businessId).data
+  const navigate = useNavigate()
   const ledgerOk = can(business?.grants, 'ledger')
+  const reportsOk = can(business?.grants, 'reports')
+  const assetsOk = can(business?.grants, 'assets')
   const { summary, isPending } = useLedgerSummary(businessId)
-  const actions = useDashboardActions(businessId)
+  // The executive summary (reports:view) gives period figures and the 12-month series; GET /accounts covers members without it.
+  const exec = useExecutiveSummary(businessId, reportsOk)
+  const ex = exec.data
+  const due = useDepreciationDue(businessId, '', assetsOk && can(business?.grants, 'assets', 'create'))
+  const moduleActions = useDashboardActions(businessId)
+  // TODO(sales, purchases, bank): their action items come from useDashboardActions.
+  const dueAssets = due.data?.assets ?? []
+  const actions = {
+    items: [
+      ...moduleActions.items.map((a) => ({ ...a, onAction: undefined as (() => void) | undefined })),
+      ...(dueAssets.length > 0
+        ? [
+            {
+              key: 'depreciation',
+              title: t('dashboard.depreciationDue', { n: dueAssets.length }),
+              detail: formatIDR(sumAmounts(dueAssets.map((a) => a.amount))),
+              action: t('dashboard.depreciationDue.action'),
+              tone: 'warning' as const,
+              onAction: () => void navigate({ to: '/b/$businessId/assets', params: { businessId }, search: { run: '1' } }),
+            },
+          ]
+        : []),
+    ],
+  }
   const invoices = useRecentInvoices(businessId)
   const vat = useVatEstimate(businessId)
-  const [period, setPeriod] = useState<'month' | 'quarter' | 'year'>('month')
+  const [period, setPeriod] = useState<DashboardPeriod>('month')
   const [cashView, setCashView] = useState<'total' | 'breakdown'>('total')
   const firstName = me?.user.name.split(' ')[0] ?? ''
 
-  const total = toCents(summary.cash) ?? 0n
-  const value = (v: string) => (ledgerOk ? (isPending ? '…' : formatIDR(v)) : '–')
+  const cash = ex?.cash_bank ?? summary.cash
+  const receivable = ex?.receivables ?? summary.receivable
+  const payable = ex?.payables ?? summary.payable
+  const loading = reportsOk ? exec.isPending : isPending
+  const canSee = ledgerOk || reportsOk
+  const total = toCents(cash) ?? 0n
+  const value = (v: string) => (canSee ? (loading ? '…' : formatIDR(v)) : '–')
+  const totals = ex ? periodTotals(ex.series, period, ex.as_of) : null
+  const change = totals?.previous ? percentChange(totals.current.profit, totals.previous.profit) : null
+  const periodNote = t(period === 'month' ? 'dashboard.thisMonth' : period === 'quarter' ? 'dashboard.thisQuarter' : 'dashboard.thisYear')
+  const series = ex?.series ?? []
+  const latest = series[series.length - 1]
   const open = (to: '/b/$businessId/accounting/accounts') => (
     <Link to={to} params={{ businessId }} aria-label={t('common.open')}>
       <OpenArrow />
@@ -83,8 +123,7 @@ function Dashboard() {
         title={t('nav.dashboard')}
         actions={
           <>
-            {/* TODO(reports): period drives P&L figures once period reports exist. */}
-            <SegmentedControl
+            <SegmentedControl<DashboardPeriod>
               size="sm"
               aria-label={t('dashboard.period')}
               value={period}
@@ -124,8 +163,8 @@ function Dashboard() {
         <div className="flex gap-4">
           <StatCard
             label={t('dashboard.cash')}
-            value={value(summary.cash)}
-            loading={isPending}
+            value={value(cash)}
+            loading={canSee && loading}
             icon={icons.cash}
             view={cashView}
             note={t('dashboard.asOfToday')}
@@ -152,24 +191,69 @@ function Dashboard() {
               )
             }
           />
-          <StatCard label={t('dashboard.receivable')} value={value(summary.receivable)} loading={isPending} icon={icons.receivable} note={t('dashboard.asOfToday')} action={ledgerOk ? open('/b/$businessId/accounting/accounts') : undefined} />
-          <StatCard label={t('dashboard.payable')} value={value(summary.payable)} loading={isPending} icon={icons.payable} upIsGood={false} note={t('dashboard.asOfToday')} action={ledgerOk ? open('/b/$businessId/accounting/accounts') : undefined} />
-          <StatCard label={t('dashboard.profit')} value={value(summary.profit)} loading={isPending} icon={icons.profit} note={t('dashboard.profit.note')} action={ledgerOk ? open('/b/$businessId/accounting/accounts') : undefined} />
+          <StatCard label={t('dashboard.receivable')} value={value(receivable)} loading={canSee && loading} icon={icons.receivable} note={t('dashboard.asOfToday')} action={ledgerOk ? open('/b/$businessId/accounting/accounts') : undefined} />
+          <StatCard label={t('dashboard.payable')} value={value(payable)} loading={canSee && loading} icon={icons.payable} upIsGood={false} note={t('dashboard.asOfToday')} action={ledgerOk ? open('/b/$businessId/accounting/accounts') : undefined} />
+          {totals ? (
+            <StatCard
+              label={t('dashboard.profitPeriod')}
+              value={value(totals.current.profit)}
+              icon={icons.profit}
+              trend={change?.trend ?? 'none'}
+              change={change ? `${Math.abs(change.pct).toLocaleString(locale === 'id' ? 'id-ID' : 'en-US')}%` : undefined}
+              note={change ? t(period === 'month' ? 'dashboard.vsLastMonth' : 'dashboard.vsLastQuarter') : periodNote}
+              compare={t('dashboard.incomeExpenses', { income: formatIDRShort(totals.current.income, locale), expenses: formatIDRShort(totals.current.expenses, locale) })}
+              points={series.map((m) => Number(m.profit))}
+              action={
+                <Link to="/b/$businessId/reports/$reportKey" params={{ businessId, reportKey: 'profit-loss' }} aria-label={t('common.open')}>
+                  <OpenArrow />
+                </Link>
+              }
+            />
+          ) : (
+            <StatCard label={t('dashboard.profit')} value={value(summary.profit)} loading={ledgerOk && isPending} icon={icons.profit} note={t('dashboard.profit.note')} action={ledgerOk ? open('/b/$businessId/accounting/accounts') : undefined} />
+          )}
         </div>
 
         <div className="flex gap-6">
-          <section className="flex min-h-[260px] flex-1 flex-col justify-between gap-5 rounded-[10px] border border-border p-5">
-            <div className="flex flex-col gap-1">
-              <p className="text-[12px] text-ink-dim">{t('dashboard.cashflow.title')}</p>
-              <p className="text-[20px] font-semibold tracking-[-0.02em] text-ink">–</p>
+          <section className="flex min-h-[260px] min-w-0 flex-1 flex-col justify-between gap-5 rounded-[10px] border border-border p-5">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div className="flex flex-col gap-1">
+                <p className="text-[13px] text-ink-dim">{t('dashboard.trend.title')}</p>
+                <p className="text-[24px] font-semibold tracking-[-0.02em] text-ink">
+                  {latest ? formatIDRShort(latest.income, locale) : '–'}{' '}
+                  {latest && <span className="text-[14px] font-normal text-ink-faint">{t('dashboard.trend.incomeIn', { month: formatDate(`${latest.month}-01`, locale, 'monthYear') })}</span>}
+                </p>
+              </div>
+              {latest && (
+                <div className="flex items-center gap-4 text-[12px]">
+                  <span className="flex items-center gap-1.5 text-ink">
+                    <span className="h-[2px] w-3 bg-[#1C1B18]" aria-hidden />
+                    {t('dashboard.trend.income')}
+                  </span>
+                  <span className="flex items-center gap-1.5 text-ink-faint">
+                    <span className="h-[2px] w-3 bg-[#B9BDC5]" aria-hidden />
+                    {t('dashboard.trend.expenses')} {formatIDRShort(latest.expenses, locale)}
+                  </span>
+                </div>
+              )}
             </div>
-            <EmptyState className="flex-1 py-6" title={t('dashboard.cashflow.empty')} description={t('dashboard.cashflow.emptyBody')} />
+            {!reportsOk ? (
+              <EmptyState className="flex-1 py-6" title={t('dashboard.trend.noAccess')} />
+            ) : exec.isPending ? (
+              <div className="h-[192px] animate-pulse rounded-[8px] bg-raised" />
+            ) : exec.error ? (
+              <EmptyState className="flex-1 py-6" title={t('error.title')} description={t('error.loadFailed')} />
+            ) : series.every((m) => (toCents(m.income) ?? 0n) === 0n && (toCents(m.expenses) ?? 0n) === 0n) ? (
+              <EmptyState className="flex-1 py-6" title={t('dashboard.trend.empty')} description={t('dashboard.trend.emptyBody')} />
+            ) : (
+              <TrendChart points={series.map((m) => ({ month: m.month, a: m.income, b: m.expenses }))} labelA={t('dashboard.trend.income')} labelB={t('dashboard.trend.expenses')} locale={locale} />
+            )}
           </section>
           <Card title={t('nav.actions')} meta={actions.items.length ? String(actions.items.length) : ''} className="w-[360px] shrink-0">
             {actions.items.length === 0 ? (
               <EmptyState className="py-8" title={t('dashboard.actions.empty')} description={t('dashboard.actions.emptyBody')} />
             ) : (
-              actions.items.map((a, i) => <ActionItem key={a.key} title={a.title} detail={a.detail} action={a.action} tone={a.tone} last={i === actions.items.length - 1} />)
+              actions.items.map((a, i) => <ActionItem key={a.key} title={a.title} detail={a.detail} action={a.action} onAction={a.onAction} tone={a.tone} last={i === actions.items.length - 1} />)
             )}
           </Card>
         </div>
