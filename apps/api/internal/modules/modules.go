@@ -17,5 +17,6 @@ import (
 	_ "github.com/kugie-app/notulen/apps/api/internal/plans"
 	_ "github.com/kugie-app/notulen/apps/api/internal/purchases"
 	_ "github.com/kugie-app/notulen/apps/api/internal/reports"
+	_ "github.com/kugie-app/notulen/apps/api/internal/sales"
 	_ "github.com/kugie-app/notulen/apps/api/internal/tax"
 )
