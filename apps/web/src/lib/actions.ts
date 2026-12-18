@@ -132,6 +132,9 @@ export const KNOWN_KINDS = [
   'depreciation_due',
   'mappings_missing',
   'close_month',
+  'payment_claims',
+  'vat_period_due',
+  'withholding_slips_missing',
 ] as const
 export type KnownKind = (typeof KNOWN_KINDS)[number]
 
@@ -140,7 +143,7 @@ export function knownKind(kind: string): KnownKind | null {
 }
 
 /** NavIcon for an action's area. */
-export function actionIcon(kind: string): 'faktur' | 'tagihan' | 'rekonsiliasi' | 'kas' | 'aset' | 'pengaturan' | 'jurnal' | 'tindakan' {
+export function actionIcon(kind: string): 'faktur' | 'tagihan' | 'rekonsiliasi' | 'kas' | 'aset' | 'pengaturan' | 'jurnal' | 'pajak' | 'tindakan' {
   switch (kind) {
     case 'receivables_overdue':
       return 'faktur'
@@ -157,6 +160,11 @@ export function actionIcon(kind: string): 'faktur' | 'tagihan' | 'rekonsiliasi' 
       return 'pengaturan'
     case 'close_month':
       return 'jurnal'
+    case 'payment_claims':
+      return 'faktur'
+    case 'vat_period_due':
+    case 'withholding_slips_missing':
+      return 'pajak'
     default:
       return 'tindakan'
   }
