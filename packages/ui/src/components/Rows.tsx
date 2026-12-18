@@ -91,7 +91,7 @@ export function TotalRow({ label, value, hint, emphasis = false, className }: { 
   )
 }
 
-export type ContactKind = 'client' | 'supplier' | 'both' | 'foreign'
+export type ContactKind = 'client' | 'supplier' | 'both' | 'foreign' | 'employee'
 
 function ContactTag({ type, size }: { type: ContactKind; size: 'sm' | 'md' }) {
   const t = useT()

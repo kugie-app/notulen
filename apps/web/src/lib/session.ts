@@ -53,7 +53,4 @@ export async function signOut(queryClient: QueryClient) {
   }
 }
 
-/** Only same-origin paths are followed after sign-in. */
-export function safeRedirect(v: unknown): string | undefined {
-  return typeof v === 'string' && v.startsWith('/') && !v.startsWith('//') ? v : undefined
-}
+export { isExternal, safeNext, safeRedirect } from './redirects'

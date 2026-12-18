@@ -61,3 +61,25 @@ A failed save rolls back the optimistic change and shows a toast that stays unti
 
 6. **Permissions.** `can(business.grants, 'sales', 'create')` to show or hide actions; the API enforces them anyway.
 7. **Dashboard.** If the module feeds the dashboard, fill in its hook in `lib/dashboard.ts`.
+
+## Adding a report
+
+Every report screen is one generic viewer (`src/components/ReportViewer.tsx`, route `reports/$reportKey.tsx`). It renders the API's `export.Report` JSON (columns typed `money|number|text|date`, rows with `kind`/`indent`/`bold`, totals), keeps the period and options in the URL, and downloads XLSX/CSV/PDF by calling the same endpoint with `?format=` and `lang` set to the UI locale. To add a report (for example, aged receivables for sales), add one entry to `REPORTS` in `src/lib/reportRegistry.ts`:
+
+```ts
+{
+  key: 'aged-receivables',            // URL: /b/:id/reports/aged-receivables
+  group: 'sales',                     // section on the reports index (REPORT_GROUPS)
+  label: 'reports.agedReceivables',   // i18n keys in packages/i18n/src/modules/reports.ts
+  description: 'reports.agedReceivables.desc',
+  module: 'sales',                    // hidden without a view grant on this module
+  endpoint: '/reports/aged-receivables',
+  period: 'asOf',                     // 'range' (from,to) | 'asOf' (as_of) | 'year' | 'none'
+  compare: false,                     // ?compare=previous_period|previous_year&compare_count=
+  monthly: false,                     // ?columns=monthly
+  showZero: false,                    // ?show_zero=1
+  filters: [],                        // 'account' | 'item' | 'warehouse' pickers → ?account_id= etc.
+}
+```
+
+No screen code is needed. If the endpoint answers its own JSON instead of an `export.Report`, give the entry an `adapt(json, ctx)` that builds a `Report` in the browser (see `adaptAssetRegister`). Adapted reports download as CSV only, built in the browser, until the endpoint supports `?format=`. Row and cell formatting lives in `src/lib/report.ts` and is unit tested.

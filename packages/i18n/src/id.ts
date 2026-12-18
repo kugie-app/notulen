@@ -1,7 +1,20 @@
 // Indonesian messages: the source of truth for message keys (flat, dotted).
 // Add every new key here and in en.ts; core.test.ts checks the two match.
 
+import { contactsId } from './modules/contacts'
+import { taxId } from './modules/tax'
+import { inventoryId } from './modules/inventory'
+import { assetsId } from './modules/assets'
+import { reportsId } from './modules/reports'
+import { platformId } from './modules/platform'
+
 export const id = {
+  ...contactsId,
+  ...taxId,
+  ...inventoryId,
+  ...assetsId,
+  ...reportsId,
+  ...platformId,
   "common.save": "Simpan",
   "common.cancel": "Batal",
   "common.close": "Tutup",
@@ -283,9 +296,6 @@ export const id = {
   "dashboard.asOfToday": "Per hari ini",
   "dashboard.view.total": "Total",
   "dashboard.view.breakdown": "Rincian",
-  "dashboard.cashflow.title": "Arus kas",
-  "dashboard.cashflow.empty": "Grafik arus kas segera hadir",
-  "dashboard.cashflow.emptyBody": "Muncul setelah modul kas & bank aktif.",
   "dashboard.actions.empty": "Tidak ada yang perlu ditindak",
   "dashboard.actions.emptyBody": "Faktur terlambat, mutasi bank, dan tenggat pajak akan muncul di sini.",
   "dashboard.invoices.title": "Faktur terbaru",
