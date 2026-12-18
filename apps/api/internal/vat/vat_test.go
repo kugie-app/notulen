@@ -259,6 +259,17 @@ func TestVATWorksheetExportAndLock(t *testing.T) {
 	if st, _ := c.Raw("POST", c.B("/vat/periods/2026-11/close"), nil); st != 409 {
 		t.Fatalf("close twice %d", st)
 	}
+	// The accountant portfolio shows the last closed period.
+	var pfr struct {
+		Businesses []struct {
+			LastVATPeriodClosed *string `json:"last_vat_period_closed"`
+		} `json:"businesses"`
+	}
+	c.Do("GET", "/api/v1/me/portfolio", nil, &pfr)
+	pf := pfr.Businesses
+	if len(pf) != 1 || pf[0].LastVATPeriodClosed == nil || *pf[0].LastVATPeriodClosed != "2026-11" {
+		t.Fatalf("portfolio %+v", pf)
+	}
 	edit := map[string]any{"contact_id": f.custB, "date": "2026-11-04", "transaction_code": "01", "lines": []any{f.line(f.jasa, "2", "1000000")}}
 	if st, body := c.Raw("PUT", c.B("/sales/invoices/"+f.inv01.ID), edit); st != 409 || !strings.Contains(string(body), "vat_period_closed") {
 		t.Fatalf("edit in closed period: %d %s", st, body)
