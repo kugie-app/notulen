@@ -101,3 +101,61 @@ export function snoozeDates(today = new Date()): Array<{ key: 'tomorrow' | 'next
     { key: 'afterClose', date: isoDate(new Date(today.getFullYear(), today.getMonth() + 1, 4)) },
   ]
 }
+
+/** Whole days from today to a due date (negative = late). Dates compare as calendar days. */
+export function daysUntil(due: string, today: string): number {
+  const d = (s: string) => {
+    const [y = 1970, m = 1, dd = 1] = s.slice(0, 10).split('-').map(Number)
+    return Date.UTC(y, m - 1, dd)
+  }
+  return Math.round((d(due) - d(today)) / 86_400_000)
+}
+
+/** The age chip: how late, or how long is left. */
+export function ageOf(due: string | undefined, today: string): { key: 'late' | 'today' | 'left'; n: number } | null {
+  if (!due) return null
+  const n = daysUntil(due, today)
+  if (n < 0) return { key: 'late', n: -n }
+  if (n === 0) return { key: 'today', n: 0 }
+  return { key: 'left', n }
+}
+
+/** Action kinds the web app has its own words and icons for. */
+export const KNOWN_KINDS = [
+  'receivables_overdue',
+  'payables_overdue',
+  'expenses_overdue',
+  'bank_unmatched',
+  'giro_due',
+  'depreciation_due',
+  'mappings_missing',
+  'close_month',
+] as const
+export type KnownKind = (typeof KNOWN_KINDS)[number]
+
+export function knownKind(kind: string): KnownKind | null {
+  return (KNOWN_KINDS as readonly string[]).includes(kind) ? (kind as KnownKind) : null
+}
+
+/** NavIcon for an action's area. */
+export function actionIcon(kind: string): 'faktur' | 'tagihan' | 'rekonsiliasi' | 'kas' | 'aset' | 'pengaturan' | 'jurnal' | 'tindakan' {
+  switch (kind) {
+    case 'receivables_overdue':
+      return 'faktur'
+    case 'payables_overdue':
+    case 'expenses_overdue':
+      return 'tagihan'
+    case 'bank_unmatched':
+      return 'rekonsiliasi'
+    case 'giro_due':
+      return 'kas'
+    case 'depreciation_due':
+      return 'aset'
+    case 'mappings_missing':
+      return 'pengaturan'
+    case 'close_month':
+      return 'jurnal'
+    default:
+      return 'tindakan'
+  }
+}

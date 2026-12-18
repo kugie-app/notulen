@@ -1,9 +1,8 @@
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react'
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { formatDate, useLocale, useT } from '@notulen/i18n'
 import {
-  ActionItem,
   Badge,
   BreakdownRow,
   Button,
@@ -11,7 +10,6 @@ import {
   EmptyState,
   formatIDR,
   formatIDRShort,
-  sumAmounts,
   InvoiceRow,
   InvoiceTableHeader,
   OpenArrow,
@@ -23,9 +21,9 @@ import {
   TotalRow,
 } from '@notulen/ui'
 import { TrendChart } from '../../../components/TrendChart'
-import { useDepreciationDue } from '../../../lib/assets'
+import { DashboardActions } from '../../../components/actions/DashboardActions'
 import { accountName } from '../../../lib/ledger'
-import { percentChange, periodTotals, useDashboardActions, useExecutiveSummary, useLedgerSummary, useRecentInvoices, useVatEstimate, type DashboardPeriod } from '../../../lib/dashboard'
+import { percentChange, periodTotals, useExecutiveSummary, useLedgerSummary, useRecentInvoices, useVatEstimate, type DashboardPeriod } from '../../../lib/dashboard'
 import { can } from '../../../lib/grants'
 import { useBusiness, useMe } from '../../../lib/queries'
 
@@ -64,35 +62,12 @@ function Dashboard() {
   const { locale } = useLocale()
   const me = useMe().data
   const business = useBusiness(businessId).data
-  const navigate = useNavigate()
   const ledgerOk = can(business?.grants, 'ledger')
   const reportsOk = can(business?.grants, 'reports')
-  const assetsOk = can(business?.grants, 'assets')
   const { summary, isPending } = useLedgerSummary(businessId)
   // The executive summary (reports:view) gives period figures and the 12-month series; GET /accounts covers members without it.
   const exec = useExecutiveSummary(businessId, reportsOk)
   const ex = exec.data
-  const due = useDepreciationDue(businessId, '', assetsOk && can(business?.grants, 'assets', 'create'))
-  const moduleActions = useDashboardActions(businessId)
-  // TODO(sales, purchases, bank): their action items come from useDashboardActions.
-  const dueAssets = due.data?.assets ?? []
-  const actions = {
-    items: [
-      ...moduleActions.items.map((a) => ({ ...a, onAction: undefined as (() => void) | undefined })),
-      ...(dueAssets.length > 0
-        ? [
-            {
-              key: 'depreciation',
-              title: t('dashboard.depreciationDue', { n: dueAssets.length }),
-              detail: formatIDR(sumAmounts(dueAssets.map((a) => a.amount))),
-              action: t('dashboard.depreciationDue.action'),
-              tone: 'warning' as const,
-              onAction: () => void navigate({ to: '/b/$businessId/assets', params: { businessId }, search: { run: '1' } }),
-            },
-          ]
-        : []),
-    ],
-  }
   const invoices = useRecentInvoices(businessId)
   const vat = useVatEstimate(businessId)
   const [period, setPeriod] = useState<DashboardPeriod>('month')
@@ -249,13 +224,7 @@ function Dashboard() {
               <TrendChart points={series.map((m) => ({ month: m.month, a: m.income, b: m.expenses }))} labelA={t('dashboard.trend.income')} labelB={t('dashboard.trend.expenses')} locale={locale} />
             )}
           </section>
-          <Card title={t('nav.actions')} meta={actions.items.length ? String(actions.items.length) : ''} className="w-[360px] shrink-0">
-            {actions.items.length === 0 ? (
-              <EmptyState className="py-8" title={t('dashboard.actions.empty')} description={t('dashboard.actions.emptyBody')} />
-            ) : (
-              actions.items.map((a, i) => <ActionItem key={a.key} title={a.title} detail={a.detail} action={a.action} onAction={a.onAction} tone={a.tone} last={i === actions.items.length - 1} />)
-            )}
-          </Card>
+          <DashboardActions businessId={businessId} />
         </div>
 
         <div className="flex gap-6">
