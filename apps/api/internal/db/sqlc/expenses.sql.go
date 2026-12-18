@@ -7,6 +7,7 @@ package sqlc
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -451,13 +452,13 @@ RETURNING id, business_id, name, template, day_of_month, next_run, end_date, act
 `
 
 type InsertExpenseRecurringParams struct {
-	BusinessID uuid.UUID  `json:"business_id"`
-	Name       string     `json:"name"`
-	Template   []byte     `json:"template"`
-	DayOfMonth int32      `json:"day_of_month"`
-	NextRun    time.Time  `json:"next_run"`
-	EndDate    *time.Time `json:"end_date"`
-	Active     bool       `json:"active"`
+	BusinessID uuid.UUID       `json:"business_id"`
+	Name       string          `json:"name"`
+	Template   json.RawMessage `json:"template"`
+	DayOfMonth int32           `json:"day_of_month"`
+	NextRun    time.Time       `json:"next_run"`
+	EndDate    *time.Time      `json:"end_date"`
+	Active     bool            `json:"active"`
 }
 
 func (q *Queries) InsertExpenseRecurring(ctx context.Context, arg InsertExpenseRecurringParams) (ExpenseRecurring, error) {
@@ -870,14 +871,14 @@ RETURNING id, business_id, name, template, day_of_month, next_run, end_date, act
 `
 
 type UpdateExpenseRecurringParams struct {
-	BusinessID uuid.UUID  `json:"business_id"`
-	ID         uuid.UUID  `json:"id"`
-	Name       string     `json:"name"`
-	Template   []byte     `json:"template"`
-	DayOfMonth int32      `json:"day_of_month"`
-	NextRun    time.Time  `json:"next_run"`
-	EndDate    *time.Time `json:"end_date"`
-	Active     bool       `json:"active"`
+	BusinessID uuid.UUID       `json:"business_id"`
+	ID         uuid.UUID       `json:"id"`
+	Name       string          `json:"name"`
+	Template   json.RawMessage `json:"template"`
+	DayOfMonth int32           `json:"day_of_month"`
+	NextRun    time.Time       `json:"next_run"`
+	EndDate    *time.Time      `json:"end_date"`
+	Active     bool            `json:"active"`
 }
 
 func (q *Queries) UpdateExpenseRecurring(ctx context.Context, arg UpdateExpenseRecurringParams) (ExpenseRecurring, error) {
