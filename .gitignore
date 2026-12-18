@@ -1,0 +1,61 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+build/
+.turbo/
+*.tsbuildinfo
+
+# Generated
+**/src/routeTree.gen.ts
+
+# Go
+apps/api/bin/
+apps/api/tmp/
+*.test
+*.out
+
+# Env
+.env
+.env.*
+!.env.example
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Coverage
+coverage/
+
+# Docker volumes (only if mounted locally — named volumes live in Docker)
+.docker-data/
+
+# Desktop renderer bundle
+apps/desktop/renderer/
+
+# Browser acceptance artifacts
+**/test-results/
+**/playwright-report/
+
+# Python deployment tooling
+__pycache__/
+
+# Local scratch
+.DS_Store
+playwright-report/
+test-results/

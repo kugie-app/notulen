@@ -1,0 +1,53 @@
+# Local services for Notulen. `make up` starts them; `make dev` runs the apps.
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: notulen-postgres
+    command: ["postgres", "-c", "wal_level=logical", "-c", "max_replication_slots=10", "-c", "max_wal_senders=10"]
+    environment:
+      POSTGRES_USER: notulen
+      POSTGRES_PASSWORD: notulen
+      POSTGRES_DB: notulen
+    ports: ["5441:5432"]
+    volumes: [notulen-postgres:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U notulen"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # ElectricSQL streams Postgres rows to the browser. Only the API talks to it;
+  # the browser goes through the API's /shapes proxy, which checks access.
+  electric:
+    image: electricsql/electric:latest
+    container_name: notulen-electric
+    environment:
+      DATABASE_URL: postgresql://notulen:notulen@postgres:5432/notulen?sslmode=disable
+      ELECTRIC_INSECURE: "true"
+      ELECTRIC_PORT: "3000"
+    ports: ["3010:3000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: notulen-mailpit
+    ports: ["1026:1025", "8026:8025"]
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: 1
+      MP_SMTP_AUTH_ALLOW_INSECURE: 1
+
+  # Stands in for Cloudflare R2 locally (any S3-compatible store works).
+  s3:
+    image: rustfs/rustfs:latest
+    container_name: notulen-s3
+    command: ["/data"]
+    environment:
+      RUSTFS_ACCESS_KEY: notulen
+      RUSTFS_SECRET_KEY: notulen-secret
+    ports: ["9010:9000"]
+    volumes: [notulen-s3:/data]
+
+volumes:
+  notulen-postgres:
+  notulen-s3:

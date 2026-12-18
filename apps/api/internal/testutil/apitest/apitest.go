@@ -1,0 +1,110 @@
+// Package apitest runs the full API router in-process for endpoint tests. Use
+// it from external test packages (package foo_test) to avoid import cycles.
+package apitest
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/kugie-app/notulen/apps/api/internal/app"
+	"github.com/kugie-app/notulen/apps/api/internal/auth"
+	"github.com/kugie-app/notulen/apps/api/internal/config"
+	"github.com/kugie-app/notulen/apps/api/internal/httpx"
+	_ "github.com/kugie-app/notulen/apps/api/internal/modules"
+	"github.com/kugie-app/notulen/apps/api/internal/testutil"
+)
+
+// Client is a signed-in API client bound to one business.
+type Client struct {
+	t          testing.TB
+	srv        *httptest.Server
+	http       *http.Client
+	csrf       string
+	BusinessID uuid.UUID
+	Deps       *app.Deps
+}
+
+// New starts the router, signs up a new user and business, and returns a client.
+func New(t testing.TB) *Client {
+	t.Helper()
+	pool := testutil.DB(t)
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.DatabaseURL = testutil.DSN()
+	d := &app.Deps{Pool: pool, Log: testutil.Logger(), Cfg: cfg}
+	srv := httptest.NewServer(httpx.NewRouter(d, auth.NewSessionManager(pool, false), httpx.Extra{}))
+	t.Cleanup(srv.Close)
+	jar, _ := cookiejar.New(nil)
+	c := &Client{t: t, srv: srv, http: &http.Client{Jar: jar}, Deps: d}
+	var tok struct {
+		CSRFToken string `json:"csrf_token"`
+	}
+	c.Do("GET", "/api/v1/auth/csrf", nil, &tok)
+	c.csrf = tok.CSRFToken
+	var su struct {
+		BusinessID uuid.UUID `json:"business_id"`
+	}
+	c.Do("POST", "/api/v1/auth/sign-up", map[string]any{
+		"email": fmt.Sprintf("api-%s@example.test", uuid.NewString()), "password": "supersecret123", "name": "Tester",
+		"business": map[string]string{"name": "Usaha Uji", "sells": "goods", "team_size": "2-10", "revenue_band": "<500jt"},
+	}, &su)
+	c.BusinessID = su.BusinessID
+	return c
+}
+
+// Do sends a request and decodes the JSON response into out (if not nil).
+// It fails the test on any status >= 400. Use Raw to inspect errors.
+func (c *Client) Do(method, path string, body any, out any) {
+	c.t.Helper()
+	status, data := c.Raw(method, path, body)
+	if status >= 400 {
+		c.t.Fatalf("%s %s: %d %s", method, path, status, data)
+	}
+	if out != nil && len(data) > 0 {
+		if err := json.Unmarshal(data, out); err != nil {
+			c.t.Fatalf("%s %s: decode: %v (%s)", method, path, err, data)
+		}
+	}
+}
+
+// Raw sends a request and returns status and body.
+func (c *Client) Raw(method, path string, body any) (int, []byte) {
+	c.t.Helper()
+	var rd io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			c.t.Fatal(err)
+		}
+		rd = bytes.NewReader(b)
+	}
+	req, err := http.NewRequest(method, c.srv.URL+path, rd)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-CSRF-Token", c.csrf)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, data
+}
+
+// B prefixes path with the business route: B("/accounts").
+func (c *Client) B(path string) string { return "/api/v1/businesses/" + c.BusinessID.String() + path }
+
+// URL is the test server base URL.
+func (c *Client) URL() string { return c.srv.URL }
