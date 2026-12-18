@@ -11,6 +11,7 @@ import (
 	_ "github.com/kugie-app/notulen/apps/api/internal/contacts"
 	_ "github.com/kugie-app/notulen/apps/api/internal/emailx"
 	_ "github.com/kugie-app/notulen/apps/api/internal/expenses"
+	_ "github.com/kugie-app/notulen/apps/api/internal/imports"
 	_ "github.com/kugie-app/notulen/apps/api/internal/inventory"
 	_ "github.com/kugie-app/notulen/apps/api/internal/items"
 	_ "github.com/kugie-app/notulen/apps/api/internal/ledger"

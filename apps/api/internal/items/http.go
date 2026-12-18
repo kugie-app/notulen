@@ -487,40 +487,49 @@ func (h *handlers) createItem(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx := r.Context()
 	var out ItemView
-	err := dbx.WithTx(ctx, h.d.Pool, func(tx pgx.Tx) error {
-		p, err := req.normalize(ctx, tx)
-		if err != nil {
-			return err
-		}
-		if p.Code == "" {
-			if p.Code, err = nextItemCode(ctx, tx); err != nil {
-				return err
-			}
-		}
-		it, err := sqlc.New(tx).InsertItem(ctx, sqlc.InsertItemParams{
-			BusinessID: p.BusinessID, Code: p.Code, Name: p.Name, Description: p.Description, Type: p.Type,
-			CategoryID: p.CategoryID, UnitID: p.UnitID, Sku: p.Sku, Barcode: p.Barcode, SellPrice: p.SellPrice,
-			BuyPrice: p.BuyPrice, SalesTaxID: p.SalesTaxID, PurchaseTaxID: p.PurchaseTaxID, CoretaxCode: p.CoretaxCode,
-			CoretaxKind: p.CoretaxKind, IncomeAccountID: p.IncomeAccountID, ExpenseAccountID: p.ExpenseAccountID,
-			InventoryAccountID: p.InventoryAccountID, CogsAccountID: p.CogsAccountID, CostingMethod: p.CostingMethod,
-			TrackStock: p.TrackStock, MinStock: p.MinStock,
-		})
-		if err != nil {
-			return taken(err, "item")
-		}
-		if err := saveUnits(ctx, tx, it.ID, req.Units); err != nil {
-			return err
-		}
-		if out, err = view(ctx, tx, it); err != nil {
-			return err
-		}
-		return audit.Record(ctx, tx, audit.Entry{Action: "create", Entity: "item", EntityID: it.ID, Summary: it.Code + " " + it.Name})
+	err := dbx.WithTx(ctx, h.d.Pool, func(tx pgx.Tx) (err error) {
+		out, err = Create(ctx, tx, req)
+		return err
 	})
 	if err != nil {
 		return err
 	}
 	httpjson.Created(w, out)
 	return nil
+}
+
+// Create validates req and creates an item (with its secondary units) for
+// the business in ctx, recording it in the audit trail. POST /items and the
+// importers use it.
+func Create(ctx context.Context, q dbx.Querier, req ItemReq) (ItemView, error) {
+	p, err := req.normalize(ctx, q)
+	if err != nil {
+		return ItemView{}, err
+	}
+	if p.Code == "" {
+		if p.Code, err = nextItemCode(ctx, q); err != nil {
+			return ItemView{}, err
+		}
+	}
+	it, err := sqlc.New(q).InsertItem(ctx, sqlc.InsertItemParams{
+		BusinessID: p.BusinessID, Code: p.Code, Name: p.Name, Description: p.Description, Type: p.Type,
+		CategoryID: p.CategoryID, UnitID: p.UnitID, Sku: p.Sku, Barcode: p.Barcode, SellPrice: p.SellPrice,
+		BuyPrice: p.BuyPrice, SalesTaxID: p.SalesTaxID, PurchaseTaxID: p.PurchaseTaxID, CoretaxCode: p.CoretaxCode,
+		CoretaxKind: p.CoretaxKind, IncomeAccountID: p.IncomeAccountID, ExpenseAccountID: p.ExpenseAccountID,
+		InventoryAccountID: p.InventoryAccountID, CogsAccountID: p.CogsAccountID, CostingMethod: p.CostingMethod,
+		TrackStock: p.TrackStock, MinStock: p.MinStock,
+	})
+	if err != nil {
+		return ItemView{}, taken(err, "item")
+	}
+	if err := saveUnits(ctx, q, it.ID, req.Units); err != nil {
+		return ItemView{}, err
+	}
+	out, err := view(ctx, q, it)
+	if err != nil {
+		return out, err
+	}
+	return out, audit.Record(ctx, q, audit.Entry{Action: "create", Entity: "item", EntityID: it.ID, Summary: it.Code + " " + it.Name})
 }
 
 func (h *handlers) updateItem(w http.ResponseWriter, r *http.Request) error {

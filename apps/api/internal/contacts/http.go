@@ -197,51 +197,58 @@ func (h *handlers) create(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	ctx := r.Context()
-	b := tenancy.From(ctx)
 	var c sqlc.Contact
-	err := dbx.WithTx(ctx, h.d.Pool, func(tx pgx.Tx) error {
-		if err := req.normalize(ctx, tx, b.ID); err != nil {
-			return err
-		}
-		if req.Code == "" {
-			prefix := "C"
-			switch {
-			case req.IsCustomer:
-			case req.IsSupplier:
-				prefix = "V"
-			default:
-				prefix = "E"
-			}
-			code, err := NextCode(ctx, tx, b.ID, prefix)
-			if err != nil {
-				return err
-			}
-			req.Code = code
-		}
-		p := req.params(b.ID)
-		var err error
-		c, err = sqlc.New(tx).InsertContact(ctx, sqlc.InsertContactParams{
-			BusinessID: p.BusinessID, Code: p.Code, Name: p.Name, Company: p.Company, IsCustomer: p.IsCustomer,
-			IsSupplier: p.IsSupplier, IsEmployee: p.IsEmployee, IsForeign: p.IsForeign, Emails: p.Emails, Phones: p.Phones,
-			BillingAddress: p.BillingAddress, BillingCity: p.BillingCity, BillingPostalCode: p.BillingPostalCode,
-			ShippingAddress: p.ShippingAddress, ShippingCity: p.ShippingCity, ShippingPostalCode: p.ShippingPostalCode,
-			TaxIDType: p.TaxIDType, TaxIDNumber: p.TaxIDNumber, TaxpayerName: p.TaxpayerName, Nitku: p.Nitku,
-			Nppkp: p.Nppkp, IsPkp: p.IsPkp, CountryCode: p.CountryCode, TaxAddressSame: p.TaxAddressSame,
-			TaxAddress: p.TaxAddress, PricesIncludeTax: p.PricesIncludeTax, SalesTransactionType: p.SalesTransactionType,
-			SalesTransactionCode: p.SalesTransactionCode, PurchaseTransactionType: p.PurchaseTransactionType,
-			PurchaseTransactionCode: p.PurchaseTransactionCode, PaymentTermsDays: p.PaymentTermsDays,
-			CreditLimit: p.CreditLimit, ArAccountID: p.ArAccountID, ApAccountID: p.ApAccountID, Notes: p.Notes,
-		})
-		if err != nil {
-			return codeTaken(err)
-		}
-		return audit.Record(ctx, tx, audit.Entry{Action: "create", Entity: "contact", EntityID: c.ID, Summary: c.Code + " " + c.Name})
+	err := dbx.WithTx(ctx, h.d.Pool, func(tx pgx.Tx) (err error) {
+		c, err = Create(ctx, tx, req)
+		return err
 	})
 	if err != nil {
 		return err
 	}
 	httpjson.Created(w, c)
 	return nil
+}
+
+// Create validates req and creates a contact for the business in ctx (an
+// automatic code when req.Code is empty), recording it in the audit trail.
+// POST /contacts and the importers use it.
+func Create(ctx context.Context, q dbx.Querier, req Request) (sqlc.Contact, error) {
+	b := tenancy.From(ctx)
+	if err := req.normalize(ctx, q, b.ID); err != nil {
+		return sqlc.Contact{}, err
+	}
+	if req.Code == "" {
+		prefix := "C"
+		switch {
+		case req.IsCustomer:
+		case req.IsSupplier:
+			prefix = "V"
+		default:
+			prefix = "E"
+		}
+		code, err := NextCode(ctx, q, b.ID, prefix)
+		if err != nil {
+			return sqlc.Contact{}, err
+		}
+		req.Code = code
+	}
+	p := req.params(b.ID)
+	c, err := sqlc.New(q).InsertContact(ctx, sqlc.InsertContactParams{
+		BusinessID: p.BusinessID, Code: p.Code, Name: p.Name, Company: p.Company, IsCustomer: p.IsCustomer,
+		IsSupplier: p.IsSupplier, IsEmployee: p.IsEmployee, IsForeign: p.IsForeign, Emails: p.Emails, Phones: p.Phones,
+		BillingAddress: p.BillingAddress, BillingCity: p.BillingCity, BillingPostalCode: p.BillingPostalCode,
+		ShippingAddress: p.ShippingAddress, ShippingCity: p.ShippingCity, ShippingPostalCode: p.ShippingPostalCode,
+		TaxIDType: p.TaxIDType, TaxIDNumber: p.TaxIDNumber, TaxpayerName: p.TaxpayerName, Nitku: p.Nitku,
+		Nppkp: p.Nppkp, IsPkp: p.IsPkp, CountryCode: p.CountryCode, TaxAddressSame: p.TaxAddressSame,
+		TaxAddress: p.TaxAddress, PricesIncludeTax: p.PricesIncludeTax, SalesTransactionType: p.SalesTransactionType,
+		SalesTransactionCode: p.SalesTransactionCode, PurchaseTransactionType: p.PurchaseTransactionType,
+		PurchaseTransactionCode: p.PurchaseTransactionCode, PaymentTermsDays: p.PaymentTermsDays,
+		CreditLimit: p.CreditLimit, ArAccountID: p.ArAccountID, ApAccountID: p.ApAccountID, Notes: p.Notes,
+	})
+	if err != nil {
+		return c, codeTaken(err)
+	}
+	return c, audit.Record(ctx, q, audit.Entry{Action: "create", Entity: "contact", EntityID: c.ID, Summary: c.Code + " " + c.Name})
 }
 
 func (h *handlers) update(w http.ResponseWriter, r *http.Request) error {
