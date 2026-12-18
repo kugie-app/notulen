@@ -15,6 +15,7 @@ export type Module =
   | 'settings'
   | 'users'
   | 'imports'
+  | 'backups'
 export type Action = 'view' | 'create' | 'edit' | 'delete'
 export type Grants = Partial<Record<Module, Action[]>>
 export type Role = 'owner' | 'admin' | 'accountant' | 'staff' | 'viewer'
@@ -233,8 +234,10 @@ export interface Member {
   id: string
   user_id: string
   role: Role
-  /** base64 of a JSON Grants override, or null (bytea column on the server) */
+  /** JSON Grants override (an object; older servers sent base64 bytes), or null. Read with decodeJsonBytes. */
   permissions: string | null
+  /** Days back this member may still record or change transactions; null = no limit. Owners are exempt. */
+  backdate_limit_days: number | null
   created_at: string
   email: string
   name: string
