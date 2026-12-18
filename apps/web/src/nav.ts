@@ -18,6 +18,8 @@ export interface NavEntry {
   module?: Module
   /** Active only on an exact path match (the dashboard). */
   exact?: boolean
+  /** A live count shown on the right of the entry ('actions': open "Perlu tindakan" items). */
+  count?: 'actions'
 }
 
 export interface NavGroup {
@@ -30,7 +32,7 @@ export const navGroups: NavGroup[] = [
   {
     items: [
       { to: '/b/$businessId', label: 'nav.dashboard', icon: 'ringkasan', exact: true },
-      { to: '/b/$businessId/actions', label: 'nav.actions', icon: 'tindakan' },
+      { to: '/b/$businessId/actions', label: 'nav.actions', icon: 'tindakan', count: 'actions' },
       { to: '/b/$businessId/contacts', label: 'nav.contacts', icon: 'kontak', module: 'contacts' },
     ],
   },
@@ -38,8 +40,21 @@ export const navGroups: NavGroup[] = [
     label: 'nav.section.transactions',
     items: [
       { to: '/b/$businessId/sales', label: 'nav.sales', icon: 'faktur', module: 'sales' },
-      { to: '/b/$businessId/purchases', label: 'nav.purchases', icon: 'tagihan', module: 'purchases' },
+      { to: '/b/$businessId/expenses', label: 'nav.expenses', icon: 'tagihan', module: 'expenses' },
       { to: '/b/$businessId/bank', label: 'nav.bank', icon: 'kas', module: 'bank' },
+    ],
+  },
+  {
+    label: 'nav.section.purchases',
+    items: [
+      { to: '/b/$businessId/purchases/orders', label: 'nav.purchases.orders', icon: 'penawaran', module: 'purchases' },
+      { to: '/b/$businessId/purchases/receipts', label: 'nav.purchases.receipts', icon: 'persediaan', module: 'purchases' },
+      { to: '/b/$businessId/purchases/bills', label: 'nav.purchases.bills', icon: 'tagihan', module: 'purchases' },
+      { to: '/b/$businessId/purchases/payments', label: 'nav.purchases.payments', icon: 'kas', module: 'purchases' },
+      { to: '/b/$businessId/purchases/deposits', label: 'nav.purchases.deposits', icon: 'faktur', module: 'purchases' },
+      { to: '/b/$businessId/purchases/returns', label: 'nav.purchases.returns', icon: 'rekonsiliasi', module: 'purchases' },
+      { to: '/b/$businessId/purchases/exchanges', label: 'nav.purchases.exchanges', icon: 'jurnal', module: 'purchases' },
+      { to: '/b/$businessId/purchases/withholdings', label: 'nav.purchases.withholdings', icon: 'pajak', module: 'purchases' },
     ],
   },
   {

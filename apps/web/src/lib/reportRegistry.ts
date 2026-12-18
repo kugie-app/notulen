@@ -64,6 +64,13 @@ export interface ReportEntry {
   adapt?: (json: unknown, ctx: AdaptContext) => Report
   /** Extra query parameters derived from the params (e.g. a start date for monthly columns). */
   extraQuery?: (p: ReportParams, ctx: { fiscalYearStart: number }) => Query
+  /** For endpoints with an id in the path (e.g. one bank account's statement): the path from the params. */
+  endpointFor?: (p: ReportParams) => string
+}
+
+/** The API path of an entry for the given params. */
+export function reportEndpoint(entry: ReportEntry, p: ReportParams): string {
+  return entry.endpointFor ? entry.endpointFor(p) : entry.endpoint
 }
 
 export type ReportGroup = 'finance' | 'assets' | 'inventory' | 'sales' | 'purchases' | 'bank'
@@ -340,6 +347,54 @@ export const REPORTS: ReportEntry[] = [
   },
   // Sales, purchases and bank reports: add entries here with group 'sales' | 'purchases' | 'bank'
   // once their endpoints answer an export.Report (see apps/web/README.md).
+  { key: 'ap-ageing', group: 'purchases', label: 'reports.apAgeing', description: 'reports.apAgeing.desc', module: 'purchases', endpoint: '/purchase-reports/ap-ageing', period: 'asOf' },
+  {
+    key: 'ap-ageing-detail',
+    group: 'purchases',
+    label: 'reports.apAgeingDetail',
+    description: 'reports.apAgeingDetail.desc',
+    module: 'purchases',
+    endpoint: '/purchase-reports/ap-ageing',
+    period: 'asOf',
+    extraQuery: () => ({ detail: '1' }),
+  },
+  { key: 'purchases-by-supplier', group: 'purchases', label: 'reports.purchasesBySupplier', description: 'reports.purchasesBySupplier.desc', module: 'purchases', endpoint: '/purchase-reports/purchases-by-supplier', period: 'range' },
+  { key: 'purchases-by-item', group: 'purchases', label: 'reports.purchasesByItem', description: 'reports.purchasesByItem.desc', module: 'purchases', endpoint: '/purchase-reports/purchases-by-item', period: 'range' },
+  { key: 'outstanding-purchase-orders', group: 'purchases', label: 'reports.outstandingOrders', description: 'reports.outstandingOrders.desc', module: 'purchases', endpoint: '/purchase-reports/outstanding-orders', period: 'none' },
+  { key: 'grni', group: 'purchases', label: 'reports.grni', description: 'reports.grni.desc', module: 'purchases', endpoint: '/purchase-reports/grni', period: 'asOf' },
+  { key: 'pph-withheld', group: 'purchases', label: 'reports.pphWithheld', description: 'reports.pphWithheld.desc', module: 'purchases', endpoint: '/purchase-reports/pph-withheld', period: 'range' },
+  {
+    key: 'expenses-by-account',
+    group: 'purchases',
+    label: 'reports.expensesByAccount',
+    description: 'reports.expensesByAccount.desc',
+    module: 'expenses',
+    endpoint: '/expenses/report',
+    period: 'range',
+    extraQuery: () => ({ group_by: 'account' }),
+  },
+  {
+    key: 'expenses-by-payee',
+    group: 'purchases',
+    label: 'reports.expensesByPayee',
+    description: 'reports.expensesByPayee.desc',
+    module: 'expenses',
+    endpoint: '/expenses/report',
+    period: 'range',
+    extraQuery: () => ({ group_by: 'payee' }),
+  },
+  {
+    key: 'bank-statement',
+    group: 'bank',
+    label: 'reports.bankStatement',
+    description: 'reports.bankStatement.desc',
+    module: 'bank',
+    endpoint: '/bank-accounts',
+    endpointFor: (p) => `/bank-accounts/${p.account_id ?? ''}/statement-report`,
+    period: 'range',
+    filters: ['account'],
+    requires: 'account',
+  },
 ]
 
 export function findReport(key: string): ReportEntry | undefined {

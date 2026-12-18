@@ -30,7 +30,7 @@ import { useItemOptions, useWarehouseOptions } from '../lib/inventory'
 import { useAccountOptions } from '../lib/ledger'
 import { useBusiness } from '../lib/queries'
 import { formatCell, indentPx, reportToCsv, rowClass, safeFileName, type Report, type ReportRow } from '../lib/report'
-import { buildQuery, withDefaults, type ReportEntry, type ReportParams } from '../lib/reportRegistry'
+import { buildQuery, reportEndpoint, withDefaults, type ReportEntry, type ReportParams } from '../lib/reportRegistry'
 
 const reportKey = (businessId: string, key: string, query: unknown) => ['biz', businessId, 'ledger', 'report', key, query] as const
 
@@ -49,7 +49,7 @@ export function ReportViewer({ businessId, entry, params, onParams }: { business
   const q = useQuery({
     queryKey: reportKey(businessId, entry.key, query),
     queryFn: async ({ signal }) => {
-      const json = await api.get<unknown>(biz(businessId, entry.endpoint), query, signal)
+      const json = await api.get<unknown>(biz(businessId, reportEndpoint(entry, p)), query, signal)
       return entry.adapt ? entry.adapt(json, { t, locale, business: business?.name ?? '', params: p }) : (json as Report)
     },
     enabled: !missing,
@@ -70,7 +70,7 @@ export function ReportViewer({ businessId, entry, params, onParams }: { business
             ]}
           />
         }
-        actions={<Downloads businessId={businessId} entry={entry} query={query} report={q.data} disabled={Boolean(missing) || !q.data} />}
+        actions={<Downloads businessId={businessId} entry={entry} path={reportEndpoint(entry, p)} query={query} report={q.data} disabled={Boolean(missing) || !q.data} />}
       />
       <PageContent>
         <Controls businessId={businessId} entry={entry} p={p} set={set} />
@@ -152,7 +152,7 @@ function WarehouseFilter({ businessId, value, onChange }: { businessId: string; 
   return <Select className="w-56" value={value ?? ''} onChange={onChange} options={[{ value: '', label: t('reports.allWarehouses') }, ...options]} />
 }
 
-function Downloads({ businessId, entry, query, report, disabled }: { businessId: string; entry: ReportEntry; query: Record<string, string | number | boolean | null | undefined>; report?: Report; disabled: boolean }) {
+function Downloads({ businessId, entry, path, query, report, disabled }: { businessId: string; entry: ReportEntry; path: string; query: Record<string, string | number | boolean | null | undefined>; report?: Report; disabled: boolean }) {
   const t = useT()
   const toast = useToast()
   const [busy, setBusy] = useState<string | null>(null)
@@ -163,7 +163,7 @@ function Downloads({ businessId, entry, query, report, disabled }: { businessId:
       if (entry.adapt) {
         if (report) saveBlob(new Blob(['\uFEFF' + reportToCsv(report)], { type: 'text/csv;charset=utf-8' }), `${safeFileName(report.file_name)}.csv`)
       } else {
-        await downloadReport(biz(businessId, entry.endpoint), query, f, report?.file_name)
+        await downloadReport(biz(businessId, path), query, f, report?.file_name)
       }
     } catch (e) {
       toast.show({ tone: 'error', title: t('reports.downloadFailed'), description: errorMessage(e, t) })

@@ -7,6 +7,10 @@ import { inventoryId } from './modules/inventory'
 import { assetsId } from './modules/assets'
 import { reportsId } from './modules/reports'
 import { platformId } from './modules/platform'
+import { purchasesId } from './modules/purchases'
+import { bankId } from './modules/bank'
+import { expensesId } from './modules/expenses'
+import { actionsId } from './modules/actions'
 
 export const id = {
   ...contactsId,
@@ -15,6 +19,10 @@ export const id = {
   ...assetsId,
   ...reportsId,
   ...platformId,
+  ...purchasesId,
+  ...bankId,
+  ...expensesId,
+  ...actionsId,
   "common.save": "Simpan",
   "common.cancel": "Batal",
   "common.close": "Tutup",
