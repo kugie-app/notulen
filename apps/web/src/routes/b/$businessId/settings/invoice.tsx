@@ -73,7 +73,7 @@ function InvoicePage() {
           </FieldRow>
           <Textarea label={t('settings.invoice.payment')} helper={t('settings.invoice.payment.help')} rows={3} value={s.payment_instructions ?? ''} onChange={(e) => set('payment_instructions', e.target.value)} />
           <Textarea label={t('settings.invoice.footer')} rows={2} value={s.footer_note ?? ''} onChange={(e) => set('footer_note', e.target.value)} />
-          <ToggleRow title={t('settings.invoice.showLogo')} control={<Switch checked={s.show_logo ?? true} onChange={(v) => set('show_logo', v)} disabled={!editable} label={t('settings.invoice.showLogo')} />} />
+          <ToggleRow title={t('settings.invoice.showLogo')} description={business?.logo_key ? undefined : t('settings.invoice.showLogo.none')} control={<Switch checked={s.show_logo ?? true} onChange={(v) => set('show_logo', v)} disabled={!editable} label={t('settings.invoice.showLogo')} />} />
           <ToggleRow
             title={
               <span className="flex items-center gap-2">

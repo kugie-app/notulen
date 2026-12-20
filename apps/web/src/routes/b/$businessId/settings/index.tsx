@@ -1,7 +1,8 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useT } from '@notulen/i18n'
 import { Button, DateInput, Divider, PageHeading, Select, Switch, Textarea, TextField } from '@notulen/ui'
+import { LogoField } from '../../../../components/LogoField'
 import { FieldRow, SettingsPage, SettingsSection, ToggleRow } from '../../../../components/Settings'
 import { api, biz } from '../../../../lib/api'
 import { dateOnly } from '../../../../lib/dates'
@@ -10,7 +11,11 @@ import { useSave } from '../../../../lib/mutation'
 import { qk, useBusiness } from '../../../../lib/queries'
 import type { BusinessProfile } from '../../../../lib/types'
 
-export const Route = createFileRoute('/b/$businessId/settings/')({ component: Profile })
+export const Route = createFileRoute('/b/$businessId/settings/')({
+  // ?logo=true (from the command palette) scrolls to the logo.
+  validateSearch: (s: Record<string, unknown>): { logo?: boolean } => ({ logo: s.logo === true || s.logo === 'true' ? true : undefined }),
+  component: Profile,
+})
 
 type Form = Pick<BusinessProfile, 'name' | 'legal_name' | 'npwp' | 'nitku' | 'is_pkp' | 'address' | 'city' | 'phone' | 'email' | 'fiscal_year_start' | 'locale'> & { pkp_since: string }
 
@@ -43,6 +48,11 @@ function Profile() {
   useEffect(() => {
     if (business) setF(toForm(business))
   }, [business])
+  const logoFocus = Route.useSearch().logo
+  const logoRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (logoFocus && f) logoRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [logoFocus, f])
   const save = useSave({
     mutationFn: (v: Form) => api.patch<BusinessProfile>(biz(businessId, '/'), { ...v, pkp_since: v.is_pkp && v.pkp_since ? v.pkp_since : null }),
     optimistic: { queryKey: () => qk.business(businessId), update: (old, v) => (old ? { ...(old as BusinessProfile), ...v, pkp_since: v.pkp_since || null } : old) },
@@ -61,6 +71,14 @@ function Profile() {
         subtitle={t('settings.profile.subtitle')}
         actions={editable && <Button label={t('common.save')} loading={save.isPending} onClick={() => save.mutate(f)} />}
       />
+      {business && (
+        <div ref={logoRef} className={logoFocus ? 'rounded-[12px] ring-2 ring-highlight ring-offset-8 ring-offset-surface' : undefined}>
+          <SettingsSection title={t('settings.logo')}>
+            <LogoField businessId={businessId} business={business} editable={editable} />
+          </SettingsSection>
+        </div>
+      )}
+      <Divider />
       <fieldset disabled={!editable} className="contents">
         <SettingsSection title={t('settings.profile.identity')}>
           <FieldRow>
