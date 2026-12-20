@@ -82,8 +82,9 @@ func TestMCPUploadPreviewCommitUndo(t *testing.T) {
 	if contacts() != 0 {
 		t.Fatal("preview created contacts")
 	}
-	imp = must("commit_import", map[string]any{"id": imp.ID}).(imports.Import)
-	if imp.Status != "committed" || contacts() != 2 {
+	res := must("commit_import", map[string]any{"id": imp.ID.String()}).(map[string]any)
+	imp = res["import"].(imports.Import)
+	if imp.Status != "committed" || contacts() != 2 || res["next"] != nil || imp.Summary.Entities["contact"].Created != 2 {
 		t.Fatalf("commit %s (%s), contacts %d", imp.Status, imp.Error, contacts())
 	}
 	imp = must("undo_import", map[string]any{"id": imp.ID}).(imports.Import)

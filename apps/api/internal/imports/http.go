@@ -340,13 +340,30 @@ func registerMCP() {
 			return RunPreview(ctx, d.Pool, in.ID)
 		}))
 	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "commit_import", Module: tenancy.ModImports, Action: tenancy.Create, Write: true,
-		Description: "Commit an uploaded import (run preview_import first). Rows imported before are skipped. Needs Notulen Pro."},
-		func(ctx context.Context, d *app.Deps, in mcpCommit) (Import, error) {
+		Description: "Commit an uploaded import (run preview_import first). Rows imported before are skipped. Waits up to 20 seconds for the import to finish and returns it committed (or failed, with the log); a longer import comes back running with next set: then poll get_import. Needs Notulen Pro."},
+		func(ctx context.Context, d *app.Deps, in mcpCommit) (map[string]any, error) {
 			var opts *Options
 			if in.OpeningDate != "" || in.From != "" || in.To != "" || in.SkipInvalid {
 				opts = &Options{OpeningDate: in.OpeningDate, From: in.From, To: in.To, SkipInvalid: in.SkipInvalid}
 			}
-			return StartCommit(ctx, d, in.ID, opts)
+			imp, err := StartCommit(ctx, d, in.ID, opts)
+			if err != nil {
+				return nil, err
+			}
+			imp, err = awaitCommit(ctx, d, imp, 20*time.Second)
+			if err != nil {
+				return nil, err
+			}
+			out := map[string]any{"import": imp}
+			switch imp.Status {
+			case "queued", "running":
+				out["next"] = "still " + imp.Status + ": call get_import with this id until it is committed or failed"
+			case "failed":
+				if log, err := Log(ctx, d.Pool, imp.ID); err == nil {
+					out["log"] = log
+				}
+			}
+			return out, nil
 		}))
 	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "undo_import", Module: tenancy.ModImports, Action: tenancy.Delete, Write: true,
 		Description: "Undo a committed import: void its documents, reverse its journals and remove the masters it created. Refused if anything it created was changed since. Needs Notulen Pro."},
@@ -357,6 +374,25 @@ func registerMCP() {
 			return Get(ctx, d.Pool, in.ID)
 		}))
 	registerUploadMCP()
+}
+
+// awaitCommit polls a queued import until the worker is done with it or the
+// wait runs out, so an agent sees the result rather than "queued".
+func awaitCommit(ctx context.Context, d *app.Deps, imp Import, wait time.Duration) (Import, error) {
+	deadline := time.Now().Add(wait)
+	for (imp.Status == "queued" || imp.Status == "running") && time.Now().Before(deadline) {
+		select {
+		case <-ctx.Done():
+			return imp, nil
+		case <-time.After(500 * time.Millisecond):
+		}
+		next, err := Get(ctx, d.Pool, imp.ID)
+		if err != nil {
+			return imp, err
+		}
+		imp = next
+	}
+	return imp, nil
 }
 
 type mcpImportID struct {
