@@ -448,11 +448,12 @@ func importContact(x *executor, r *Record, c *rc) (string, error) {
 	if _, ok := x.done("contact_opening_ar", key); ok {
 		return status, nil
 	}
-	inv := &sales.Invoice{Doc: sales.Doc{ContactID: id, Date: datex.Of(date), Reference: ref, Notes: "Saldo awal piutang (impor)",
+	inv := &sales.Invoice{Doc: sales.Doc{ContactID: id, Date: datex.Of(date), Number: c.str("opening_number"), Reference: ref, Notes: "Saldo awal piutang (impor)",
 		Lines: []sales.Line{{Description: strings.TrimSpace("Saldo awal piutang " + ref), Qty: decimal.NewFromInt(1), UnitPrice: opening, AccountID: &obe, TaxIDs: []uuid.UUID{}}}},
 		DueDate: due}
 	f := false
 	inv.PricesIncludeTax = &f
+	x.freeInvoiceNumber(r, inv)
 	if err := sales.SaveInvoice(x.ctx, x.q, inv); err != nil {
 		return "", err
 	}

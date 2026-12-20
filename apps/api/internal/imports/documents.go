@@ -189,11 +189,11 @@ func importSalesInvoice(x *executor, r *Record, c *rc) (string, error) {
 	if len(c.errs) > 0 {
 		return "", nil
 	}
-	inv := &sales.Invoice{Doc: sales.Doc{ContactID: h.contact, Date: datex.Of(h.date), Reference: c.str("number"), Notes: c.str("notes"),
-		PricesIncludeTax: h.inclTax, Discount: h.discount}, FakturNumber: c.str("faktur_number")}
-	if ref := c.str("reference"); ref != "" {
-		inv.Reference = strings.TrimSpace(inv.Reference + " " + ref)
-	}
+	// The invoice keeps the number it had in the source system, so customers
+	// and payments still find it; without one it gets the next Notulen number.
+	inv := &sales.Invoice{Doc: sales.Doc{ContactID: h.contact, Date: datex.Of(h.date), Number: c.str("number"), Reference: c.str("reference"),
+		Notes: c.str("notes"), PricesIncludeTax: h.inclTax, Discount: h.discount}, FakturNumber: c.str("faktur_number")}
+	x.freeInvoiceNumber(r, inv)
 	if !h.due.IsZero() {
 		inv.DueDate = datex.Of(h.due)
 	}
@@ -459,4 +459,24 @@ func importJournal(x *executor, r *Record, c *rc) (string, error) {
 		return "", err
 	}
 	return "created", x.record("journal", key, id)
+}
+
+// freeInvoiceNumber handles a source number already held by a void invoice
+// (an import undone and run again): the new invoice gets the next Notulen
+// number and keeps the source number as its reference, with a warning. A
+// number held by a live invoice is left for SaveInvoice to refuse.
+func (x *executor) freeInvoiceNumber(r *Record, inv *sales.Invoice) {
+	if inv.Number == "" {
+		return
+	}
+	var state string
+	err := x.q.QueryRow(x.ctx, `SELECT state FROM sales_invoices WHERE business_id = $1 AND number = $2`, x.biz.ID, inv.Number).Scan(&state)
+	if err != nil || state != "void" {
+		return
+	}
+	x.warn(r.ref("number"), "number_renumbered", "invoice "+strconvQuote(inv.Number)+" belongs to a void invoice; renumbered, with the original number as reference")
+	if inv.Reference != inv.Number && !strings.HasPrefix(inv.Reference, inv.Number+" ") {
+		inv.Reference = strings.TrimSpace(inv.Number + " " + inv.Reference)
+	}
+	inv.Number = ""
 }
