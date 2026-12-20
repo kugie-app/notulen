@@ -200,7 +200,6 @@ function Palette({ businessId, query, setQuery, onClose }: { businessId: string;
     queryFn: ({ signal }) => api.get<{ results: SearchResult[] }>(biz(businessId, '/search'), { q: deferred, limit: '5' }, signal),
     enabled: searchable,
     staleTime: 15_000,
-    placeholderData: (prev) => prev,
   })
   const saveLocale = useSave({
     mutationFn: (l: Locale) => api.patch<Me>('/auth/me', { name: me?.user.name ?? '', locale: l }),
@@ -266,7 +265,7 @@ function Palette({ businessId, query, setQuery, onClose }: { businessId: string;
       key: 'signout',
       group: 'actions',
       label: t('palette.action.signOut'),
-      words: `${both('palette.action.signOut')} logout`,
+      words: `${both('palette.action.signOut')} sign out`,
       run: async () => {
         onClose()
         await signOut(qc)
@@ -297,7 +296,8 @@ function Palette({ businessId, query, setQuery, onClose }: { businessId: string;
       // An empty query shows a short start: the sidebar pages, then actions.
       return scored.filter((x) => (x.c.group === 'goto' && x.c.key.startsWith('nav:')) || x.c.group === 'actions').map((x) => x.c)
     }
-    return scored.sort((a, b) => b.s - a.s).map((x) => x.c)
+    scored.sort((a, b) => b.s - a.s)
+    return scored.map((x) => x.c)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [commands, q])
 
@@ -317,12 +317,20 @@ function Palette({ businessId, query, setQuery, onClose }: { businessId: string;
   }, [search.data, searchable, grants, t])
 
   const groups: Array<{ group: Group; title: MessageKey; items: Command[]; cap: number }> = [
-    { group: 'results', title: 'palette.group.results', items: results, cap: 35 },
     { group: 'goto', title: 'palette.group.goto', items: staticHits.filter((c) => c.group === 'goto'), cap: words.length ? 8 : 12 },
     { group: 'create', title: 'palette.group.create', items: staticHits.filter((c) => c.group === 'create'), cap: 6 },
     { group: 'actions', title: 'palette.group.actions', items: staticHits.filter((c) => c.group === 'actions'), cap: 8 },
     { group: 'businesses', title: 'palette.group.businesses', items: staticHits.filter((c) => c.group === 'businesses'), cap: 6 },
   ]
+  if (words.length > 0) {
+    const best = (g: (typeof groups)[number]) => (g.items[0] ? rank(g.items[0], words) : 0)
+    groups.sort((a, b) => best(b) - best(a))
+  }
+  // Documents found in the books lead when nothing else matches by name (an
+  // invoice number), and follow the pages and actions otherwise.
+  const resultGroup = { group: 'results' as const, title: 'palette.group.results' as MessageKey, items: results, cap: 35 }
+  if (staticHits.length === 0) groups.unshift(resultGroup)
+  else groups.push(resultGroup)
   const loading = q.length >= 2 && (q !== deferred || search.isFetching)
   const total = groups.reduce((n, g) => n + Math.min(g.items.length, g.cap), 0)
 
