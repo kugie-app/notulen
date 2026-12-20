@@ -262,32 +262,67 @@ func (h *handlers) update(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	ctx := r.Context()
-	b := tenancy.From(ctx)
 	var c sqlc.Contact
-	err = dbx.WithTx(ctx, h.d.Pool, func(tx pgx.Tx) error {
-		cur, err := Get(ctx, tx, b.ID, id)
-		if err != nil {
-			return err
-		}
-		if err := req.normalize(ctx, tx, b.ID); err != nil {
-			return err
-		}
-		if req.Code == "" {
-			req.Code = cur.Code
-		}
-		p := req.params(b.ID)
-		p.ID = id
-		c, err = sqlc.New(tx).UpdateContact(ctx, p)
-		if err != nil {
-			return codeTaken(err)
-		}
-		return audit.Record(ctx, tx, audit.Entry{Action: "update", Entity: "contact", EntityID: c.ID, Summary: c.Code + " " + c.Name})
+	err = dbx.WithTx(ctx, h.d.Pool, func(tx pgx.Tx) (err error) {
+		c, err = Update(ctx, tx, id, req)
+		return err
 	})
 	if err != nil {
 		return err
 	}
 	httpjson.OK(w, c)
 	return nil
+}
+
+// Update replaces every field of contact id with req (PUT semantics: an
+// empty code keeps the current code), recording it in the audit trail.
+// PUT /contacts/{id} and the update_contact MCP tool use it.
+func Update(ctx context.Context, q dbx.Querier, id uuid.UUID, req Request) (sqlc.Contact, error) {
+	b := tenancy.From(ctx)
+	cur, err := Get(ctx, q, b.ID, id)
+	if err != nil {
+		return cur, err
+	}
+	if err := req.normalize(ctx, q, b.ID); err != nil {
+		return sqlc.Contact{}, err
+	}
+	if req.Code == "" {
+		req.Code = cur.Code
+	}
+	p := req.params(b.ID)
+	p.ID = id
+	c, err := sqlc.New(q).UpdateContact(ctx, p)
+	if err != nil {
+		return c, codeTaken(err)
+	}
+	return c, audit.Record(ctx, q, audit.Entry{Action: "update", Entity: "contact", EntityID: c.ID, Summary: c.Code + " " + c.Name})
+}
+
+// RequestFrom returns the Request that saves c unchanged, the base for a
+// partial update.
+func RequestFrom(c sqlc.Contact) Request {
+	same := c.TaxAddressSame
+	return Request{
+		Code: c.Code, Name: c.Name, Company: c.Company, IsCustomer: c.IsCustomer, IsSupplier: c.IsSupplier,
+		IsEmployee: c.IsEmployee, IsForeign: c.IsForeign, Emails: c.Emails, Phones: c.Phones,
+		BillingAddress: c.BillingAddress, BillingCity: c.BillingCity, BillingPostalCode: c.BillingPostalCode,
+		ShippingAddress: c.ShippingAddress, ShippingCity: c.ShippingCity, ShippingPostalCode: c.ShippingPostalCode,
+		NPPKP: c.Nppkp, IsPKP: c.IsPkp, CountryCode: c.CountryCode, TaxAddressSame: &same, TaxAddress: c.TaxAddress,
+		PricesIncludeTax: c.PricesIncludeTax, SalesTransactionType: c.SalesTransactionType,
+		SalesTransactionCode: c.SalesTransactionCode, PurchaseTransactionType: c.PurchaseTransactionType,
+		PurchaseTransactionCode: c.PurchaseTransactionCode, PaymentTermsDays: c.PaymentTermsDays,
+		CreditLimit: c.CreditLimit, ARAccountID: c.ArAccountID, APAccountID: c.ApAccountID, Notes: c.Notes,
+		IsArchived: c.IsArchived, TaxIdentity: TaxIdentity{TaxIDType: c.TaxIDType, TaxIDNumber: c.TaxIDNumber, TaxpayerName: c.TaxpayerName, NITKU: c.Nitku},
+	}
+}
+
+// List returns the contacts matching p with their AR/AP balances.
+func List(ctx context.Context, q dbx.Querier, p sqlc.ListContactsParams) ([]ListRow, error) {
+	rows, err := sqlc.New(q).ListContacts(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	return withBalances(ctx, q, p.BusinessID, rows)
 }
 
 func (h *handlers) list(w http.ResponseWriter, r *http.Request) error {
@@ -305,11 +340,7 @@ func (h *handlers) list(w http.ResponseWriter, r *http.Request) error {
 	if v := strings.TrimSpace(q.Get("q")); v != "" {
 		p.Search = &v
 	}
-	rows, err := sqlc.New(h.d.Pool).ListContacts(r.Context(), p)
-	if err != nil {
-		return err
-	}
-	out, err := withBalances(r.Context(), h.d.Pool, p.BusinessID, rows)
+	out, err := List(r.Context(), h.d.Pool, p)
 	if err != nil {
 		return err
 	}

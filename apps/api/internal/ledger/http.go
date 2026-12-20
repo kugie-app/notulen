@@ -112,7 +112,8 @@ func Balances(ctx context.Context, q dbx.Querier, businessID uuid.UUID, from *ti
 	return out, rows.Err()
 }
 
-type accountReq struct {
+// AccountRequest is the body of POST /accounts and PATCH /accounts/{id}.
+type AccountRequest struct {
 	Code              string     `json:"code"`
 	Name              string     `json:"name"`
 	NameEn            string     `json:"name_en"`
@@ -126,7 +127,7 @@ type accountReq struct {
 	IsArchived        bool       `json:"is_archived"`
 }
 
-func (a accountReq) validate() error {
+func (a AccountRequest) validate() error {
 	f := map[string]string{}
 	if strings.TrimSpace(a.Code) == "" {
 		f["code"] = "required"
@@ -144,28 +145,14 @@ func (a accountReq) validate() error {
 }
 
 func (h *handlers) createAccount(w http.ResponseWriter, r *http.Request) error {
-	var req accountReq
+	var req AccountRequest
 	if err := httpjson.Decode(r, &req); err != nil {
 		return err
 	}
-	if err := req.validate(); err != nil {
-		return err
-	}
-	b := tenancy.From(r.Context())
 	var a sqlc.Account
 	err := dbx.WithTx(r.Context(), h.d.Pool, func(tx pgx.Tx) (err error) {
-		a, err = sqlc.New(tx).InsertAccount(r.Context(), sqlc.InsertAccountParams{
-			BusinessID: b.ID, Code: strings.TrimSpace(req.Code), Name: strings.TrimSpace(req.Name), NameEn: req.NameEn,
-			Category: req.Category, ParentID: req.ParentID, IsHeader: req.IsHeader, Description: req.Description,
-			BankName: req.BankName, BankAccountNumber: req.BankAccountNumber, BankAccountHolder: req.BankAccountHolder,
-		})
-		if err != nil {
-			if dbx.IsUniqueViolation(err) {
-				return httpjson.Conflict("code_taken", "an account with this code already exists")
-			}
-			return err
-		}
-		return audit.Record(r.Context(), tx, audit.Entry{Action: "create", Entity: "account", EntityID: a.ID, Summary: a.Code + " " + a.Name})
+		a, err = CreateAccount(r.Context(), tx, req)
+		return err
 	})
 	if err != nil {
 		return err
@@ -174,50 +161,86 @@ func (h *handlers) createAccount(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// CreateAccount validates req and adds an account to the chart of the
+// business in ctx, recording it in the audit trail. IsArchived is ignored.
+func CreateAccount(ctx context.Context, q dbx.Querier, req AccountRequest) (sqlc.Account, error) {
+	if err := req.validate(); err != nil {
+		return sqlc.Account{}, err
+	}
+	b := tenancy.From(ctx)
+	a, err := sqlc.New(q).InsertAccount(ctx, sqlc.InsertAccountParams{
+		BusinessID: b.ID, Code: strings.TrimSpace(req.Code), Name: strings.TrimSpace(req.Name), NameEn: req.NameEn,
+		Category: req.Category, ParentID: req.ParentID, IsHeader: req.IsHeader, Description: req.Description,
+		BankName: req.BankName, BankAccountNumber: req.BankAccountNumber, BankAccountHolder: req.BankAccountHolder,
+	})
+	if err != nil {
+		if dbx.IsUniqueViolation(err) {
+			return a, httpjson.Conflict("code_taken", "an account with this code already exists")
+		}
+		return a, err
+	}
+	return a, audit.Record(ctx, q, audit.Entry{Action: "create", Entity: "account", EntityID: a.ID, Summary: a.Code + " " + a.Name})
+}
+
 func (h *handlers) updateAccount(w http.ResponseWriter, r *http.Request) error {
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
 		return httpjson.ErrNotFound
 	}
-	var req accountReq
+	var req AccountRequest
 	if err := httpjson.Decode(r, &req); err != nil {
 		return err
 	}
-	b := tenancy.From(r.Context())
 	var a sqlc.Account
-	err = dbx.WithTx(r.Context(), h.d.Pool, func(tx pgx.Tx) error {
-		q := sqlc.New(tx)
-		cur, err := q.GetAccount(r.Context(), sqlc.GetAccountParams{BusinessID: b.ID, ID: id})
-		if err != nil {
-			return httpjson.ErrNotFound
-		}
-		// The category can't change once set: it would silently move history
-		// between report sections.
-		req.Category = cur.Category
-		if err := req.validate(); err != nil {
-			return err
-		}
-		if req.ParentID != nil && *req.ParentID == id {
-			return httpjson.Invalid(map[string]string{"parent_id": "self_parent"})
-		}
-		a, err = q.UpdateAccount(r.Context(), sqlc.UpdateAccountParams{
-			BusinessID: b.ID, ID: id, Code: strings.TrimSpace(req.Code), Name: strings.TrimSpace(req.Name), NameEn: req.NameEn,
-			ParentID: req.ParentID, IsHeader: req.IsHeader, Description: req.Description, BankName: req.BankName,
-			BankAccountNumber: req.BankAccountNumber, BankAccountHolder: req.BankAccountHolder, IsArchived: req.IsArchived,
-		})
-		if err != nil {
-			if dbx.IsUniqueViolation(err) {
-				return httpjson.Conflict("code_taken", "an account with this code already exists")
-			}
-			return err
-		}
-		return audit.Record(r.Context(), tx, audit.Entry{Action: "update", Entity: "account", EntityID: a.ID, Summary: a.Code + " " + a.Name})
+	err = dbx.WithTx(r.Context(), h.d.Pool, func(tx pgx.Tx) (err error) {
+		a, err = UpdateAccount(r.Context(), tx, id, req)
+		return err
 	})
 	if err != nil {
 		return err
 	}
 	httpjson.OK(w, a)
 	return nil
+}
+
+// UpdateAccount replaces every field of account id with req (the category
+// is kept: it can't change once set), recording it in the audit trail.
+func UpdateAccount(ctx context.Context, q dbx.Querier, id uuid.UUID, req AccountRequest) (sqlc.Account, error) {
+	b := tenancy.From(ctx)
+	qs := sqlc.New(q)
+	cur, err := qs.GetAccount(ctx, sqlc.GetAccountParams{BusinessID: b.ID, ID: id})
+	if err != nil {
+		return cur, httpjson.ErrNotFound
+	}
+	// The category can't change once set: it would silently move history
+	// between report sections.
+	req.Category = cur.Category
+	if err := req.validate(); err != nil {
+		return sqlc.Account{}, err
+	}
+	if req.ParentID != nil && *req.ParentID == id {
+		return sqlc.Account{}, httpjson.Invalid(map[string]string{"parent_id": "self_parent"})
+	}
+	a, err := qs.UpdateAccount(ctx, sqlc.UpdateAccountParams{
+		BusinessID: b.ID, ID: id, Code: strings.TrimSpace(req.Code), Name: strings.TrimSpace(req.Name), NameEn: req.NameEn,
+		ParentID: req.ParentID, IsHeader: req.IsHeader, Description: req.Description, BankName: req.BankName,
+		BankAccountNumber: req.BankAccountNumber, BankAccountHolder: req.BankAccountHolder, IsArchived: req.IsArchived,
+	})
+	if err != nil {
+		if dbx.IsUniqueViolation(err) {
+			return a, httpjson.Conflict("code_taken", "an account with this code already exists")
+		}
+		return a, err
+	}
+	return a, audit.Record(ctx, q, audit.Entry{Action: "update", Entity: "account", EntityID: a.ID, Summary: a.Code + " " + a.Name})
+}
+
+// AccountRequestFrom returns the request that saves a unchanged, the base
+// for a partial update.
+func AccountRequestFrom(a sqlc.Account) AccountRequest {
+	return AccountRequest{Code: a.Code, Name: a.Name, NameEn: a.NameEn, Category: a.Category, ParentID: a.ParentID,
+		IsHeader: a.IsHeader, Description: a.Description, BankName: a.BankName, BankAccountNumber: a.BankAccountNumber,
+		BankAccountHolder: a.BankAccountHolder, IsArchived: a.IsArchived}
 }
 
 func (h *handlers) deleteAccount(w http.ResponseWriter, r *http.Request) error {
@@ -520,36 +543,47 @@ func (h *handlers) setOpening(w http.ResponseWriter, r *http.Request) error {
 	if err := tenancy.CheckLockDate(r.Context(), date); err != nil {
 		return err
 	}
-	b := tenancy.From(r.Context())
-	src := OpeningBalanceSource(b.ID)
-	var id uuid.UUID
 	err = dbx.WithTx(r.Context(), h.d.Pool, func(tx pgx.Tx) error {
-		lines := make([]Line, 0, len(req.Lines)+1)
-		for _, l := range req.Lines {
-			lines = append(lines, Line{AccountID: l.AccountID, Debit: l.Debit, Credit: l.Credit, ContactID: l.ContactID, Description: "Saldo awal"})
-		}
-		lines = Normalize(lines)
-		if err := checkAccounts(r.Context(), tx, lines); err != nil {
-			return err
-		}
-		d, c := Totals(lines)
-		if diff := d.Sub(c); !diff.IsZero() {
-			obe, err := Mapped(r.Context(), tx, "opening_balance_equity")
-			if err != nil {
-				return err
-			}
-			lines = append(lines, Line{AccountID: obe, Credit: diff, Description: "Ekuitas saldo awal"})
-		}
-		id, err = Repost(r.Context(), tx, Entry{Date: date, SourceType: "opening_balance", SourceID: &src, Memo: "Saldo awal", Lines: lines})
-		if err != nil {
-			return err
-		}
-		return audit.Record(r.Context(), tx, audit.Entry{Action: "update", Entity: "opening_balance", EntityID: id, Summary: date.Format("2006-01-02")})
+		_, err := SetOpeningBalances(r.Context(), tx, date, req.Lines)
+		return err
 	})
 	if err != nil {
 		return err
 	}
 	return h.getOpening(w, r)
+}
+
+// SetOpeningBalances replaces the business's opening balances with one
+// entry (source_type opening_balance) dated date holding lines; any earlier
+// opening entry is reversed. A debit/credit difference goes to Opening
+// Balance Equity. It returns the new entry id.
+func SetOpeningBalances(ctx context.Context, q dbx.Querier, date time.Time, req []JournalLineReq) (uuid.UUID, error) {
+	if err := tenancy.CheckLockDate(ctx, date); err != nil {
+		return uuid.Nil, err
+	}
+	b := tenancy.From(ctx)
+	src := OpeningBalanceSource(b.ID)
+	lines := make([]Line, 0, len(req)+1)
+	for _, l := range req {
+		lines = append(lines, Line{AccountID: l.AccountID, Debit: l.Debit, Credit: l.Credit, ContactID: l.ContactID, Description: "Saldo awal"})
+	}
+	lines = Normalize(lines)
+	if err := checkAccounts(ctx, q, lines); err != nil {
+		return uuid.Nil, err
+	}
+	d, c := Totals(lines)
+	if diff := d.Sub(c); !diff.IsZero() {
+		obe, err := Mapped(ctx, q, "opening_balance_equity")
+		if err != nil {
+			return uuid.Nil, err
+		}
+		lines = append(lines, Line{AccountID: obe, Credit: diff, Description: "Ekuitas saldo awal"})
+	}
+	id, err := Repost(ctx, q, Entry{Date: date, SourceType: "opening_balance", SourceID: &src, Memo: "Saldo awal", Lines: lines})
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return id, audit.Record(ctx, q, audit.Entry{Action: "update", Entity: "opening_balance", EntityID: id, Summary: date.Format("2006-01-02")})
 }
 
 func (h *handlers) listYearCloses(w http.ResponseWriter, r *http.Request) error {

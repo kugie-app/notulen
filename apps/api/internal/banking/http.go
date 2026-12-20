@@ -2,6 +2,7 @@ package banking
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -267,7 +268,7 @@ func (h *handlers) bookLines(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (h *handlers) formats(w http.ResponseWriter, r *http.Request) error {
-	httpjson.OK(w, map[string]any{"formats": append([]string{"auto"}, append(statement.Formats, "custom")...), "profiles": statement.Profiles})
+	httpjson.OK(w, StatementFormats())
 	return nil
 }
 
@@ -276,7 +277,6 @@ func (h *handlers) importStatement(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return err
 	}
-	b := tenancy.From(r.Context())
 	r.Body = http.MaxBytesReader(w, r.Body, MaxStatementBytes+1<<20)
 	file, hdr, err := r.FormFile("file")
 	if err != nil {
@@ -312,46 +312,60 @@ func (h *handlers) importStatement(w http.ResponseWriter, r *http.Request) error
 		httpjson.OK(w, prev)
 		return nil
 	}
-	// Keep the original file in object storage when it is configured.
-	var key string
-	if h.d.Files != nil {
-		biz, err := sqlc.New(h.d.Pool).GetBusiness(r.Context(), b.ID)
-		if err != nil {
-			return err
-		}
-		if biz.StorageUsedBytes+int64(len(data)) <= plans.For(h.d.Cfg, b).StorageBytes {
-			key = fmt.Sprintf("b/%s/%s/%s", b.ID, uuid.NewString(), safeName(in.FileName))
-			ct := contentType(hdr.Header.Get("Content-Type"))
-			if _, err := h.d.Files.Put(r.Context(), key, bytes.NewReader(data), int64(len(data)), ct); err != nil {
-				return err
-			}
-		}
-	}
-	var res ImportResult
-	err = h.tx(r, func(tx pgx.Tx) error {
-		if key != "" {
-			q := sqlc.New(tx)
-			att, err := q.CreateAttachment(r.Context(), sqlc.CreateAttachmentParams{BusinessID: b.ID, ObjectKey: key, FileName: in.FileName,
-				ContentType: contentType(hdr.Header.Get("Content-Type")), SizeBytes: int64(len(data)), Entity: "bank_statement_import", EntityID: &id, UploadedBy: &b.UserID})
-			if err != nil {
-				return err
-			}
-			if _, err := q.AddStorageUsed(r.Context(), sqlc.AddStorageUsedParams{ID: b.ID, StorageUsedBytes: int64(len(data))}); err != nil {
-				return err
-			}
-			in.AttachmentID = &att.ID
-		}
-		res, err = Import(r.Context(), tx, in)
-		return err
-	})
+	res, err := ImportStatement(r.Context(), h.d, in, hdr.Header.Get("Content-Type"))
 	if err != nil {
-		if key != "" {
-			_ = h.d.Files.Delete(r.Context(), key)
-		}
 		return err
 	}
 	httpjson.Created(w, res)
 	return nil
+}
+
+// ImportStatement imports a statement file into a bank account for the
+// business in ctx, as POST /bank-accounts/{id}/statement-imports does: the
+// original file is kept as an attachment in object storage when storage is
+// configured and the plan's quota allows, then the lines are stored in one
+// transaction (audited by Import). contentType is the file's MIME type.
+func ImportStatement(ctx context.Context, d *app.Deps, in ImportInput, contentType string) (ImportResult, error) {
+	b := tenancy.From(ctx)
+	ct := contentTypeOr(contentType)
+	var key string
+	if d.Files != nil {
+		biz, err := sqlc.New(d.Pool).GetBusiness(ctx, b.ID)
+		if err != nil {
+			return ImportResult{}, err
+		}
+		if biz.StorageUsedBytes+int64(len(in.Data)) <= plans.For(d.Cfg, b).StorageBytes {
+			key = fmt.Sprintf("b/%s/%s/%s", b.ID, uuid.NewString(), safeName(in.FileName))
+			if _, err := d.Files.Put(ctx, key, bytes.NewReader(in.Data), int64(len(in.Data)), ct); err != nil {
+				return ImportResult{}, err
+			}
+		}
+	}
+	var res ImportResult
+	err := dbx.WithTx(ctx, d.Pool, func(tx pgx.Tx) error {
+		if key != "" {
+			q := sqlc.New(tx)
+			att, err := q.CreateAttachment(ctx, sqlc.CreateAttachmentParams{BusinessID: b.ID, ObjectKey: key, FileName: in.FileName,
+				ContentType: ct, SizeBytes: int64(len(in.Data)), Entity: "bank_statement_import", EntityID: &in.AccountID, UploadedBy: &b.UserID})
+			if err != nil {
+				return err
+			}
+			if _, err := q.AddStorageUsed(ctx, sqlc.AddStorageUsedParams{ID: b.ID, StorageUsedBytes: int64(len(in.Data))}); err != nil {
+				return err
+			}
+			in.AttachmentID = &att.ID
+		}
+		var err error
+		res, err = Import(ctx, tx, in)
+		return err
+	})
+	if err != nil {
+		if key != "" {
+			_ = d.Files.Delete(ctx, key)
+		}
+		return res, err
+	}
+	return res, nil
 }
 
 func safeName(n string) string {
@@ -854,7 +868,7 @@ func (h *handlers) undoReconciliation(w http.ResponseWriter, r *http.Request) er
 	return nil
 }
 
-func contentType(ct string) string {
+func contentTypeOr(ct string) string {
 	if ct == "" {
 		return "application/octet-stream"
 	}

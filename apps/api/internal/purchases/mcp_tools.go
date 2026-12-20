@@ -33,6 +33,12 @@ func init() {
 		Description: "Record a supplier bill and post it to the books. Lines are either an item (item_id, qty, unit_price) or an account (account_id or account_code, unit_price) with optional tax codes such as PPN12 or PPH23-KONSULTAN. Needs Notulen Pro."}, mcpCreateBill))
 	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "record_bill_payment", Module: tenancy.ModPurchases, Action: tenancy.Create, Write: true,
 		Description: "Pay one supplier bill (fully by default, or a given amount) from a cash or bank account (account_id or account_code). Needs Notulen Pro."}, mcpRecordPayment))
+	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "void_bill", Module: tenancy.ModPurchases, Action: tenancy.Delete, Write: true,
+		Description: "Void a supplier bill by id or number: reverses its journal, stock and PPh withheld. Refused (bill_has_payments) while payments, " +
+			"down payment applications or returns exist on it; void those first. Refused in a locked period. Needs Notulen Pro."}, mcpVoidBill))
+	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "void_bill_payment", Module: tenancy.ModPurchases, Action: tenancy.Delete, Write: true,
+		Description: "Void a supplier bill payment by id or number: reverses its journal (and any giro clearing) and reopens the bills it paid. " +
+			"Refused when its overpayment credit was already applied, and in a locked period. Needs Notulen Pro."}, mcpVoidPayment))
 }
 
 func mcpDate(field, v string, def time.Time) (time.Time, error) {
@@ -321,4 +327,64 @@ func mcpRecordPayment(ctx context.Context, d *app.Deps, in mcpPaymentIn) (Paymen
 		return Payment{}, err
 	}
 	return GetPayment(ctx, d.Pool, p.ID)
+}
+
+type mcpDocRef struct {
+	ID     string `json:"id,omitempty" jsonschema:"Document id"`
+	Number string `json:"number,omitempty" jsonschema:"Document number, if id is not known"`
+}
+
+// paymentIDByNumber resolves a supplier payment by id or number.
+func paymentIDByNumber(ctx context.Context, q dbx.Querier, id, number string) (uuid.UUID, error) {
+	if strings.TrimSpace(id) != "" {
+		u, err := uuid.Parse(strings.TrimSpace(id))
+		if err != nil {
+			return u, httpjson.Invalid(map[string]string{"id": "invalid"})
+		}
+		return u, nil
+	}
+	if strings.TrimSpace(number) == "" {
+		return uuid.Nil, httpjson.Invalid(map[string]string{"id": "required"})
+	}
+	var u uuid.UUID
+	err := q.QueryRow(ctx, `SELECT id FROM purchase_payments WHERE business_id = $1 AND number = $2`, tenancy.From(ctx).ID, strings.TrimSpace(number)).Scan(&u)
+	if dbx.IsNoRows(err) {
+		return u, httpjson.ErrNotFound
+	}
+	return u, err
+}
+
+// The void tools run the same service functions as the HTTP void handlers
+// (h.void: one transaction around VoidBill / VoidPayment, which own the
+// lock-date check, the void rules and the audit entry).
+
+func mcpVoidBill(ctx context.Context, d *app.Deps, in mcpDocRef) (Bill, error) {
+	if strings.TrimSpace(in.ID) == "" && strings.TrimSpace(in.Number) == "" {
+		return Bill{}, httpjson.Invalid(map[string]string{"id": "required"})
+	}
+	var id uuid.UUID
+	err := dbx.WithTx(ctx, d.Pool, func(tx pgx.Tx) (err error) {
+		if id, err = billIDByNumber(ctx, tx, strings.TrimSpace(in.ID), in.Number); err != nil {
+			return err
+		}
+		return VoidBill(ctx, tx, id)
+	})
+	if err != nil {
+		return Bill{}, err
+	}
+	return GetBill(ctx, d.Pool, id)
+}
+
+func mcpVoidPayment(ctx context.Context, d *app.Deps, in mcpDocRef) (Payment, error) {
+	var id uuid.UUID
+	err := dbx.WithTx(ctx, d.Pool, func(tx pgx.Tx) (err error) {
+		if id, err = paymentIDByNumber(ctx, tx, in.ID, in.Number); err != nil {
+			return err
+		}
+		return VoidPayment(ctx, tx, id)
+	})
+	if err != nil {
+		return Payment{}, err
+	}
+	return GetPayment(ctx, d.Pool, id)
 }
