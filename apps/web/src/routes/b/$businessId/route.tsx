@@ -3,7 +3,8 @@ import { createFileRoute, Link, Outlet, redirect, useNavigate } from '@tanstack/
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { useLocale, useT } from '@notulen/i18n'
-import { AppSidebar, Button, Dialog, NavIcon, NavItem, NavSection, ProNudge, SearchField, WorkspaceHeader } from '@notulen/ui'
+import { AppSidebar, Button, Dialog, NavIcon, NavItem, NavSection, ProNudge, SearchButton, WorkspaceHeader } from '@notulen/ui'
+import { CommandPalette, isMac, usePaletteShortcut } from '../../../components/CommandPalette'
 import { BusinessFields, emptyBusiness, type NewBusiness } from '../../../components/BusinessFields'
 import { navGroups } from '../../../nav'
 import { useActions } from '../../../lib/actions'
@@ -40,6 +41,7 @@ function Shell() {
   const { locale, setLocale } = useLocale()
   const grants = business?.grants
   const openActions = useActions(businessId).data?.length
+  const [palette, setPalette] = usePaletteShortcut()
 
   // The account's saved language wins when it loads (it is changed in Pengaturan → Akun saya).
   const synced = useRef<string | null>(null)
@@ -55,7 +57,7 @@ function Shell() {
     <div className="flex h-screen overflow-hidden bg-surface">
       <AppSidebar
         workspace={<BusinessSwitcher businessId={businessId} />}
-        search={<SearchField size="sm" placeholder={t('nav.search')} aria-label={t('nav.search')} />}
+        search={<SearchButton label={t('nav.search')} shortcut={isMac ? '⌘K' : 'Ctrl K'} onClick={() => setPalette(true)} />}
         proNudge={
           business && !business.is_pro && can(grants, 'settings') ? (
             <ProNudge
@@ -108,6 +110,7 @@ function Shell() {
         <LedgerSync businessId={businessId} enabled={can(grants, 'ledger')} />
         <Outlet />
       </main>
+      <CommandPalette businessId={businessId} open={palette} onClose={() => setPalette(false)} />
     </div>
   )
 }
@@ -146,7 +149,7 @@ function BusinessSwitcher({ businessId }: { businessId: string }) {
     <>
       <Menu>
         <MenuButton className="w-full rounded-[6px] outline-none hover:bg-raised/60 data-[open]:bg-raised/60">
-          <WorkspaceHeader name={business?.name ?? '…'} plan={planLabel} />
+          <WorkspaceHeader name={business?.name ?? '…'} plan={planLabel} logo={business?.logo_url} />
         </MenuButton>
         <MenuItems anchor="bottom start" className="z-50 flex w-[232px] flex-col rounded-[10px] border border-border bg-surface p-1.5 font-sans shadow-[var(--shadow-pop)] outline-none [--anchor-gap:4px]">
           <p className="px-2.5 pt-1.5 pb-1 text-[11px] font-medium tracking-[0.04em] text-ink-faint uppercase">{t('switcher.businesses')}</p>

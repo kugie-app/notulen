@@ -13,6 +13,7 @@ import { salesEn } from './modules/sales'
 import { vatEn } from './modules/vat'
 import { dataioEn } from './modules/dataio'
 import { oauthEn } from './modules/oauth'
+import { paletteEn } from './modules/palette'
 
 // English messages. Same keys as id.ts.
 
@@ -31,6 +32,7 @@ export const en: Record<keyof typeof idMessages, string> = {
   ...vatEn,
   ...dataioEn,
   ...oauthEn,
+  ...paletteEn,
   "common.save": "Save",
   "common.cancel": "Cancel",
   "common.close": "Close",
@@ -403,6 +405,9 @@ export const en: Record<keyof typeof idMessages, string> = {
   "opening.date": "Opening balance date",
   "opening.date.help": "Usually the month end before you start.",
   "opening.toEquity": "To opening balance equity",
+  "opening.documents": "Opening invoices and bills",
+  "opening.documents.help": "Customer receivables and supplier payables kept per document, so they can be paid and show in ageing. Saved as they are with the opening balances.",
+  "opening.documents.balance": "{amount} left",
   "opening.saved": "Opening balances saved",
   "periods.subtitle": "Lock periods you have reported and close the books at year end.",
   "periods.lock.title": "Lock date",
@@ -457,6 +462,20 @@ export const en: Record<keyof typeof idMessages, string> = {
   "settings.invoice.payment": "Payment instructions",
   "settings.invoice.payment.help": "e.g. the bank account to transfer to.",
   "settings.invoice.footer": "Footer note",
+  "settings.logo": "Logo",
+  "settings.logo.help": "PNG or JPG, up to 1 MB. Shown on invoices, PDFs and the public invoice page.",
+  "settings.logo.upload": "Upload logo",
+  "settings.logo.replace": "Replace logo",
+  "settings.logo.remove": "Remove",
+  "settings.logo.drop": "Drop the image here",
+  "settings.logo.saved": "Logo saved",
+  "settings.logo.removed": "Logo removed",
+  "settings.invoice.showLogo.none": "No logo yet. Upload one in Business profile.",
+  "error.not_png_or_jpeg": "Choose a PNG or JPG image.",
+  "error.bad_dimensions": "The image must be 16 to 4000 pixels a side.",
+  "error.too_large_or_missing": "Choose an image of at most 1 MB.",
+  "error.number_taken": "This number is already used.",
+  "error.opening_document_paid": "This opening document has been paid; void its payments first.",
   "settings.invoice.showLogo": "Show logo on invoices",
   "settings.invoice.hideBranding": "Hide \"Made with Notulen\"",
   "settings.invoice.hideBranding.help": "Invoices carry only your brand.",

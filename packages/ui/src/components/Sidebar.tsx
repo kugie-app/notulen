@@ -78,11 +78,32 @@ export function SearchField({ size = 'md', shortcut = '⌘K', className, ...rest
   )
 }
 
+/** The sidebar's search: looks like SearchField, opens the command palette. */
+export function SearchButton({ label, shortcut = '⌘K', onClick, className }: { label: ReactNode; shortcut?: string; onClick: () => void; className?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cx(
+        'flex h-8 w-full items-center gap-2 rounded-[6px] border border-border bg-surface px-2.5 text-left font-sans hover:border-border-strong focus-visible:border-carbon focus-visible:outline-none',
+        className,
+      )}
+    >
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden>
+        <circle cx="7" cy="7" r="4.5" stroke="#8B909A" strokeWidth="1.5" />
+        <path d="M10.5 10.5L13 13" stroke="#8B909A" strokeWidth="1.5" strokeLinecap="round" />
+      </svg>
+      <span className="min-w-0 flex-1 truncate text-[13px] text-ink-faint">{label}</span>
+      <span className="rounded-[4px] px-1.5 py-0.5 font-mono text-[11px] text-ink-dim">{shortcut}</span>
+    </button>
+  )
+}
+
 /** The workspace header at the top of the sidebar: mark, business name, plan and the switch chevron. */
-export function WorkspaceHeader({ name, plan, className }: { name: ReactNode; plan?: ReactNode; className?: string }) {
+export function WorkspaceHeader({ name, plan, logo, className }: { name: ReactNode; plan?: ReactNode; logo?: string; className?: string }) {
   return (
     <div className={cx('flex w-full items-center gap-2.5 rounded-[6px] px-2 py-1 text-left font-sans', className)}>
-      <NotulenMark size={22} />
+      {logo ? <img src={logo} alt="" className="size-[22px] shrink-0 rounded-[5px] object-contain" /> : <NotulenMark size={22} />}
       <div className="flex min-w-0 flex-1 flex-col">
         <p className="truncate text-[14px] font-semibold text-ink">{name}</p>
         {plan && <p className="truncate text-[12px] text-ink-faint">{plan}</p>}
