@@ -3,6 +3,7 @@ package sales
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -117,7 +118,11 @@ func (h *handlers) loadBrand(ctx context.Context, q dbx.Querier) (brand, sqlc.Bu
 	}
 	br := brand{Name: biz.Name, Legal: biz.LegalName, NPWP: biz.Npwp}
 	br.Address = strings.TrimSpace(strings.Trim(biz.Address+", "+biz.City, ", "))
-	if biz.LogoKey != "" && h.d.Files != nil {
+	var settings struct {
+		ShowLogo *bool `json:"show_logo"`
+	}
+	_ = json.Unmarshal(biz.InvoiceSettings, &settings)
+	if biz.LogoKey != "" && h.d.Files != nil && (settings.ShowLogo == nil || *settings.ShowLogo) {
 		lower := strings.ToLower(biz.LogoKey)
 		typ := ""
 		switch {

@@ -30,7 +30,7 @@ import (
 func init() {
 	app.Register(app.Module{Name: "mcp", Mount: Mount, User: MountConsent})
 	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "get_business",
-		Description: "The business this connection works in: name, tax identity (NPWP, PKP), plan and its limits, lock date, fiscal year, and your role and permissions."},
+		Description: "The business this connection works in: name, tax identity (NPWP, PKP), address and contact details, whether it has a logo, plan and its limits, lock date, fiscal year, and your role and permissions. Change the profile with update_business and the logo with set_business_logo."},
 		getBusiness))
 }
 
@@ -64,6 +64,7 @@ func getBusiness(ctx context.Context, d *app.Deps, _ noInput) (map[string]any, e
 	return map[string]any{
 		"id": biz.ID, "name": biz.Name, "legal_name": biz.LegalName, "npwp": biz.Npwp, "nitku": biz.Nitku,
 		"is_pkp": biz.IsPkp, "pkp_since": pkpSince, "address": biz.Address, "city": biz.City,
+		"phone": biz.Phone, "email": biz.Email, "has_logo": biz.LogoKey != "",
 		"base_currency": biz.BaseCurrency, "fiscal_year_start_month": biz.FiscalYearStart, "lock_date": lock,
 		"locale": biz.Locale, "limits": plans.For(d.Cfg, b), "plan_until": planUntil,
 		"you": map[string]any{"name": b.UserName, "role": b.Role, "permissions": b.Grants, "agent": b.Agent},
