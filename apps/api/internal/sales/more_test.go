@@ -3,6 +3,7 @@ package sales_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 
 	"github.com/kugie-app/notulen/apps/api/internal/app"
 	"github.com/kugie-app/notulen/apps/api/internal/dbx"
+	"github.com/kugie-app/notulen/apps/api/internal/httpjson"
 	"github.com/kugie-app/notulen/apps/api/internal/money"
 	"github.com/kugie-app/notulen/apps/api/internal/sales"
 	"github.com/kugie-app/notulen/apps/api/internal/tenancy"
@@ -128,4 +130,33 @@ func TestMCPTools(t *testing.T) {
 	}
 	call("list_invoices", map[string]any{"status": "paid"})
 	call("ar_ageing", map[string]any{"as_of": "2026-12-31"})
+
+	// An opening invoice keeps its old number and credits opening equity.
+	op := call("create_invoice", map[string]any{"customer_id": f.customer, "number": "INV-000018", "date": "2026-11-15",
+		"due_date": "2026-12-15", "lines": []map[string]any{{"description": "Saldo awal", "qty": "1", "unit_price": "1912350",
+			"tax_codes": []string{}, "account_code": "3-9000"}}}).(*sales.Invoice)
+	if op.Number != "INV-000018" {
+		t.Fatalf("number %s", op.Number)
+	}
+	eq(t, "opening total", op.Total, "1912350")
+	var obe string
+	if err := f.c.Deps.Pool.QueryRow(context.Background(), `SELECT COALESCE(sum(jl.credit - jl.debit), 0)::text FROM journal_lines jl
+		JOIN accounts a ON a.id = jl.account_id WHERE a.business_id = $1 AND a.code = '3-9000'`, f.c.BusinessID).Scan(&obe); err != nil || obe != "1912350.00" {
+		t.Fatalf("opening equity %q %v", obe, err)
+	}
+	bad := func(args map[string]any, field, code string) {
+		t.Helper()
+		raw, _ := json.Marshal(args)
+		_, err := tools["create_invoice"].Call(ctx, f.c.Deps, raw)
+		var he *httpjson.Error
+		if !errors.As(err, &he) || he.Fields[field] != code {
+			t.Fatalf("want %s=%s, got %v", field, code, err)
+		}
+	}
+	line := func(k, v string) []map[string]any {
+		return []map[string]any{{"description": "x", "qty": "1", "unit_price": "1", k: v}}
+	}
+	bad(map[string]any{"customer_id": f.customer, "number": "INV-000018", "lines": line("description", "x")}, "number", "number_taken")
+	bad(map[string]any{"customer_id": f.customer, "lines": line("item_id", uuid.NewString())}, "lines.0.item_id", "not_found")
+	bad(map[string]any{"customer_id": f.customer, "lines": line("account_code", "9-9999")}, "lines.0.account_code", "not_found")
 }
