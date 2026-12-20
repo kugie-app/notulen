@@ -4,9 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"sort"
 
 	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
+
+	"github.com/kugie-app/notulen/apps/api/internal/datex"
 
 	"github.com/kugie-app/notulen/apps/api/internal/httpjson"
 	"github.com/kugie-app/notulen/apps/api/internal/tenancy"
@@ -31,6 +36,9 @@ type MCPTool struct {
 	Module tenancy.Module
 	Action tenancy.Action
 	Write  bool
+	// Free marks a write tool that does not touch the books (the business
+	// profile), so it works on the Free plan too.
+	Free bool
 	// InputSchema is a JSON Schema object for the arguments.
 	InputSchema any
 	// Call runs the tool. args is the raw JSON arguments object. The result is
@@ -69,7 +77,7 @@ func MCPTools() []MCPTool {
 // jsonschema:"description" tags) and t.Call from fn, which receives decoded
 // arguments.
 func MCPToolOf[In, Out any](t MCPTool, fn func(ctx context.Context, d *Deps, in In) (Out, error)) MCPTool {
-	schema, err := jsonschema.For[In](nil)
+	schema, err := jsonschema.For[In](schemaOptions())
 	if err != nil {
 		panic(fmt.Sprintf("app.MCPToolOf %s: %v", t.Name, err))
 	}
@@ -84,4 +92,15 @@ func MCPToolOf[In, Out any](t MCPTool, fn func(ctx context.Context, d *Deps, in 
 		return fn(ctx, d, in)
 	}
 	return t
+}
+
+// schemaOptions maps types whose JSON form differs from their Go shape: a
+// uuid.UUID is a [16]byte but travels as a string, and so on. Without this
+// the inferred schema declares an array of 16 integers that decoding refuses.
+func schemaOptions() *jsonschema.ForOptions {
+	return &jsonschema.ForOptions{TypeSchemas: map[reflect.Type]*jsonschema.Schema{
+		reflect.TypeFor[uuid.UUID]():       {Type: "string", Format: "uuid"},
+		reflect.TypeFor[decimal.Decimal](): {Types: []string{"string", "number"}},
+		reflect.TypeFor[datex.Date]():      {Type: "string", Format: "date"},
+	}}
 }

@@ -1,6 +1,8 @@
 package mcp
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/kugie-app/notulen/apps/api/internal/app"
@@ -9,9 +11,10 @@ import (
 // Every registered tool must belong to a permission, and a tool's write flag
 // must match its permission's, or a "read" tick could unlock a write.
 func TestEveryToolHasAPermission(t *testing.T) {
-	write := map[string]bool{}
+	write, free := map[string]bool{}, map[string]bool{}
 	for _, p := range Permissions {
 		write[p.Key] = p.Write
+		free[p.Key] = p.Free
 	}
 	for _, tl := range app.MCPTools() {
 		if tl.Name == alwaysAllowed {
@@ -24,6 +27,9 @@ func TestEveryToolHasAPermission(t *testing.T) {
 		if !ok {
 			t.Errorf("tool %s has no permission in toolPermission", tl.Name)
 			continue
+		}
+		if free[p] != tl.Free {
+			t.Errorf("tool %s (free=%v) is under %s (free=%v)", tl.Name, tl.Free, p, free[p])
 		}
 		if write[p] != tl.Write {
 			t.Errorf("tool %s (write=%v) is under %s (write=%v)", tl.Name, tl.Write, p, write[p])
@@ -60,6 +66,20 @@ func TestClientBrand(t *testing.T) {
 	} {
 		if got := clientBrand(tc.uris); got != tc.want {
 			t.Errorf("clientBrand(%v) = %q, want %q", tc.uris, got, tc.want)
+		}
+	}
+}
+
+// Arguments decode with encoding/json, so a schema must describe the JSON
+// form: no property may be the [16]byte array a uuid.UUID infers to.
+func TestToolSchemasUseJSONShapes(t *testing.T) {
+	for _, tl := range app.MCPTools() {
+		b, err := json.Marshal(tl.InputSchema)
+		if err != nil {
+			t.Fatalf("%s: %v", tl.Name, err)
+		}
+		if strings.Contains(string(b), `"maxItems":16`) || strings.Contains(string(b), `"minItems":16`) {
+			t.Errorf("%s declares a 16-item array (a uuid as bytes): %s", tl.Name, b)
 		}
 	}
 }
