@@ -132,7 +132,7 @@ type mcpContactFields struct {
 	IsCustomer              *bool     `json:"is_customer,omitempty"`
 	IsSupplier              *bool     `json:"is_supplier,omitempty"`
 	IsEmployee              *bool     `json:"is_employee,omitempty"`
-	IsForeign               *bool     `json:"is_foreign,omitempty" jsonschema:"True for a contact outside Indonesia"`
+	IsForeign               *bool     `json:"is_foreign,omitempty" jsonschema:"True for a contact outside Indonesia (a foreign vendor such as a cloud provider). Implied by a country_code other than IDN. Foreign contacts need no NPWP: their tax id type defaults to OTHER"`
 	Emails                  *[]string `json:"emails,omitempty" jsonschema:"Email addresses; replaces the whole list"`
 	Phones                  *[]string `json:"phones,omitempty" jsonschema:"Phone numbers; replaces the whole list"`
 	BillingAddress          *string   `json:"billing_address,omitempty"`
@@ -147,7 +147,7 @@ type mcpContactFields struct {
 	NITKU                   *string   `json:"nitku,omitempty" jsonschema:"22-digit NITKU; defaults to the NPWP/NIK followed by 000000"`
 	NPPKP                   *string   `json:"nppkp,omitempty"`
 	IsPKP                   *bool     `json:"is_pkp,omitempty" jsonschema:"True if the contact is a VAT-registered entrepreneur (PKP)"`
-	CountryCode             *string   `json:"country_code,omitempty" jsonschema:"ISO 3166 alpha-3 country, default IDN"`
+	CountryCode             *string   `json:"country_code,omitempty" jsonschema:"ISO 3166 alpha-3 country such as USA, SGP or IRL. Any value other than IDN marks the contact foreign. Defaults to IDN only for domestic contacts"`
 	TaxAddressSame          *bool     `json:"tax_address_same,omitempty" jsonschema:"True if the tax address is the billing address (default)"`
 	TaxAddress              *string   `json:"tax_address,omitempty"`
 	PricesIncludeTax        *bool     `json:"prices_include_tax,omitempty" jsonschema:"Default for new documents: prices include VAT"`

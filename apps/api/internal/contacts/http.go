@@ -3,6 +3,7 @@ package contacts
 import (
 	"context"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -90,11 +91,39 @@ func cleanList(in []string) []string {
 	return out
 }
 
+// normalizeCountry keeps the country and the foreign flag consistent: a
+// country other than Indonesia makes the contact foreign; a foreign contact
+// is never defaulted to Indonesia (its country stays empty until known), and
+// a domestic one defaults to IDN. It returns an error code or "".
+func normalizeCountry(req *Request) string {
+	req.CountryCode = strings.ToUpper(strings.TrimSpace(req.CountryCode))
+	switch {
+	case req.CountryCode != "" && !countryCode.MatchString(req.CountryCode):
+		return "invalid_country"
+	case req.CountryCode != "" && req.CountryCode != "IDN":
+		req.IsForeign = true
+	case req.IsForeign && req.CountryCode == "IDN":
+		req.CountryCode = ""
+	case !req.IsForeign && req.CountryCode == "":
+		req.CountryCode = "IDN"
+	}
+	if req.IsForeign && req.TaxIDType == "NPWP" && strings.TrimSpace(req.TaxIDNumber) == "" {
+		req.TaxIDType = "OTHER"
+	}
+	return ""
+}
+
+var countryCode = regexp.MustCompile(`^[A-Z]{3}$`)
+
 // normalize fills defaults and validates. It needs q to check accounts.
 func (req *Request) normalize(ctx context.Context, q dbx.Querier, businessID uuid.UUID) error {
 	req.Name = strings.TrimSpace(req.Name)
 	req.Code = strings.TrimSpace(req.Code)
+	country := normalizeCountry(req)
 	f := NormalizeTaxIdentity(&req.TaxIdentity, req.IsForeign)
+	if country != "" {
+		f["country_code"] = country
+	}
 	if req.Name == "" {
 		f["name"] = "required"
 	}
@@ -112,9 +141,6 @@ func (req *Request) normalize(ctx context.Context, q dbx.Querier, businessID uui
 		if !strings.Contains(e, "@") {
 			f["emails."+strconv.Itoa(i)] = "invalid_email"
 		}
-	}
-	if req.CountryCode == "" {
-		req.CountryCode = "IDN"
 	}
 	if req.TaxAddressSame == nil {
 		t := true

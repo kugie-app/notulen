@@ -172,6 +172,31 @@ func TestContactMCPTools(t *testing.T) {
 	if n != 6 {
 		t.Fatalf("audit rows %d", n)
 	}
+
+	// A foreign vendor: a country other than IDN makes it foreign, with no NPWP.
+	type foreignC struct {
+		IsForeign   bool   `json:"is_foreign"`
+		CountryCode string `json:"country_code"`
+		TaxIDType   string `json:"tax_id_type"`
+	}
+	var aws foreignC
+	must("create_contact", map[string]any{"name": "Amazon Web Services", "is_supplier": true, "country_code": "usa"}, &aws)
+	if !aws.IsForeign || aws.CountryCode != "USA" || aws.TaxIDType != "OTHER" {
+		t.Fatalf("foreign vendor %+v", aws)
+	}
+	var xai foreignC
+	must("create_contact", map[string]any{"name": "xAI", "is_supplier": true, "is_foreign": true}, &xai)
+	if !xai.IsForeign || xai.CountryCode != "" || xai.TaxIDType != "OTHER" {
+		t.Fatalf("foreign without country %+v", xai)
+	}
+	var local foreignC
+	must("create_contact", map[string]any{"name": "Toko Lokal", "is_customer": true}, &local)
+	if local.IsForeign || local.CountryCode != "IDN" || local.TaxIDType != "NPWP" {
+		t.Fatalf("domestic %+v", local)
+	}
+	if err := call("create_contact", map[string]any{"name": "Salah", "is_customer": true, "country_code": "U$"}, nil); !errors.As(err, &he) || he.Fields["country_code"] != "invalid_country" {
+		t.Fatalf("want invalid_country, got %v", err)
+	}
 }
 
 func mustUUID(t *testing.T, s string) uuid.UUID {
