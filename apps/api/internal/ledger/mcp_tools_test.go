@@ -96,7 +96,8 @@ func TestLedgerMCPWriteTools(t *testing.T) {
 		t.Fatalf("restored: %+v", upd)
 	}
 
-	// Opening balances: the difference goes to Opening Balance Equity.
+	// Opening balances: the difference goes to Opening Balance Equity; the
+	// customer's receivable becomes an open opening invoice, not a line.
 	var custID string
 	if err := pool.QueryRow(ctx, `INSERT INTO contacts (business_id, code, name, is_customer) VALUES ($1, 'C-0001', 'Pelanggan', true) RETURNING id`, biz.ID).Scan(&custID); err != nil {
 		t.Fatal(err)
@@ -107,6 +108,9 @@ func TestLedgerMCPWriteTools(t *testing.T) {
 		Lines   []struct {
 			AccountCode string `json:"account_code"`
 		}
+		Documents []struct {
+			Kind, Amount string
+		}
 	}
 	must("set_opening_balances", map[string]any{"date": "2026-11-30", "lines": []map[string]any{
 		{"account_code": "1-1001", "debit": "10000000"},
@@ -114,8 +118,11 @@ func TestLedgerMCPWriteTools(t *testing.T) {
 		{"account_code": "1-1200", "debit": "2000000", "contact_id": custID},
 		{"account_code": "2-1000", "credit": "1500000"},
 	}}, &ob)
-	if ob.EntryID == "" || ob.Date != "2026-11-30" || len(ob.Lines) != 5 {
+	if ob.EntryID == "" || ob.Date != "2026-11-30" || len(ob.Lines) != 4 {
 		t.Fatalf("opening: %+v", ob)
+	}
+	if len(ob.Documents) != 1 || ob.Documents[0].Kind != "invoice" || ob.Documents[0].Amount != "2000000" {
+		t.Fatalf("opening documents: %+v", ob.Documents)
 	}
 	cash := testutil.Account(t, pool, biz.ID, "1-1001")
 	ar := testutil.Account(t, pool, biz.ID, "1-1200")

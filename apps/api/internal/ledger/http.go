@@ -3,6 +3,7 @@ package ledger
 import (
 	"context"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/kugie-app/notulen/apps/api/internal/app"
 	"github.com/kugie-app/notulen/apps/api/internal/audit"
+	"github.com/kugie-app/notulen/apps/api/internal/datex"
 	"github.com/kugie-app/notulen/apps/api/internal/db/sqlc"
 	"github.com/kugie-app/notulen/apps/api/internal/dbx"
 	"github.com/kugie-app/notulen/apps/api/internal/httpjson"
@@ -433,6 +435,11 @@ type JournalLineReq struct {
 	Credit      decimal.Decimal `json:"credit"`
 	ContactID   *uuid.UUID      `json:"contact_id"`
 	Description string          `json:"description"`
+	// Opening balances only: a customer receivable or supplier payable line
+	// becomes an open invoice or bill with this number, date and due date.
+	Number  string     `json:"number,omitempty"`
+	Date    datex.Date `json:"date,omitempty"`
+	DueDate datex.Date `json:"due_date,omitempty"`
 }
 
 func (h *handlers) createJournal(w http.ResponseWriter, r *http.Request) error {
@@ -509,17 +516,23 @@ func (h *handlers) getOpening(w http.ResponseWriter, r *http.Request) error {
 	var date time.Time
 	err := h.d.Pool.QueryRow(r.Context(), `SELECT id, date FROM journal_entries WHERE business_id = $1 AND source_type = 'opening_balance' AND reversed_by IS NULL AND reversal_of IS NULL ORDER BY created_at DESC LIMIT 1`, b.ID).Scan(&entryID, &date)
 	if err != nil {
-		if dbx.IsNoRows(err) {
-			httpjson.OK(w, map[string]any{"date": nil, "lines": []any{}})
-			return nil
+		if !dbx.IsNoRows(err) {
+			return err
 		}
+	}
+	docs, err := OpeningDocuments(r.Context(), h.d.Pool)
+	if err != nil {
 		return err
+	}
+	if entryID == uuid.Nil {
+		httpjson.OK(w, map[string]any{"date": nil, "lines": []any{}, "documents": docs})
+		return nil
 	}
 	lines, err := sqlc.New(h.d.Pool).ListEntryLines(r.Context(), entryID)
 	if err != nil {
 		return err
 	}
-	httpjson.OK(w, map[string]any{"date": date, "entry_id": entryID, "lines": lines})
+	httpjson.OK(w, map[string]any{"date": date, "entry_id": entryID, "lines": lines, "documents": docs})
 	return nil
 }
 
@@ -564,12 +577,31 @@ func SetOpeningBalances(ctx context.Context, q dbx.Querier, date time.Time, req 
 	b := tenancy.From(ctx)
 	src := OpeningBalanceSource(b.ID)
 	lines := make([]Line, 0, len(req)+1)
-	for _, l := range req {
+	docs, err := openingDocs(ctx, q, date, req)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	for i, l := range req {
+		if docs.taken[i] {
+			continue
+		}
 		lines = append(lines, Line{AccountID: l.AccountID, Debit: l.Debit, Credit: l.Credit, ContactID: l.ContactID, Description: "Saldo awal"})
 	}
 	lines = Normalize(lines)
 	if err := checkAccounts(ctx, q, lines); err != nil {
 		return uuid.Nil, err
+	}
+	{
+		cats := make([]string, 0, len(openingSubledgers))
+		for c := range openingSubledgers {
+			cats = append(cats, c)
+		}
+		sort.Strings(cats)
+		for _, c := range cats {
+			if err := openingSubledgers[c].Replace(ctx, q, docs.byCat[c]); err != nil {
+				return uuid.Nil, err
+			}
+		}
 	}
 	d, c := Totals(lines)
 	if diff := d.Sub(c); !diff.IsZero() {
@@ -584,6 +616,53 @@ func SetOpeningBalances(ctx context.Context, q dbx.Querier, date time.Time, req 
 		return uuid.Nil, err
 	}
 	return id, audit.Record(ctx, q, audit.Entry{Action: "update", Entity: "opening_balance", EntityID: id, Summary: date.Format("2006-01-02")})
+}
+
+type openingSplit struct {
+	taken map[int]bool
+	byCat map[string][]OpeningDoc
+}
+
+// openingDocs picks the lines a subledger turns into documents: a debit on
+// a customer's receivable account, a credit on a supplier's payable account.
+func openingDocs(ctx context.Context, q dbx.Querier, date time.Time, req []JournalLineReq) (openingSplit, error) {
+	out := openingSplit{taken: map[int]bool{}, byCat: map[string][]OpeningDoc{}}
+	b := tenancy.From(ctx)
+	for i, l := range req {
+		if l.ContactID == nil {
+			continue
+		}
+		a, err := sqlc.New(q).GetAccount(ctx, sqlc.GetAccountParams{BusinessID: b.ID, ID: l.AccountID})
+		if err != nil {
+			return out, httpjson.Invalid(map[string]string{"lines." + strconv.Itoa(i) + ".account_id": "not_found"})
+		}
+		sub, ok := openingSubledgers[a.Category]
+		if !ok {
+			continue
+		}
+		amt := l.Debit.Sub(l.Credit)
+		if a.Category == "payable" {
+			amt = amt.Neg()
+		}
+		if !amt.IsPositive() {
+			continue
+		}
+		take, err := sub.Take(ctx, q, l.AccountID, *l.ContactID)
+		if err != nil {
+			return out, err
+		}
+		if !take {
+			continue
+		}
+		d := OpeningDoc{Line: i, AccountID: l.AccountID, ContactID: *l.ContactID, Amount: amt, Number: strings.TrimSpace(l.Number),
+			Date: date, DueDate: l.DueDate.Time}
+		if !l.Date.IsZero() {
+			d.Date = l.Date.Time
+		}
+		out.taken[i] = true
+		out.byCat[a.Category] = append(out.byCat[a.Category], d)
+	}
+	return out, nil
 }
 
 func (h *handlers) listYearCloses(w http.ResponseWriter, r *http.Request) error {

@@ -11,6 +11,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kugie-app/notulen/apps/api/internal/app"
+	"github.com/kugie-app/notulen/apps/api/internal/datex"
 	"github.com/kugie-app/notulen/apps/api/internal/db/sqlc"
 	"github.com/kugie-app/notulen/apps/api/internal/dbx"
 	"github.com/kugie-app/notulen/apps/api/internal/httpjson"
@@ -45,7 +46,7 @@ func init() {
 	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "update_account", Module: tenancy.ModLedger, Action: tenancy.Edit, Write: true,
 		Description: "Change an account found by id or code. Only the fields given change; every other field keeps its value. The category cannot change; use new_code to rename the code. Set is_archived true to archive the account (it can no longer be used in new entries; history is kept) or false to restore it. Needs Notulen Pro."}, mcpUpdateAccount))
 	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "set_opening_balances", Module: tenancy.ModLedger, Action: tenancy.Edit, Write: true,
-		Description: "Set the opening balances as of a date. This REPLACES the whole set: the previous opening balance entry (if any) is reversed and one new entry with exactly the lines given is posted, so include every account that has an opening balance, not just the changed ones. Each line has an account (id or code) and a debit or a credit; put contact_id on receivable and payable lines. Any debit/credit difference goes to Opening Balance Equity. The date must be after the lock date. Needs Notulen Pro."}, mcpSetOpeningBalances))
+		Description: "Set the opening balances as of a date. This REPLACES the whole set: the previous opening balance entry (if any) is reversed and one new entry with exactly the lines given is posted, so include every account that has an opening balance, not just the changed ones. Each line has an account (id or code) and a debit or a credit. Customer receivables and supplier payables: give one line per unpaid invoice or bill, with contact_id, and optionally number, date and due_date; each becomes an open opening invoice or bill (so ar_ageing and ap_ageing show it and record_payment can settle it) instead of a journal line. The earlier opening invoices and bills are part of the set: one given again unchanged (same contact, number, amount and dates) is kept as it is, one left out is voided (refused if it was already paid). The response lists them under documents. Any debit/credit difference goes to Opening Balance Equity. Year-to-date income and expenses put here all land on the opening date, so a monthly P&L for that year shows them in one month. The date must be after the lock date. Needs Notulen Pro."}, mcpSetOpeningBalances))
 }
 
 type mcpAsOf struct {
@@ -534,7 +535,10 @@ type mcpOpeningLine struct {
 	AccountCode string `json:"account_code,omitempty" jsonschema:"Account code, e.g. 1-1001"`
 	Debit       string `json:"debit,omitempty" jsonschema:"Debit balance as a decimal string"`
 	Credit      string `json:"credit,omitempty" jsonschema:"Credit balance as a decimal string"`
-	ContactID   string `json:"contact_id,omitempty" jsonschema:"Customer or supplier id, for receivable and payable lines"`
+	ContactID   string `json:"contact_id,omitempty" jsonschema:"Customer or supplier id. A debit on the customer's receivable account becomes an open opening invoice, a credit on the supplier's payable account an open opening bill: give one line per unpaid invoice or bill"`
+	Number      string `json:"number,omitempty" jsonschema:"For a receivable or payable line with contact_id: the invoice or bill number it had before"`
+	Date        string `json:"date,omitempty" jsonschema:"For a receivable or payable line with contact_id: the original invoice or bill date YYYY-MM-DD (default: the opening date)"`
+	DueDate     string `json:"due_date,omitempty" jsonschema:"For a receivable or payable line with contact_id: its due date YYYY-MM-DD (default from the contact's payment terms)"`
 }
 
 type mcpOpeningIn struct {
@@ -568,7 +572,17 @@ func mcpSetOpeningBalances(ctx context.Context, d *app.Deps, in mcpOpeningIn) (m
 			if err != nil {
 				return err
 			}
-			line := JournalLineReq{AccountID: a.ID, Debit: dr, Credit: cr}
+			line := JournalLineReq{AccountID: a.ID, Debit: dr, Credit: cr, Number: l.Number}
+			for _, dt := range []struct {
+				field, v string
+				to       *datex.Date
+			}{{"date", l.Date, &line.Date}, {"due_date", l.DueDate, &line.DueDate}} {
+				t, err := parseDate("lines."+itoa(i)+"."+dt.field, dt.v, time.Time{})
+				if err != nil {
+					return err
+				}
+				*dt.to = datex.Date{Time: t}
+			}
 			if v := strings.TrimSpace(l.ContactID); v != "" {
 				cid, err := uuid.Parse(v)
 				var ok bool
@@ -595,5 +609,9 @@ func mcpSetOpeningBalances(ctx context.Context, d *app.Deps, in mcpOpeningIn) (m
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"entry_id": id, "date": date.Format("2006-01-02"), "lines": lines}, nil
+	docs, err := OpeningDocuments(ctx, d.Pool)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"entry_id": id, "date": date.Format("2006-01-02"), "lines": lines, "documents": docs}, nil
 }
