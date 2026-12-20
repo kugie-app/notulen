@@ -12,9 +12,9 @@ function initials(name: string): string {
 export function InvoiceTableHeader({ number, customer, due, status, amount }: { number: ReactNode; customer: ReactNode; due: ReactNode; status: ReactNode; amount: ReactNode }) {
   const cell = 'font-sans text-[12px] text-ink-faint'
   return (
-    <div className="flex h-8 items-center border-y border-border bg-canvas px-5">
-      <p className={cx(cell, 'w-[110px] shrink-0')}>{number}</p>
-      <p className={cx(cell, 'flex-1')}>{customer}</p>
+    <div className="flex h-8 items-center gap-4 border-y border-border bg-canvas px-5">
+      <p className={cx(cell, 'w-[160px] shrink-0')}>{number}</p>
+      <p className={cx(cell, 'min-w-0 flex-1')}>{customer}</p>
       <p className={cx(cell, 'w-[100px] shrink-0')}>{due}</p>
       <p className={cx(cell, 'w-[120px] shrink-0')}>{status}</p>
       <p className={cx(cell, 'w-[130px] shrink-0 text-right')}>{amount}</p>
@@ -45,10 +45,10 @@ export function InvoiceRow({
   return (
     <div
       onClick={onClick}
-      className={cx('flex h-[42px] items-center bg-surface px-5 font-sans', !last && 'border-b border-border', onClick && 'cursor-pointer hover:bg-canvas')}
+      className={cx('flex h-[42px] items-center gap-4 bg-surface px-5 font-sans', !last && 'border-b border-border', onClick && 'cursor-pointer hover:bg-canvas')}
     >
-      <p className="w-[110px] shrink-0 font-mono text-[13px] text-ink-dim">{number}</p>
-      <p className="flex-1 truncate text-[14px] text-ink">{customer}</p>
+      <p className="w-[160px] shrink-0 truncate font-mono text-[13px] whitespace-nowrap text-ink-dim">{number}</p>
+      <p className="min-w-0 flex-1 truncate text-[14px] text-ink">{customer}</p>
       <p className={cx('w-[100px] shrink-0 text-[13px]', overdue ? 'text-negative' : 'text-ink-dim')}>{due}</p>
       <div className="flex w-[120px] shrink-0">{status}</div>
       <p className="w-[130px] shrink-0 text-right font-mono text-[13px] font-medium text-ink">{amount}</p>
@@ -199,10 +199,11 @@ export function PreviewRow({ name, reference, amount, late = false }: { name: Re
 }
 
 /** Paper HoverPreview: the popover a StatCard shows on hover. */
-export function HoverPreview({ title, summary, link, caret = 'top', children, className }: { title: ReactNode; summary?: ReactNode; link?: ReactNode; caret?: 'top' | 'none'; children: ReactNode; className?: string }) {
+export function HoverPreview({ title, summary, link, caret = 'top', children, className }: { title: ReactNode; summary?: ReactNode; link?: ReactNode; caret?: 'top' | 'bottom' | 'none'; children: ReactNode; className?: string }) {
   return (
     <div className={cx('relative flex w-80 flex-col rounded-[12px] border border-border bg-surface px-4 py-3.5 font-sans shadow-[var(--shadow-pop)]', className)}>
       {caret === 'top' && <div className="absolute -top-1.5 left-7 size-2.5 rotate-45 border-t border-l border-border bg-surface" />}
+      {caret === 'bottom' && <div className="absolute -bottom-1.5 left-7 size-2.5 rotate-45 border-r border-b border-border bg-surface" />}
       <div className="flex flex-col gap-0.5 border-b border-border pb-1.5">
         <p className="text-[13px] font-semibold text-ink">{title}</p>
         {summary && <p className="pb-1 text-[12px] text-ink-faint">{summary}</p>}

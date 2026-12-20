@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { formatDate, useLocale, useT } from '@notulen/i18n'
-import { buttonClasses, formatIDR, HoverPreview, InvoiceRow, InvoiceTableHeader, PageContent, PreviewRow, sumAmounts, Tabs, TopBar } from '@notulen/ui'
+import { buttonClasses, FloatingCard, formatIDR, HoverPreview, InvoiceRow, InvoiceTableHeader, PageContent, PreviewRow, sumAmounts, Tabs, TopBar } from '@notulen/ui'
 import { cleanSearch, HeadFigure, InvoiceStatusBadge, listSearch, ListShell, SalesListFilters } from '../../../../../components/SalesShared'
 import { useDebounced } from '../../../../../components/SalesTotals'
 import { can } from '../../../../../lib/grants'
@@ -117,6 +117,7 @@ function HoverRow({ row: r, last, onOpen, locale }: { row: Row; last: boolean; o
   const t = useT()
   const [show, setShow] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const anchor = useRef<HTMLDivElement>(null)
   const enter = () => {
     clearTimeout(timer.current)
     timer.current = setTimeout(() => setShow(true), 450)
@@ -126,13 +127,9 @@ function HoverRow({ row: r, last, onOpen, locale }: { row: Row; last: boolean; o
     setShow(false)
   }
   return (
-    <div className="relative" onMouseEnter={enter} onMouseLeave={leave}>
+    <div ref={anchor} onMouseEnter={enter} onMouseLeave={leave}>
       <InvoiceRow
-        number={
-          <span className="block truncate" title={r.number}>
-            {r.number}
-          </span>
-        }
+        number={<span title={r.number}>{r.number}</span>}
         customer={r.contact_name}
         due={r.status === 'draft' ? '–' : formatDate(r.due_date, locale, 'short')}
         overdue={r.status === 'overdue'}
@@ -141,16 +138,16 @@ function HoverRow({ row: r, last, onOpen, locale }: { row: Row; last: boolean; o
         last={last}
         onClick={onOpen}
       />
-      {show && (
-        <div className="pointer-events-none absolute top-[46px] left-[120px] z-30">
-          <HoverPreview title={`${r.number} · ${r.contact_name}`} summary={t('sales.preview.dates', { date: formatDate(r.date, locale), due: formatDate(r.due_date, locale) })}>
+      <FloatingCard anchor={anchor} open={show} offsetX={180}>
+        {(side) => (
+          <HoverPreview caret={side === 'bottom' ? 'top' : 'bottom'} title={`${r.number} · ${r.contact_name}`} summary={t('sales.preview.dates', { date: formatDate(r.date, locale), due: formatDate(r.due_date, locale) })}>
             <PreviewRow name={t('sales.totals.total')} amount={formatIDR(r.total)} />
             <PreviewRow name={t('sales.totals.paid')} amount={formatIDR(r.paid_amount)} />
             <PreviewRow name={t('sales.totals.balance')} reference={r.status === 'overdue' ? t('sales.status.overdue') : undefined} late={r.status === 'overdue'} amount={formatIDR(r.balance)} />
             {r.faktur_number && <PreviewRow name={t('sales.field.fakturNumber')} amount={<span className="font-normal">{r.faktur_number}</span>} />}
           </HoverPreview>
-        </div>
-      )}
+        )}
+      </FloatingCard>
     </div>
   )
 }
