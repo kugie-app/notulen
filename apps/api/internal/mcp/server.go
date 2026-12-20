@@ -38,6 +38,8 @@ type tokenInfoKey struct{}
 type grant struct {
 	ConnectionID uuid.UUID
 	Business     tenancy.Business
+	// Permissions ticked on the consent screen; nil means all.
+	Permissions []string
 }
 
 func (o *OAuth) verify(ctx context.Context, token string, _ *http.Request) (*sdkauth.TokenInfo, error) {
@@ -60,7 +62,7 @@ func (o *OAuth) verify(ctx context.Context, token string, _ *http.Request) (*sdk
 		exp = *row.TokenExpiresAt
 	}
 	return &sdkauth.TokenInfo{UserID: row.ConnectionID.String(), Scopes: []string{Scope}, Expiration: exp,
-		Extra: map[string]any{"grant": grant{ConnectionID: row.ConnectionID, Business: b}}}, nil
+		Extra: map[string]any{"grant": grant{ConnectionID: row.ConnectionID, Business: b, Permissions: row.Permissions}}}, nil
 }
 
 // mcpHandler serves streamable HTTP MCP behind bearer auth and a per-token
@@ -96,6 +98,9 @@ func (o *OAuth) server(g grant) *sdk.Server {
 		&sdk.ServerOptions{Instructions: instructions})
 	b := g.Business
 	for _, t := range app.MCPTools() {
+		if !permitted(g.Permissions, t.Name) {
+			continue
+		}
 		if t.Module != "" && !b.Can(t.Module, t.Action) {
 			continue
 		}

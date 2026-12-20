@@ -39,7 +39,7 @@ func (q *Queries) DenyOAuthRequest(ctx context.Context, id uuid.UUID) error {
 }
 
 const getConnectionByTokenHash = `-- name: GetConnectionByTokenHash :one
-SELECT c.id, c.business_id, c.user_id, c.kind, c.client_id, c.name, c.token_hint, c.expires_at, c.last_used_at, c.revoked_at, c.created_at FROM mcp_tokens t JOIN mcp_connections c ON c.id = t.connection_id WHERE t.token_hash = $1
+SELECT c.id, c.business_id, c.user_id, c.kind, c.client_id, c.name, c.token_hint, c.expires_at, c.last_used_at, c.revoked_at, c.created_at, c.permissions FROM mcp_tokens t JOIN mcp_connections c ON c.id = t.connection_id WHERE t.token_hash = $1
 `
 
 func (q *Queries) GetConnectionByTokenHash(ctx context.Context, tokenHash []byte) (McpConnection, error) {
@@ -57,12 +57,13 @@ func (q *Queries) GetConnectionByTokenHash(ctx context.Context, tokenHash []byte
 		&i.LastUsedAt,
 		&i.RevokedAt,
 		&i.CreatedAt,
+		&i.Permissions,
 	)
 	return i, err
 }
 
 const getLiveMCPConnection = `-- name: GetLiveMCPConnection :one
-SELECT id, business_id, user_id, kind, client_id, name, token_hint, expires_at, last_used_at, revoked_at, created_at FROM mcp_connections
+SELECT id, business_id, user_id, kind, client_id, name, token_hint, expires_at, last_used_at, revoked_at, created_at, permissions FROM mcp_connections
 WHERE id = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())
 `
 
@@ -81,6 +82,7 @@ func (q *Queries) GetLiveMCPConnection(ctx context.Context, id uuid.UUID) (McpCo
 		&i.LastUsedAt,
 		&i.RevokedAt,
 		&i.CreatedAt,
+		&i.Permissions,
 	)
 	return i, err
 }
@@ -101,6 +103,57 @@ func (q *Queries) GetMCPClient(ctx context.Context, id string) (McpClient, error
 	return i, err
 }
 
+const getOAuthRequest = `-- name: GetOAuthRequest :one
+SELECT r.id, r.client_id, r.redirect_uri, r.resource, r.state, r.challenge, r.scope, r.csrf_hash, r.user_id, r.status, r.connection_id, r.code_hash, r.used_at, r.expires_at, r.created_at, c.name AS client_name, c.redirect_uris AS client_redirect_uris
+FROM mcp_oauth_requests r JOIN mcp_clients c ON c.id = r.client_id
+WHERE r.id = $1
+`
+
+type GetOAuthRequestRow struct {
+	ID                 uuid.UUID  `json:"id"`
+	ClientID           string     `json:"client_id"`
+	RedirectUri        string     `json:"redirect_uri"`
+	Resource           string     `json:"resource"`
+	State              string     `json:"state"`
+	Challenge          string     `json:"challenge"`
+	Scope              string     `json:"scope"`
+	CsrfHash           []byte     `json:"csrf_hash"`
+	UserID             *uuid.UUID `json:"user_id"`
+	Status             string     `json:"status"`
+	ConnectionID       *uuid.UUID `json:"connection_id"`
+	CodeHash           []byte     `json:"code_hash"`
+	UsedAt             *time.Time `json:"used_at"`
+	ExpiresAt          time.Time  `json:"expires_at"`
+	CreatedAt          time.Time  `json:"created_at"`
+	ClientName         string     `json:"client_name"`
+	ClientRedirectUris []string   `json:"client_redirect_uris"`
+}
+
+func (q *Queries) GetOAuthRequest(ctx context.Context, id uuid.UUID) (GetOAuthRequestRow, error) {
+	row := q.db.QueryRow(ctx, getOAuthRequest, id)
+	var i GetOAuthRequestRow
+	err := row.Scan(
+		&i.ID,
+		&i.ClientID,
+		&i.RedirectUri,
+		&i.Resource,
+		&i.State,
+		&i.Challenge,
+		&i.Scope,
+		&i.CsrfHash,
+		&i.UserID,
+		&i.Status,
+		&i.ConnectionID,
+		&i.CodeHash,
+		&i.UsedAt,
+		&i.ExpiresAt,
+		&i.CreatedAt,
+		&i.ClientName,
+		&i.ClientRedirectUris,
+	)
+	return i, err
+}
+
 const insertMCPClient = `-- name: InsertMCPClient :exec
 INSERT INTO mcp_clients (id, name, redirect_uris) VALUES ($1, $2, $3)
 `
@@ -117,19 +170,20 @@ func (q *Queries) InsertMCPClient(ctx context.Context, arg InsertMCPClientParams
 }
 
 const insertMCPConnection = `-- name: InsertMCPConnection :one
-INSERT INTO mcp_connections (business_id, user_id, kind, client_id, name, token_hint, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, business_id, user_id, kind, client_id, name, token_hint, expires_at, last_used_at, revoked_at, created_at
+INSERT INTO mcp_connections (business_id, user_id, kind, client_id, name, token_hint, expires_at, permissions)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+RETURNING id, business_id, user_id, kind, client_id, name, token_hint, expires_at, last_used_at, revoked_at, created_at, permissions
 `
 
 type InsertMCPConnectionParams struct {
-	BusinessID uuid.UUID  `json:"business_id"`
-	UserID     uuid.UUID  `json:"user_id"`
-	Kind       string     `json:"kind"`
-	ClientID   *string    `json:"client_id"`
-	Name       string     `json:"name"`
-	TokenHint  string     `json:"token_hint"`
-	ExpiresAt  *time.Time `json:"expires_at"`
+	BusinessID  uuid.UUID  `json:"business_id"`
+	UserID      uuid.UUID  `json:"user_id"`
+	Kind        string     `json:"kind"`
+	ClientID    *string    `json:"client_id"`
+	Name        string     `json:"name"`
+	TokenHint   string     `json:"token_hint"`
+	ExpiresAt   *time.Time `json:"expires_at"`
+	Permissions []string   `json:"permissions"`
 }
 
 func (q *Queries) InsertMCPConnection(ctx context.Context, arg InsertMCPConnectionParams) (McpConnection, error) {
@@ -141,6 +195,7 @@ func (q *Queries) InsertMCPConnection(ctx context.Context, arg InsertMCPConnecti
 		arg.Name,
 		arg.TokenHint,
 		arg.ExpiresAt,
+		arg.Permissions,
 	)
 	var i McpConnection
 	err := row.Scan(
@@ -155,6 +210,7 @@ func (q *Queries) InsertMCPConnection(ctx context.Context, arg InsertMCPConnecti
 		&i.LastUsedAt,
 		&i.RevokedAt,
 		&i.CreatedAt,
+		&i.Permissions,
 	)
 	return i, err
 }
@@ -216,8 +272,9 @@ func (q *Queries) InsertOAuthRequest(ctx context.Context, arg InsertOAuthRequest
 }
 
 const listMCPConnections = `-- name: ListMCPConnections :many
-SELECT c.id, c.business_id, c.user_id, c.kind, c.client_id, c.name, c.token_hint, c.expires_at, c.last_used_at, c.revoked_at, c.created_at, u.name AS user_name, u.email AS user_email
+SELECT c.id, c.business_id, c.user_id, c.kind, c.client_id, c.name, c.token_hint, c.expires_at, c.last_used_at, c.revoked_at, c.created_at, c.permissions, u.name AS user_name, u.email AS user_email, cl.redirect_uris AS client_redirect_uris
 FROM mcp_connections c JOIN users u ON u.id = c.user_id
+LEFT JOIN mcp_clients cl ON cl.id = c.client_id
 WHERE c.business_id = $1
   AND ($2::uuid IS NULL OR c.user_id = $2)
   AND ($3::text IS NULL OR c.kind = $3)
@@ -233,19 +290,21 @@ type ListMCPConnectionsParams struct {
 }
 
 type ListMCPConnectionsRow struct {
-	ID         uuid.UUID  `json:"id"`
-	BusinessID uuid.UUID  `json:"business_id"`
-	UserID     uuid.UUID  `json:"user_id"`
-	Kind       string     `json:"kind"`
-	ClientID   *string    `json:"client_id"`
-	Name       string     `json:"name"`
-	TokenHint  string     `json:"token_hint"`
-	ExpiresAt  *time.Time `json:"expires_at"`
-	LastUsedAt *time.Time `json:"last_used_at"`
-	RevokedAt  *time.Time `json:"revoked_at"`
-	CreatedAt  time.Time  `json:"created_at"`
-	UserName   string     `json:"user_name"`
-	UserEmail  string     `json:"user_email"`
+	ID                 uuid.UUID  `json:"id"`
+	BusinessID         uuid.UUID  `json:"business_id"`
+	UserID             uuid.UUID  `json:"user_id"`
+	Kind               string     `json:"kind"`
+	ClientID           *string    `json:"client_id"`
+	Name               string     `json:"name"`
+	TokenHint          string     `json:"token_hint"`
+	ExpiresAt          *time.Time `json:"expires_at"`
+	LastUsedAt         *time.Time `json:"last_used_at"`
+	RevokedAt          *time.Time `json:"revoked_at"`
+	CreatedAt          time.Time  `json:"created_at"`
+	Permissions        []string   `json:"permissions"`
+	UserName           string     `json:"user_name"`
+	UserEmail          string     `json:"user_email"`
+	ClientRedirectUris []string   `json:"client_redirect_uris"`
 }
 
 func (q *Queries) ListMCPConnections(ctx context.Context, arg ListMCPConnectionsParams) ([]ListMCPConnectionsRow, error) {
@@ -269,8 +328,10 @@ func (q *Queries) ListMCPConnections(ctx context.Context, arg ListMCPConnections
 			&i.LastUsedAt,
 			&i.RevokedAt,
 			&i.CreatedAt,
+			&i.Permissions,
 			&i.UserName,
 			&i.UserEmail,
+			&i.ClientRedirectUris,
 		); err != nil {
 			return nil, err
 		}
@@ -378,7 +439,7 @@ func (q *Queries) LockRefreshToken(ctx context.Context, tokenHash []byte) (McpTo
 }
 
 const lookupBearerToken = `-- name: LookupBearerToken :one
-SELECT t.connection_id, t.expires_at AS token_expires_at, c.business_id, c.user_id, c.name, c.kind
+SELECT t.connection_id, t.expires_at AS token_expires_at, c.business_id, c.user_id, c.name, c.kind, c.permissions
 FROM mcp_tokens t JOIN mcp_connections c ON c.id = t.connection_id
 WHERE t.token_hash = $1 AND t.kind IN ('access','service') AND t.resource = $2
   AND (t.expires_at IS NULL OR t.expires_at > now())
@@ -397,6 +458,7 @@ type LookupBearerTokenRow struct {
 	UserID         uuid.UUID  `json:"user_id"`
 	Name           string     `json:"name"`
 	Kind           string     `json:"kind"`
+	Permissions    []string   `json:"permissions"`
 }
 
 func (q *Queries) LookupBearerToken(ctx context.Context, arg LookupBearerTokenParams) (LookupBearerTokenRow, error) {
@@ -409,6 +471,7 @@ func (q *Queries) LookupBearerToken(ctx context.Context, arg LookupBearerTokenPa
 		&i.UserID,
 		&i.Name,
 		&i.Kind,
+		&i.Permissions,
 	)
 	return i, err
 }

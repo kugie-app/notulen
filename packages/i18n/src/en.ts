@@ -12,6 +12,7 @@ import { actionsEn } from './modules/actions'
 import { salesEn } from './modules/sales'
 import { vatEn } from './modules/vat'
 import { dataioEn } from './modules/dataio'
+import { oauthEn } from './modules/oauth'
 
 // English messages. Same keys as id.ts.
 
@@ -29,6 +30,7 @@ export const en: Record<keyof typeof idMessages, string> = {
   ...salesEn,
   ...vatEn,
   ...dataioEn,
+  ...oauthEn,
   "common.save": "Save",
   "common.cancel": "Cancel",
   "common.close": "Close",

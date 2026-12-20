@@ -14,6 +14,7 @@ import { actionsId } from './modules/actions'
 import { salesId } from './modules/sales'
 import { vatId } from './modules/vat'
 import { dataioId } from './modules/dataio'
+import { oauthId } from './modules/oauth'
 
 export const id = {
   ...contactsId,
@@ -29,6 +30,7 @@ export const id = {
   ...salesId,
   ...vatId,
   ...dataioId,
+  ...oauthId,
   "common.save": "Simpan",
   "common.cancel": "Batal",
   "common.close": "Tutup",

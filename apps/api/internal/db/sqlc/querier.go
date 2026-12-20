@@ -83,6 +83,7 @@ type Querier interface {
 	GetLiveMCPConnection(ctx context.Context, id uuid.UUID) (McpConnection, error)
 	GetMCPClient(ctx context.Context, id string) (McpClient, error)
 	GetMapping(ctx context.Context, arg GetMappingParams) (GetMappingRow, error)
+	GetOAuthRequest(ctx context.Context, id uuid.UUID) (GetOAuthRequestRow, error)
 	GetReconciliation(ctx context.Context, arg GetReconciliationParams) (BankReconciliation, error)
 	GetReconciliationForUpdate(ctx context.Context, arg GetReconciliationForUpdateParams) (BankReconciliation, error)
 	GetStatementLine(ctx context.Context, arg GetStatementLineParams) (BankStatementLine, error)

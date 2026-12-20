@@ -20,7 +20,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/kugie-app/notulen/apps/api/internal/app"
-	"github.com/kugie-app/notulen/apps/api/internal/audit"
 	"github.com/kugie-app/notulen/apps/api/internal/auth"
 	"github.com/kugie-app/notulen/apps/api/internal/db/sqlc"
 	"github.com/kugie-app/notulen/apps/api/internal/dbx"
@@ -97,8 +96,6 @@ func (o *OAuth) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		o.register(w, r)
 	case r.Method == http.MethodGet && p == "/oauth/authorize":
 		o.authorize(w, r)
-	case r.Method == http.MethodPost && p == "/oauth/authorize":
-		o.consent(w, r)
 	case r.Method == http.MethodPost && p == "/oauth/token":
 		o.token(w, r)
 	case r.Method == http.MethodPost && p == "/oauth/revoke":
@@ -214,14 +211,16 @@ func (o *OAuth) register(w http.ResponseWriter, r *http.Request) {
 
 var challengeRe = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 
-// authorize validates the request, then shows the consent screen to a
-// signed-in user or sends them to sign in first.
+// authorize validates the request, then sends a signed-in user to the
+// consent screen in the web app (app.notulen.id/oauth/consent), or sends them
+// to sign in first. The screen reads and answers the request through
+// /api/v1/oauth/requests/{id} (consent.go).
 func (o *OAuth) authorize(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	ctx := r.Context()
 	client, err := sqlc.New(o.d.Pool).GetMCPClient(ctx, q.Get("client_id"))
 	if err != nil || !slices.Contains(client.RedirectUris, q.Get("redirect_uri")) {
-		o.page(w, http.StatusBadRequest, pageData{Title: "Permintaan tidak valid", Message: "Aplikasi ini tidak terdaftar atau alamat kembalinya tidak cocok. Hubungkan ulang dari aplikasi AI Anda."})
+		o.toApp(w, r, url.Values{"error": {"invalid_client"}})
 		return
 	}
 	redirectErr := func(code string) {
@@ -253,43 +252,21 @@ func (o *OAuth) authorize(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, strings.TrimRight(o.d.Cfg.AppBaseURL, "/")+"/sign-in?next="+url.QueryEscape(next), http.StatusFound)
 		return
 	}
-	qs := sqlc.New(o.d.Pool)
-	businesses, err := qs.ListMyBusinesses(ctx, sess.UserID)
-	if err != nil {
-		o.fail(w, r, err)
-		return
-	}
-	user, err := qs.GetUser(ctx, sess.UserID)
-	if err != nil {
-		o.fail(w, r, err)
-		return
-	}
-	csrf, csrfHash := newToken("")
-	reqID, err := qs.InsertOAuthRequest(ctx, sqlc.InsertOAuthRequestParams{
+	reqID, err := sqlc.New(o.d.Pool).InsertOAuthRequest(ctx, sqlc.InsertOAuthRequestParams{
 		ClientID: client.ID, RedirectUri: q.Get("redirect_uri"), Resource: o.Resource(), State: q.Get("state"),
-		Challenge: q.Get("code_challenge"), Scope: q.Get("scope"), CsrfHash: csrfHash, UserID: &sess.UserID,
+		Challenge: q.Get("code_challenge"), Scope: q.Get("scope"), UserID: &sess.UserID,
 	})
 	if err != nil {
-		o.fail(w, r, err)
+		o.d.Log.Error("mcp oauth", "path", r.URL.Path, "err", err)
+		o.toApp(w, r, url.Values{"error": {"server_error"}})
 		return
 	}
-	data := pageData{Title: "Hubungkan " + client.Name, Client: client.Name, RedirectHost: hostOf(q.Get("redirect_uri")),
-		User: user.Email, RequestID: reqID.String(), CSRF: csrf, Action: o.Issuer() + "/oauth/authorize"}
-	for _, b := range businesses {
-		data.Businesses = append(data.Businesses, pageBusiness{ID: b.ID.String(), Name: b.Name, Role: b.Role, Pro: b.Plan == "pro"})
-	}
-	if len(data.Businesses) == 1 {
-		data.Businesses[0].Checked = true
-	}
-	o.page(w, 200, data)
+	o.toApp(w, r, url.Values{"request": {reqID.String()}})
 }
 
-func hostOf(v string) string {
-	u, err := url.Parse(v)
-	if err != nil {
-		return ""
-	}
-	return u.Host
+// toApp sends the browser to the web app's consent screen.
+func (o *OAuth) toApp(w http.ResponseWriter, r *http.Request, v url.Values) {
+	http.Redirect(w, r, strings.TrimRight(o.d.Cfg.AppBaseURL, "/")+"/oauth/consent?"+v.Encode(), http.StatusFound)
 }
 
 func (o *OAuth) session(r *http.Request) (auth.Session, bool) {
@@ -299,92 +276,6 @@ func (o *OAuth) session(r *http.Request) (auth.Session, bool) {
 	}
 	s, err := o.sessions.Lookup(r.Context(), c.Value)
 	return s, err == nil
-}
-
-func (o *OAuth) fail(w http.ResponseWriter, r *http.Request, err error) {
-	o.d.Log.Error("mcp oauth", "path", r.URL.Path, "err", err)
-	o.page(w, 500, pageData{Title: "Terjadi kesalahan", Message: "Coba lagi sebentar lagi."})
-}
-
-var errConsent = errors.New("consent request invalid")
-
-// consent handles the Approve / Deny form.
-func (o *OAuth) consent(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
-	if err := r.ParseForm(); err != nil {
-		o.page(w, 400, pageData{Title: "Permintaan tidak valid"})
-		return
-	}
-	sess, ok := o.session(r)
-	if !ok {
-		o.page(w, 401, pageData{Title: "Sesi berakhir", Message: "Masuk lagi ke Notulen, lalu hubungkan ulang dari aplikasi AI Anda."})
-		return
-	}
-	reqID, err := uuid.Parse(r.PostForm.Get("request_id"))
-	if err != nil {
-		o.page(w, 400, pageData{Title: "Permintaan tidak valid"})
-		return
-	}
-	deny := r.PostForm.Get("decision") != "approve"
-	businessID, _ := uuid.Parse(r.PostForm.Get("business_id"))
-	var location string
-	var choose bool
-	err = dbx.WithTx(r.Context(), o.d.Pool, func(tx pgx.Tx) error {
-		q := sqlc.New(tx)
-		req, err := q.LockOAuthRequest(r.Context(), reqID)
-		if err != nil || req.Status != "pending" || time.Now().After(req.ExpiresAt) || req.UserID == nil || *req.UserID != sess.UserID ||
-			subtle.ConstantTimeCompare(hashToken(r.PostForm.Get("csrf")), req.CsrfHash) != 1 {
-			return errConsent
-		}
-		u, _ := url.Parse(req.RedirectUri)
-		v := u.Query()
-		if req.State != "" {
-			v.Set("state", req.State)
-		}
-		v.Set("iss", o.Issuer())
-		if deny {
-			if err := q.DenyOAuthRequest(r.Context(), req.ID); err != nil {
-				return err
-			}
-			v.Set("error", "access_denied")
-		} else {
-			if businessID == uuid.Nil {
-				choose = true
-				return nil
-			}
-			b, err := tenancy.Load(r.Context(), tx, businessID, sess.UserID)
-			if err != nil {
-				return errConsent
-			}
-			conn, err := q.InsertMCPConnection(r.Context(), sqlc.InsertMCPConnectionParams{
-				BusinessID: b.ID, UserID: sess.UserID, Kind: "oauth", ClientID: &req.ClientID, Name: req.ClientName,
-			})
-			if err != nil {
-				return err
-			}
-			code, codeHash := newToken("")
-			if err := q.AuthorizeOAuthRequest(r.Context(), sqlc.AuthorizeOAuthRequestParams{ID: req.ID, ConnectionID: &conn.ID, CodeHash: codeHash}); err != nil {
-				return err
-			}
-			if err := audit.Record(tenancy.With(r.Context(), b), tx, audit.Entry{Action: "create", Entity: "mcp_connection", EntityID: conn.ID, Summary: "connected AI agent " + req.ClientName}); err != nil {
-				return err
-			}
-			v.Set("code", code)
-		}
-		u.RawQuery = v.Encode()
-		location = u.String()
-		return nil
-	})
-	switch {
-	case errors.Is(err, errConsent):
-		o.page(w, 400, pageData{Title: "Permintaan kedaluwarsa", Message: "Permintaan ini sudah dipakai atau kedaluwarsa. Hubungkan ulang dari aplikasi AI Anda."})
-	case err != nil:
-		o.fail(w, r, err)
-	case choose:
-		o.page(w, 400, pageData{Title: "Pilih usaha", Message: "Pilih satu usaha untuk dihubungkan. Kembali dan coba lagi."})
-	default:
-		http.Redirect(w, r, location, http.StatusSeeOther)
-	}
 }
 
 // token implements the authorization_code (PKCE S256) and refresh_token

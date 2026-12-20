@@ -44,6 +44,10 @@ type Agent struct {
 	ExpiresAt  *time.Time `json:"expires_at"`
 	LastUsedAt *time.Time `json:"last_used_at"`
 	CreatedAt  time.Time  `json:"created_at"`
+	// Brand is claude, chatgpt, grok, n8n or empty (see clientBrand).
+	Brand string `json:"brand"`
+	// Permissions ticked when the agent was connected; null means all.
+	Permissions []string `json:"permissions"`
 }
 
 func (h *agents) query(r *http.Request, kind string, mineOnly bool) ([]Agent, error) {
@@ -62,7 +66,8 @@ func (h *agents) query(r *http.Request, kind string, mineOnly bool) ([]Agent, er
 	out := make([]Agent, 0, len(rows))
 	for _, c := range rows {
 		out = append(out, Agent{ID: c.ID, Kind: c.Kind, Name: c.Name, ClientID: c.ClientID, TokenHint: c.TokenHint,
-			UserID: c.UserID, UserName: c.UserName, UserEmail: c.UserEmail, ExpiresAt: c.ExpiresAt, LastUsedAt: c.LastUsedAt, CreatedAt: c.CreatedAt})
+			UserID: c.UserID, UserName: c.UserName, UserEmail: c.UserEmail, ExpiresAt: c.ExpiresAt, LastUsedAt: c.LastUsedAt, CreatedAt: c.CreatedAt,
+			Brand: clientBrand(c.ClientRedirectUris), Permissions: c.Permissions})
 	}
 	return out, nil
 }

@@ -1,13 +1,13 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useState } from 'react'
-import { formatDate, useLocale, useT } from '@notulen/i18n'
-import { Badge, Button, Dialog, EmptyState, PageHeading, PageSpinner, Select, TextField, useToast } from '@notulen/ui'
+import { formatDate, useLocale, useT, type MessageKey } from '@notulen/i18n'
+import { AppMark, Badge, Button, Dialog, EmptyState, PageHeading, PageSpinner, Select, TextField, useToast } from '@notulen/ui'
 import { SettingsPage, SettingsSection } from '../../../../components/Settings'
 import { api, biz } from '../../../../lib/api'
 import { errorMessage } from '../../../../lib/errors'
 import { can } from '../../../../lib/grants'
 import { useSave } from '../../../../lib/mutation'
-import { initials, mcpUrl, platformKeys, useAgents, useServiceTokens, type ConnectedAgent, type CreatedToken } from '../../../../lib/platform'
+import { mcpUrl, platformKeys, useAgents, useServiceTokens, type ConnectedAgent, type CreatedToken } from '../../../../lib/platform'
 import { useBusiness, useMe } from '../../../../lib/queries'
 
 export const Route = createFileRoute('/b/$businessId/settings/agent')({ component: AgentPage })
@@ -75,7 +75,7 @@ function AgentRow({ a, onRevoke, canRevoke, last }: { a: ConnectedAgent; onRevok
   const { businessId } = Route.useParams()
   return (
     <div className={`flex items-center gap-3 py-3 ${last ? '' : 'border-b border-border'}`}>
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-raised text-[12px] font-medium text-ink-dim">{initials(a.name)}</span>
+      <AppMark brand={a.brand} name={a.name} size={32} />
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="flex items-center gap-2 text-[14px] font-medium text-ink">
           <span className="truncate">{a.name}</span>
@@ -85,6 +85,9 @@ function AgentRow({ a, onRevoke, canRevoke, last }: { a: ConnectedAgent; onRevok
           {t('agent.by', { name: a.user_name || a.user_email, date: formatDate(a.created_at, locale, 'medium') })}
           {a.token_hint ? ` · …${a.token_hint}` : ''}
           {a.expires_at ? ` · ${t('agent.expires', { date: formatDate(a.expires_at, locale, 'medium') })}` : ''}
+        </span>
+        <span className="truncate text-[12px] text-ink-faint">
+          {a.permissions ? a.permissions.map((p) => t(`oauth.perm.${p}` as MessageKey)).join(' · ') : t('agent.perm.all')}
         </span>
       </div>
       <span className="w-40 shrink-0 text-right text-[12px] text-ink-faint">

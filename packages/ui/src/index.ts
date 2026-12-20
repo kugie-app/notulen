@@ -3,6 +3,7 @@
 export { cx } from './lib/cx'
 export * from './lib/money'
 
+export * from './components/AppMark'
 export * from './components/Badge'
 export * from './components/Button'
 export * from './components/Card'

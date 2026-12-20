@@ -754,17 +754,18 @@ type McpClient struct {
 }
 
 type McpConnection struct {
-	ID         uuid.UUID  `json:"id"`
-	BusinessID uuid.UUID  `json:"business_id"`
-	UserID     uuid.UUID  `json:"user_id"`
-	Kind       string     `json:"kind"`
-	ClientID   *string    `json:"client_id"`
-	Name       string     `json:"name"`
-	TokenHint  string     `json:"token_hint"`
-	ExpiresAt  *time.Time `json:"expires_at"`
-	LastUsedAt *time.Time `json:"last_used_at"`
-	RevokedAt  *time.Time `json:"revoked_at"`
-	CreatedAt  time.Time  `json:"created_at"`
+	ID          uuid.UUID  `json:"id"`
+	BusinessID  uuid.UUID  `json:"business_id"`
+	UserID      uuid.UUID  `json:"user_id"`
+	Kind        string     `json:"kind"`
+	ClientID    *string    `json:"client_id"`
+	Name        string     `json:"name"`
+	TokenHint   string     `json:"token_hint"`
+	ExpiresAt   *time.Time `json:"expires_at"`
+	LastUsedAt  *time.Time `json:"last_used_at"`
+	RevokedAt   *time.Time `json:"revoked_at"`
+	CreatedAt   time.Time  `json:"created_at"`
+	Permissions []string   `json:"permissions"`
 }
 
 type McpOauthRequest struct {

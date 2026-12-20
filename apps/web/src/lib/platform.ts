@@ -20,6 +20,10 @@ export interface ConnectedAgent {
   expires_at: string | null
   last_used_at: string | null
   created_at: string
+  /** claude, chatgpt, grok or n8n when the API confirmed the app by its return address */
+  brand?: string
+  /** What the person allowed on the consent screen; null means all access. */
+  permissions?: string[] | null
 }
 
 /** POST /service-tokens answer: the token is shown once. */

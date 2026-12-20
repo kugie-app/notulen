@@ -13,6 +13,11 @@ RETURNING id;
 SELECT r.*, c.name AS client_name FROM mcp_oauth_requests r JOIN mcp_clients c ON c.id = r.client_id
 WHERE r.id = $1 FOR UPDATE OF r;
 
+-- name: GetOAuthRequest :one
+SELECT r.*, c.name AS client_name, c.redirect_uris AS client_redirect_uris
+FROM mcp_oauth_requests r JOIN mcp_clients c ON c.id = r.client_id
+WHERE r.id = $1;
+
 -- name: DenyOAuthRequest :exec
 UPDATE mcp_oauth_requests SET status = 'denied' WHERE id = $1;
 
@@ -28,8 +33,8 @@ SELECT * FROM mcp_oauth_requests WHERE code_hash = $1 AND status = 'authorized' 
 UPDATE mcp_oauth_requests SET used_at = now() WHERE id = $1;
 
 -- name: InsertMCPConnection :one
-INSERT INTO mcp_connections (business_id, user_id, kind, client_id, name, token_hint, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO mcp_connections (business_id, user_id, kind, client_id, name, token_hint, expires_at, permissions)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 RETURNING *;
 
 -- name: GetLiveMCPConnection :one
@@ -37,8 +42,9 @@ SELECT * FROM mcp_connections
 WHERE id = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now());
 
 -- name: ListMCPConnections :many
-SELECT c.*, u.name AS user_name, u.email AS user_email
+SELECT c.*, u.name AS user_name, u.email AS user_email, cl.redirect_uris AS client_redirect_uris
 FROM mcp_connections c JOIN users u ON u.id = c.user_id
+LEFT JOIN mcp_clients cl ON cl.id = c.client_id
 WHERE c.business_id = sqlc.arg(business_id)
   AND (sqlc.narg(user_id)::uuid IS NULL OR c.user_id = sqlc.narg(user_id))
   AND (sqlc.narg(kind)::text IS NULL OR c.kind = sqlc.narg(kind))
@@ -67,7 +73,7 @@ SELECT * FROM mcp_tokens WHERE token_hash = $1 AND kind = 'refresh' FOR UPDATE;
 UPDATE mcp_tokens SET used_at = now() WHERE id = $1;
 
 -- name: LookupBearerToken :one
-SELECT t.connection_id, t.expires_at AS token_expires_at, c.business_id, c.user_id, c.name, c.kind
+SELECT t.connection_id, t.expires_at AS token_expires_at, c.business_id, c.user_id, c.name, c.kind, c.permissions
 FROM mcp_tokens t JOIN mcp_connections c ON c.id = t.connection_id
 WHERE t.token_hash = $1 AND t.kind IN ('access','service') AND t.resource = $2
   AND (t.expires_at IS NULL OR t.expires_at > now())

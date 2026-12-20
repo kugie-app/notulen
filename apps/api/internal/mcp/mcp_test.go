@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -84,13 +83,9 @@ func pkce() (verifier, challenge string) {
 	return verifier, base64.RawURLEncoding.EncodeToString(h[:])
 }
 
-var (
-	reqIDRe = regexp.MustCompile(`name="request_id" value="([^"]+)"`)
-	csrfRe  = regexp.MustCompile(`name="csrf" value="([^"]+)"`)
-)
-
-// authorize runs register -> authorize -> consent -> token and returns the tokens.
-func authorize(t *testing.T, c *apitest.Client) (clientID string, tokens map[string]any) {
+// authorize runs register -> authorize -> consent (granting perms) -> token
+// and returns the tokens.
+func authorize(t *testing.T, c *apitest.Client, perms ...string) (clientID string, tokens map[string]any) {
 	t.Helper()
 	plain := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	const redirect = "http://127.0.0.1:4567/callback"
@@ -133,28 +128,42 @@ func authorize(t *testing.T, c *apitest.Client) (clientID string, tokens map[str
 		t.Fatalf("plain PKCE accepted: %s", resp.Header.Get("Location"))
 	}
 
-	// Signed in: the consent screen.
+	// Signed in: sent to the consent screen in the web app.
 	hc := c.HTTP()
 	resp, err = hc.Get(authURL)
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if resp.StatusCode != 200 || !strings.Contains(string(page), "Usaha Uji") || !strings.Contains(string(page), "#E4F222") {
-		t.Fatalf("consent page: %d %s", resp.StatusCode, page)
+	consentURL, _ := url.Parse(resp.Header.Get("Location"))
+	reqID := consentURL.Query().Get("request")
+	if resp.StatusCode != 302 || consentURL.Path != "/oauth/consent" || reqID == "" {
+		t.Fatalf("signed-in authorize: %d %s", resp.StatusCode, consentURL)
 	}
-	reqID, csrf := reqIDRe.FindStringSubmatch(string(page))[1], csrfRe.FindStringSubmatch(string(page))[1]
-
-	// Wrong CSRF is refused.
-	status, _, _ := postForm(t, hc, c.URL()+"/oauth/authorize", url.Values{"request_id": {reqID}, "csrf": {"nope"}, "business_id": {c.BusinessID.String()}, "decision": {"approve"}})
-	if status != 400 {
-		t.Fatalf("bad csrf: %d", status)
+	var cr mcp.ConsentRequest
+	c.Do("GET", "/api/v1/oauth/requests/"+reqID, nil, &cr)
+	if cr.Client.Name != "Claude" || cr.Client.Brand != "" || cr.Client.RedirectHost != "127.0.0.1:4567" || len(cr.Businesses) != 1 || cr.Businesses[0].Name != "Usaha Uji" {
+		t.Fatalf("consent request: %+v", cr)
 	}
-	status, _, r := postForm(t, hc, c.URL()+"/oauth/authorize", url.Values{"request_id": {reqID}, "csrf": {csrf}, "business_id": {c.BusinessID.String()}, "decision": {"approve"}})
-	loc, _ := url.Parse(r.Header.Get("Location"))
-	if status != 303 || loc.Query().Get("code") == "" || loc.Query().Get("state") != "xyz" || loc.Query().Get("iss") != c.URL() {
-		t.Fatalf("consent: %d %s", status, r.Header.Get("Location"))
+	// Nothing ticked, unknown or (on Free) Pro-only permissions are refused.
+	for _, bad := range [][]string{{}, {"nope"}, {"read_books", "write_books"}} {
+		if cr.Businesses[0].Pro && len(bad) == 2 {
+			continue
+		}
+		status, _ := c.Raw("POST", "/api/v1/oauth/requests/"+reqID, map[string]any{"decision": "approve", "business_id": c.BusinessID, "permissions": bad})
+		if status != 422 && status != 400 {
+			t.Fatalf("permissions %v accepted: %d", bad, status)
+		}
+	}
+	var answer struct{ Redirect string }
+	c.Do("POST", "/api/v1/oauth/requests/"+reqID, map[string]any{"decision": "approve", "business_id": c.BusinessID, "permissions": perms}, &answer)
+	loc, _ := url.Parse(answer.Redirect)
+	if loc.Query().Get("code") == "" || loc.Query().Get("state") != "xyz" || loc.Query().Get("iss") != c.URL() {
+		t.Fatalf("consent: %s", answer.Redirect)
+	}
+	// Answered once only.
+	if status, _ := c.Raw("POST", "/api/v1/oauth/requests/"+reqID, map[string]any{"decision": "deny"}); status != 409 {
+		t.Fatalf("second answer: %d", status)
 	}
 	grant := url.Values{"grant_type": {"authorization_code"}, "code": {loc.Query().Get("code")}, "client_id": {reg.ClientID},
 		"redirect_uri": {redirect}, "resource": {c.URL() + "/mcp"}}
@@ -163,7 +172,7 @@ func authorize(t *testing.T, c *apitest.Client) (clientID string, tokens map[str
 		t.Fatalf("wrong PKCE verifier accepted: %d", status)
 	}
 	grant.Set("code_verifier", verifier)
-	status, tokens, _ = postForm(t, plain, c.URL()+"/oauth/token", grant)
+	status, tokens, _ := postForm(t, plain, c.URL()+"/oauth/token", grant)
 	if status != 200 || tokens["access_token"] == nil || tokens["refresh_token"] == nil {
 		t.Fatalf("token: %d %v", status, tokens)
 	}
@@ -171,6 +180,13 @@ func authorize(t *testing.T, c *apitest.Client) (clientID string, tokens map[str
 		t.Fatalf("code replay accepted: %d", status)
 	}
 	return reg.ClientID, tokens
+}
+
+// refused reports whether calling the tool failed: unknown to this
+// connection, or an error result.
+func refused(s *sdk.ClientSession, name string, args map[string]any) bool {
+	res, err := s.CallTool(context.Background(), &sdk.CallToolParams{Name: name, Arguments: args})
+	return err != nil || res.IsError
 }
 
 func TestOAuthFlowAndTools(t *testing.T) {
@@ -192,7 +208,7 @@ func TestOAuthFlowAndTools(t *testing.T) {
 		t.Fatalf("unauthenticated mcp: %d %q", resp.StatusCode, resp.Header.Get("WWW-Authenticate"))
 	}
 
-	clientID, tokens := authorize(t, c)
+	clientID, tokens := authorize(t, c, "read_documents", "read_books")
 	access := tokens["access_token"].(string)
 
 	s := connect(t, c, access)
@@ -204,9 +220,15 @@ func TestOAuthFlowAndTools(t *testing.T) {
 	for _, tl := range list.Tools {
 		names[tl.Name] = true
 	}
-	for _, n := range []string{"get_business", "list_accounts", "get_account_ledger", "list_journals", "get_journal", "trial_balance", "search", "create_journal", "reverse_journal"} {
+	for _, n := range []string{"get_business", "list_accounts", "get_account_ledger", "list_journals", "get_journal", "trial_balance", "search", "list_invoices"} {
 		if !names[n] {
 			t.Fatalf("tool %s missing: %v", n, names)
+		}
+	}
+	// Write permissions were not granted, so write tools are not offered.
+	for _, n := range []string{"create_journal", "reverse_journal", "create_invoice", "record_payment"} {
+		if names[n] {
+			t.Fatalf("ungranted tool %s offered", n)
 		}
 	}
 	res, text := call(t, s, "list_accounts", nil)
@@ -221,18 +243,22 @@ func TestOAuthFlowAndTools(t *testing.T) {
 		t.Fatalf("search: %s", text)
 	}
 
-	// Free: writes are refused with a clear message.
 	journal := map[string]any{"date": "2026-12-01", "memo": "modal dari agen", "lines": []map[string]any{
 		{"account_code": "1-1001", "debit": "250000"}, {"account_code": "3-1000", "credit": "250000"}}}
-	res, text = call(t, s, "create_journal", journal)
-	if !res.IsError || !strings.Contains(text, "MCP write tools need Notulen Pro") {
-		t.Fatalf("free create_journal: %v %s", res.IsError, text)
+	if !refused(s, "create_journal", journal) {
+		t.Fatal("ungranted create_journal ran")
 	}
 
 	// Pro: the write goes through and is audited as the agent.
 	if _, err := c.Deps.Pool.Exec(context.Background(), `UPDATE businesses SET plan = 'pro' WHERE id = $1`, c.BusinessID); err != nil {
 		t.Fatal(err)
 	}
+	// Upgrading does not widen an existing connection.
+	if !refused(s, "create_journal", journal) {
+		t.Fatal("upgrade widened a read-only connection")
+	}
+	_, writer := authorize(t, c, "read_books", "write_books")
+	s = connect(t, c, writer["access_token"].(string))
 	res, text = call(t, s, "create_journal", journal)
 	if res.IsError {
 		t.Fatalf("pro create_journal: %s", text)
@@ -260,12 +286,22 @@ func TestOAuthFlowAndTools(t *testing.T) {
 		t.Fatalf("unbalanced journal: %s", text)
 	}
 
-	// Connected agents list shows the OAuth connection.
+	// Back on Free, granted writes are refused with a clear message.
+	if _, err := c.Deps.Pool.Exec(context.Background(), `UPDATE businesses SET plan = 'free' WHERE id = $1`, c.BusinessID); err != nil {
+		t.Fatal(err)
+	}
+	if res, text = call(t, s, "create_journal", journal); !res.IsError || !strings.Contains(text, "MCP write tools need Notulen Pro") {
+		t.Fatalf("free create_journal: %v %s", res.IsError, text)
+	}
+
+	// Connected agents list shows both OAuth connections with what they may do.
 	var agents []struct {
 		ID, Kind, Name string
+		Permissions    []string
 	}
 	c.Do("GET", c.B("/agents"), nil, &agents)
-	if len(agents) != 1 || agents[0].Kind != "oauth" || agents[0].Name != "Claude" {
+	if len(agents) != 2 || agents[0].Kind != "oauth" || agents[0].Name != "Claude" || strings.Join(agents[0].Permissions, ",") != "read_books,write_books" ||
+		strings.Join(agents[1].Permissions, ",") != "read_documents,read_books" {
 		t.Fatalf("agents: %+v", agents)
 	}
 
@@ -295,7 +331,7 @@ func TestOAuthFlowAndTools(t *testing.T) {
 		t.Fatalf("access after replay: %d", resp.StatusCode)
 	}
 	c.Do("GET", c.B("/agents"), nil, &agents)
-	if len(agents) != 0 {
+	if len(agents) != 1 || strings.Join(agents[0].Permissions, ",") != "read_books,write_books" {
 		t.Fatalf("revoked connection still listed: %+v", agents)
 	}
 }

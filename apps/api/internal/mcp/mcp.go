@@ -28,7 +28,7 @@ import (
 )
 
 func init() {
-	app.Register(app.Module{Name: "mcp", Mount: Mount})
+	app.Register(app.Module{Name: "mcp", Mount: Mount, User: MountConsent})
 	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "get_business",
 		Description: "The business this connection works in: name, tax identity (NPWP, PKP), plan and its limits, lock date, fiscal year, and your role and permissions."},
 		getBusiness))
