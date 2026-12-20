@@ -35,6 +35,22 @@ func init() {
 	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "record_payment", Module: tenancy.ModSales, Action: tenancy.Create, Write: true,
 		Description: "Record a customer payment against one invoice, optionally with PPh withheld by the customer (kind PPH23, PPH4_2 or PPH22) and bank charges. " +
 			"amount is the receivable settled; the cash received is amount minus withholding minus bank charges. Needs Notulen Pro."}, mcpRecordPayment))
+	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "void_invoice", Module: tenancy.ModSales, Action: tenancy.Delete, Write: true,
+		Description: "Void a sales invoice by id or number: reverses its journal and stock. Refused (has_payments) while payments, applied down payments " +
+			"or returns exist on it; void those first. Refused in a locked period. Needs Notulen Pro."}, mcpVoidInvoice))
+	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "void_payment", Module: tenancy.ModSales, Action: tenancy.Delete, Write: true,
+		Description: "Void a customer payment by id or number: reverses its journal and reopens the invoices it paid. Refused when its overpayment " +
+			"credit was already applied to an invoice, and in a locked period. Needs Notulen Pro."}, mcpVoidPayment))
+	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "create_customer_deposit", Module: tenancy.ModSales, Action: tenancy.Create, Write: true,
+		Description: "Record a customer down payment (uang muka penjualan): money received from a customer before invoicing, or client funds held. " +
+			"Debits the cash/bank account and credits the customer down payment liability (mapping sales_deposit) for that customer. " +
+			"Apply it to the customer's invoices later with apply_customer_deposit. Needs Notulen Pro."}, mcpCreateDeposit))
+	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "apply_customer_deposit", Module: tenancy.ModSales, Action: tenancy.Create, Write: true,
+		Description: "Apply a customer down payment (deposit) to a posted invoice of the same customer: debits the customer down payment liability " +
+			"and credits accounts receivable, reducing the invoice balance. amount defaults to the smaller of the invoice balance and the deposit's unused balance. Needs Notulen Pro."}, mcpApplyDeposit))
+	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "void_customer_deposit", Module: tenancy.ModSales, Action: tenancy.Delete, Write: true,
+		Description: "Void a customer down payment by id or number: reverses its journal (cash/bank and the customer down payment liability). " +
+			"Refused while it is applied to invoices, and for credits created by a payment or return (void that document instead). Needs Notulen Pro."}, mcpVoidDeposit))
 }
 
 func mcpDate(field, v string, def time.Time) (time.Time, error) {
@@ -291,4 +307,171 @@ func mcpRecordPayment(ctx context.Context, d *app.Deps, in mcpPaymentIn) (*Payme
 		return nil, err
 	}
 	return GetPayment(ctx, d.Pool, p.ID)
+}
+
+// docID resolves a document of table by id, or by number when id is empty.
+// Both are scoped to the business in ctx.
+func docID(ctx context.Context, q dbx.Querier, table, id, number string) (uuid.UUID, error) {
+	if v := strings.TrimSpace(id); v != "" {
+		u, err := uuid.Parse(v)
+		if err != nil {
+			return u, httpjson.Invalid(map[string]string{"id": "invalid"})
+		}
+		return u, nil
+	}
+	if strings.TrimSpace(number) == "" {
+		return uuid.Nil, httpjson.Invalid(map[string]string{"id": "required"})
+	}
+	var u uuid.UUID
+	err := q.QueryRow(ctx, `SELECT id FROM `+table+` WHERE business_id = $1 AND number = $2`, tenancy.From(ctx).ID, strings.TrimSpace(number)).Scan(&u)
+	if dbx.IsNoRows(err) {
+		return u, httpjson.ErrNotFound
+	}
+	return u, err
+}
+
+type mcpDocRef struct {
+	ID     string `json:"id,omitempty" jsonschema:"Document id"`
+	Number string `json:"number,omitempty" jsonschema:"Document number, if id is not known"`
+}
+
+// The void tools run the same service functions as the HTTP void handlers
+// (which own the lock-date check, the void rules and the audit entry) in
+// their own transaction.
+
+func mcpVoidInvoice(ctx context.Context, d *app.Deps, in mcpDocRef) (*Invoice, error) {
+	var id uuid.UUID
+	err := dbx.WithTx(ctx, d.Pool, func(tx pgx.Tx) (err error) {
+		if id, err = docID(ctx, tx, "sales_invoices", in.ID, in.Number); err != nil {
+			return err
+		}
+		return VoidInvoice(ctx, tx, id)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return mcpGetInvoice(ctx, d, mcpGetIn{ID: id.String()})
+}
+
+func mcpVoidPayment(ctx context.Context, d *app.Deps, in mcpDocRef) (*Payment, error) {
+	var id uuid.UUID
+	err := dbx.WithTx(ctx, d.Pool, func(tx pgx.Tx) (err error) {
+		if id, err = docID(ctx, tx, "sales_payments", in.ID, in.Number); err != nil {
+			return err
+		}
+		return VoidPayment(ctx, tx, id)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return GetPayment(ctx, d.Pool, id)
+}
+
+type mcpDepositIn struct {
+	ContactID   string `json:"contact_id" jsonschema:"Contact id of the customer"`
+	Date        string `json:"date,omitempty" jsonschema:"Date received YYYY-MM-DD; default today"`
+	Amount      string `json:"amount" jsonschema:"Amount received in IDR, decimal string"`
+	AccountID   string `json:"account_id,omitempty" jsonschema:"Cash/bank account id the money landed in; default the bank_default mapping"`
+	AccountCode string `json:"account_code,omitempty" jsonschema:"Cash/bank account code instead of account_id, e.g. 1-1101"`
+	Notes       string `json:"notes,omitempty"`
+}
+
+func mcpCreateDeposit(ctx context.Context, d *app.Deps, in mcpDepositIn) (*Deposit, error) {
+	cid, err := uuid.Parse(strings.TrimSpace(in.ContactID))
+	if err != nil {
+		return nil, httpjson.Invalid(map[string]string{"contact_id": "required"})
+	}
+	date, err := mcpDate("date", in.Date, today())
+	if err != nil {
+		return nil, err
+	}
+	amount, err := parseAmount("amount", in.Amount)
+	if err != nil {
+		return nil, err
+	}
+	x := &Deposit{Date: datex.Of(date), ContactID: cid, Amount: amount, Notes: in.Notes}
+	err = dbx.WithTx(ctx, d.Pool, func(tx pgx.Tx) error {
+		if v := strings.TrimSpace(in.AccountID); v != "" {
+			id, err := uuid.Parse(v)
+			if err != nil {
+				return httpjson.Invalid(map[string]string{"account_id": "invalid"})
+			}
+			x.AccountID = &id
+		} else if code := strings.TrimSpace(in.AccountCode); code != "" {
+			var id uuid.UUID
+			if err := tx.QueryRow(ctx, `SELECT id FROM accounts WHERE business_id = $1 AND code = $2`, tenancy.From(ctx).ID, code).Scan(&id); err != nil {
+				return httpjson.Invalid(map[string]string{"account_code": "not_found"})
+			}
+			x.AccountID = &id
+		}
+		return CreateDeposit(ctx, tx, x)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return GetDeposit(ctx, d.Pool, x.ID)
+}
+
+type mcpApplyDepositIn struct {
+	DepositID     string `json:"deposit_id,omitempty" jsonschema:"Deposit id"`
+	DepositNumber string `json:"deposit_number,omitempty" jsonschema:"Deposit number, if id is not known"`
+	InvoiceID     string `json:"invoice_id,omitempty" jsonschema:"Invoice id"`
+	InvoiceNumber string `json:"invoice_number,omitempty" jsonschema:"Invoice number, if id is not known"`
+	Amount        string `json:"amount,omitempty" jsonschema:"Amount to apply; default the smaller of the invoice balance and the deposit balance"`
+	Date          string `json:"date,omitempty" jsonschema:"Application date YYYY-MM-DD; default today"`
+}
+
+func mcpApplyDeposit(ctx context.Context, d *app.Deps, in mcpApplyDepositIn) (*Deposit, error) {
+	date, err := mcpDate("date", in.Date, today())
+	if err != nil {
+		return nil, err
+	}
+	amount, err := parseAmount("amount", in.Amount)
+	if err != nil {
+		return nil, err
+	}
+	var depID uuid.UUID
+	err = dbx.WithTx(ctx, d.Pool, func(tx pgx.Tx) error {
+		depID, err = docID(ctx, tx, "sales_deposits", in.DepositID, in.DepositNumber)
+		if err != nil {
+			return renameField(err, "deposit_id")
+		}
+		invID, err := docID(ctx, tx, "sales_invoices", in.InvoiceID, in.InvoiceNumber)
+		if err != nil {
+			if err == httpjson.ErrNotFound {
+				return httpjson.Invalid(map[string]string{"invoice_id": "not_found"})
+			}
+			return renameField(err, "invoice_id")
+		}
+		_, err = ApplyDeposit(ctx, tx, depID, invID, date, amount)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return GetDeposit(ctx, d.Pool, depID)
+}
+
+// renameField moves a docID validation error from "id" to field.
+func renameField(err error, field string) error {
+	if he, ok := err.(*httpjson.Error); ok && he.Fields != nil {
+		if code, ok := he.Fields["id"]; ok {
+			return httpjson.Invalid(map[string]string{field: code})
+		}
+	}
+	return err
+}
+
+func mcpVoidDeposit(ctx context.Context, d *app.Deps, in mcpDocRef) (*Deposit, error) {
+	var id uuid.UUID
+	err := dbx.WithTx(ctx, d.Pool, func(tx pgx.Tx) (err error) {
+		if id, err = docID(ctx, tx, "sales_deposits", in.ID, in.Number); err != nil {
+			return err
+		}
+		return VoidDeposit(ctx, tx, id)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return GetDeposit(ctx, d.Pool, id)
 }

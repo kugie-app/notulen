@@ -40,6 +40,12 @@ func init() {
 		Description: "Post a balanced manual journal entry. Each line has an account (id or code) and either a debit or a credit. Total debits must equal total credits. Needs Notulen Pro."}, mcpCreateJournal))
 	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "reverse_journal", Module: tenancy.ModLedger, Action: tenancy.Edit, Write: true,
 		Description: "Reverse a manual journal entry by posting its mirror image, dated like the original unless a date is given. Needs Notulen Pro."}, mcpReverseJournal))
+	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "create_account", Module: tenancy.ModLedger, Action: tenancy.Create, Write: true,
+		Description: "Add an account to the chart of accounts. code, name and category are required; the category cannot be changed later. Give a parent (id or code) to place it under a header account. Bank fields are for cash_bank accounts. Needs Notulen Pro."}, mcpCreateAccount))
+	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "update_account", Module: tenancy.ModLedger, Action: tenancy.Edit, Write: true,
+		Description: "Change an account found by id or code. Only the fields given change; every other field keeps its value. The category cannot change; use new_code to rename the code. Set is_archived true to archive the account (it can no longer be used in new entries; history is kept) or false to restore it. Needs Notulen Pro."}, mcpUpdateAccount))
+	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "set_opening_balances", Module: tenancy.ModLedger, Action: tenancy.Edit, Write: true,
+		Description: "Set the opening balances as of a date. This REPLACES the whole set: the previous opening balance entry (if any) is reversed and one new entry with exactly the lines given is posted, so include every account that has an opening balance, not just the changed ones. Each line has an account (id or code) and a debit or a credit; put contact_id on receivable and payable lines. Any debit/credit difference goes to Opening Balance Equity. The date must be after the lock date. Needs Notulen Pro."}, mcpSetOpeningBalances))
 }
 
 type mcpAsOf struct {
@@ -419,3 +425,175 @@ func mcpReverseJournal(ctx context.Context, d *app.Deps, in mcpReverseIn) (map[s
 }
 
 func itoa(i int) string { return strconv.Itoa(i) }
+
+// mcpAccountFields are the editable account fields. A nil field keeps its
+// value on update.
+type mcpAccountFields struct {
+	Name              *string `json:"name,omitempty" jsonschema:"Account name (Indonesian)"`
+	NameEn            *string `json:"name_en,omitempty" jsonschema:"English account name"`
+	ParentID          *string `json:"parent_id,omitempty" jsonschema:"Parent header account id; empty string removes the parent"`
+	ParentCode        *string `json:"parent_code,omitempty" jsonschema:"Parent header account code, instead of parent_id"`
+	IsHeader          *bool   `json:"is_header,omitempty" jsonschema:"True for a header (grouping) account that takes no entries"`
+	Description       *string `json:"description,omitempty"`
+	BankName          *string `json:"bank_name,omitempty" jsonschema:"Bank name, for cash_bank accounts"`
+	BankAccountNumber *string `json:"bank_account_number,omitempty"`
+	BankAccountHolder *string `json:"bank_account_holder,omitempty"`
+}
+
+func (f mcpAccountFields) apply(ctx context.Context, q dbx.Querier, req *AccountRequest) error {
+	set := func(dst *string, v *string) {
+		if v != nil {
+			*dst = *v
+		}
+	}
+	set(&req.Name, f.Name)
+	set(&req.NameEn, f.NameEn)
+	set(&req.Description, f.Description)
+	set(&req.BankName, f.BankName)
+	set(&req.BankAccountNumber, f.BankAccountNumber)
+	set(&req.BankAccountHolder, f.BankAccountHolder)
+	if f.IsHeader != nil {
+		req.IsHeader = *f.IsHeader
+	}
+	switch {
+	case f.ParentID != nil && strings.TrimSpace(*f.ParentID) != "":
+		id, err := uuid.Parse(strings.TrimSpace(*f.ParentID))
+		if err != nil {
+			return httpjson.Invalid(map[string]string{"parent_id": "not_found"})
+		}
+		p, err := sqlc.New(q).GetAccount(ctx, sqlc.GetAccountParams{BusinessID: tenancy.From(ctx).ID, ID: id})
+		if err != nil {
+			return httpjson.Invalid(map[string]string{"parent_id": "not_found"})
+		}
+		req.ParentID = &p.ID
+	case f.ParentCode != nil && strings.TrimSpace(*f.ParentCode) != "":
+		p, err := sqlc.New(q).GetAccountByCode(ctx, sqlc.GetAccountByCodeParams{BusinessID: tenancy.From(ctx).ID, Code: strings.TrimSpace(*f.ParentCode)})
+		if err != nil {
+			return httpjson.Invalid(map[string]string{"parent_code": "not_found"})
+		}
+		req.ParentID = &p.ID
+	case f.ParentID != nil || f.ParentCode != nil:
+		req.ParentID = nil
+	}
+	return nil
+}
+
+type mcpCreateAccountIn struct {
+	Code     string `json:"code" jsonschema:"Account code, e.g. 1-1003"`
+	Category string `json:"category" jsonschema:"One of: cash_bank, receivable, inventory, other_current_asset, fixed_asset, depreciation, other_asset, payable, credit_card, other_current_liability, long_term_liability, equity, revenue, other_income, cogs, expense, other_expense"`
+	mcpAccountFields
+}
+
+func mcpCreateAccount(ctx context.Context, d *app.Deps, in mcpCreateAccountIn) (sqlc.Account, error) {
+	var a sqlc.Account
+	err := dbx.WithTx(ctx, d.Pool, func(tx pgx.Tx) error {
+		req := AccountRequest{Code: in.Code, Category: strings.TrimSpace(in.Category)}
+		if err := in.apply(ctx, tx, &req); err != nil {
+			return err
+		}
+		var err error
+		a, err = CreateAccount(ctx, tx, req)
+		return err
+	})
+	return a, err
+}
+
+type mcpUpdateAccountIn struct {
+	ID         string  `json:"id,omitempty" jsonschema:"Account id; or give code"`
+	Code       string  `json:"code,omitempty" jsonschema:"Current account code, to find the account"`
+	NewCode    *string `json:"new_code,omitempty" jsonschema:"New account code"`
+	IsArchived *bool   `json:"is_archived,omitempty" jsonschema:"True archives the account, false restores it"`
+	mcpAccountFields
+}
+
+func mcpUpdateAccount(ctx context.Context, d *app.Deps, in mcpUpdateAccountIn) (sqlc.Account, error) {
+	var a sqlc.Account
+	err := dbx.WithTx(ctx, d.Pool, func(tx pgx.Tx) error {
+		cur, err := resolveAccount(ctx, tx, in.ID, in.Code)
+		if err != nil {
+			return err
+		}
+		req := AccountRequestFrom(cur)
+		if err := in.apply(ctx, tx, &req); err != nil {
+			return err
+		}
+		if in.NewCode != nil && strings.TrimSpace(*in.NewCode) != "" {
+			req.Code = *in.NewCode
+		}
+		if in.IsArchived != nil {
+			req.IsArchived = *in.IsArchived
+		}
+		a, err = UpdateAccount(ctx, tx, cur.ID, req)
+		return err
+	})
+	return a, err
+}
+
+type mcpOpeningLine struct {
+	AccountID   string `json:"account_id,omitempty" jsonschema:"Account id; or give account_code"`
+	AccountCode string `json:"account_code,omitempty" jsonschema:"Account code, e.g. 1-1001"`
+	Debit       string `json:"debit,omitempty" jsonschema:"Debit balance as a decimal string"`
+	Credit      string `json:"credit,omitempty" jsonschema:"Credit balance as a decimal string"`
+	ContactID   string `json:"contact_id,omitempty" jsonschema:"Customer or supplier id, for receivable and payable lines"`
+}
+
+type mcpOpeningIn struct {
+	Date  string           `json:"date" jsonschema:"Opening balance date YYYY-MM-DD, usually the day before you start recording transactions"`
+	Lines []mcpOpeningLine `json:"lines" jsonschema:"The complete set of opening balances; replaces any earlier set"`
+}
+
+func mcpSetOpeningBalances(ctx context.Context, d *app.Deps, in mcpOpeningIn) (map[string]any, error) {
+	date, err := parseDate("date", in.Date, time.Time{})
+	if err != nil {
+		return nil, err
+	}
+	if date.IsZero() {
+		return nil, httpjson.Invalid(map[string]string{"date": "required"})
+	}
+	b := tenancy.From(ctx)
+	var id uuid.UUID
+	var lines []sqlc.ListEntryLinesRow
+	err = dbx.WithTx(ctx, d.Pool, func(tx pgx.Tx) error {
+		req := make([]JournalLineReq, 0, len(in.Lines))
+		for i, l := range in.Lines {
+			a, err := resolveAccount(ctx, tx, l.AccountID, l.AccountCode)
+			if err != nil {
+				return err
+			}
+			dr, err := amount("lines."+itoa(i)+".debit", l.Debit)
+			if err != nil {
+				return err
+			}
+			cr, err := amount("lines."+itoa(i)+".credit", l.Credit)
+			if err != nil {
+				return err
+			}
+			line := JournalLineReq{AccountID: a.ID, Debit: dr, Credit: cr}
+			if v := strings.TrimSpace(l.ContactID); v != "" {
+				cid, err := uuid.Parse(v)
+				var ok bool
+				if err == nil {
+					err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM contacts WHERE business_id = $1 AND id = $2)`, b.ID, cid).Scan(&ok)
+					if err != nil {
+						return err
+					}
+				}
+				if !ok {
+					return httpjson.Invalid(map[string]string{"lines." + itoa(i) + ".contact_id": "not_found"})
+				}
+				line.ContactID = &cid
+			}
+			req = append(req, line)
+		}
+		id, err = SetOpeningBalances(ctx, tx, date, req)
+		if err != nil {
+			return err
+		}
+		lines, err = sqlc.New(tx).ListEntryLines(ctx, id)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"entry_id": id, "date": date.Format("2006-01-02"), "lines": lines}, nil
+}

@@ -93,12 +93,18 @@ type PresetInfo struct {
 	Entities []string `json:"entities"`
 }
 
-func (h *handlers) presets(w http.ResponseWriter, r *http.Request) error {
+// PresetList is the body of GET /imports/presets: every preset with the
+// entities it creates, and the generic fields per entity for manual mapping.
+func PresetList() map[string]any {
 	out := []PresetInfo{}
 	for _, p := range Presets {
 		out = append(out, PresetInfo{Preset: p, Entities: order(p.ID)})
 	}
-	httpjson.OK(w, map[string]any{"presets": out, "fields": generic})
+	return map[string]any{"presets": out, "fields": generic}
+}
+
+func (h *handlers) presets(w http.ResponseWriter, r *http.Request) error {
+	httpjson.OK(w, PresetList())
 	return nil
 }
 
@@ -350,6 +356,7 @@ func registerMCP() {
 			}
 			return Get(ctx, d.Pool, in.ID)
 		}))
+	registerUploadMCP()
 }
 
 type mcpImportID struct {

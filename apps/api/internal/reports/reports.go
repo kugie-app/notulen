@@ -260,7 +260,12 @@ func (e *env) netProfit(bal map[uuid.UUID]decimal.Decimal) decimal.Decimal {
 func queryLang(r *http.Request) string { return r.URL.Query().Get("lang") }
 
 func parseDate(r *http.Request, key string, def time.Time) (time.Time, error) {
-	v := strings.TrimSpace(r.URL.Query().Get(key))
+	return dateArg(key, r.URL.Query().Get(key), def)
+}
+
+// dateArg parses a YYYY-MM-DD value for field key; blank gives def.
+func dateArg(key, v string, def time.Time) (time.Time, error) {
+	v = strings.TrimSpace(v)
 	if v == "" {
 		return def, nil
 	}
@@ -278,12 +283,18 @@ func today() time.Time {
 
 // parseRange reads ?from=&to=, defaulting to the current month.
 func parseRange(r *http.Request) (time.Time, time.Time, error) {
+	return rangeArgs(r.URL.Query().Get("from"), r.URL.Query().Get("to"))
+}
+
+// rangeArgs parses from/to (YYYY-MM-DD), defaulting from to the first of
+// this month and to to the end of from's month.
+func rangeArgs(fromS, toS string) (time.Time, time.Time, error) {
 	t := today()
-	from, err := parseDate(r, "from", time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC))
+	from, err := dateArg("from", fromS, time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC))
 	if err != nil {
 		return from, from, err
 	}
-	to, err := parseDate(r, "to", monthEnd(from))
+	to, err := dateArg("to", toS, monthEnd(from))
 	if err != nil {
 		return from, to, err
 	}
@@ -308,22 +319,29 @@ type Compare struct {
 func parseCompare(r *http.Request) (Compare, error) {
 	q := r.URL.Query()
 	c := Compare{Mode: q.Get("compare"), Count: 1, Monthly: q.Get("columns") == "monthly"}
+	if v := q.Get("compare_count"); v != "" {
+		if _, err := fmt.Sscan(v, &c.Count); err != nil {
+			c.Count = 0 // reported by validate, after the mode
+		}
+	}
+	return c, c.validate()
+}
+
+// validate checks the mode, a count of 1 to 12 and that monthly columns are
+// not combined with a comparison.
+func (c Compare) validate() error {
 	switch c.Mode {
 	case "", "previous_period", "previous_year":
 	default:
-		return c, httpjson.Invalid(map[string]string{"compare": "invalid"})
+		return httpjson.Invalid(map[string]string{"compare": "invalid"})
 	}
-	if v := q.Get("compare_count"); v != "" {
-		var n int
-		if _, err := fmt.Sscan(v, &n); err != nil || n < 1 || n > 12 {
-			return c, httpjson.Invalid(map[string]string{"compare_count": "invalid"})
-		}
-		c.Count = n
+	if c.Count < 1 || c.Count > 12 {
+		return httpjson.Invalid(map[string]string{"compare_count": "invalid"})
 	}
 	if c.Monthly && c.Mode != "" {
-		return c, httpjson.Invalid(map[string]string{"columns": "monthly_with_compare"})
+		return httpjson.Invalid(map[string]string{"columns": "monthly_with_compare"})
 	}
-	return c, nil
+	return nil
 }
 
 func parseUUIDs(r *http.Request, key string) ([]uuid.UUID, error) {

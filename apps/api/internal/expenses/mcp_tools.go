@@ -23,6 +23,13 @@ func init() {
 		Description: "List expenses (biaya) between two dates, newest first. Filter by status (paid, unpaid, partial, open, void) or text. Amounts are IDR decimal strings."}, mcpList))
 	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "create_expense", Module: tenancy.ModExpenses, Action: tenancy.Create, Write: true,
 		Description: "Record an expense paid from a cash/bank/credit card account (pay_from_account_code) or paid later (pay_later with a payee). Each line has an expense account code, an amount and optional tax codes (e.g. PPN12, PPH23-KONSULTAN). Needs Notulen Pro."}, mcpCreate))
+	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "update_expense", Module: tenancy.ModExpenses, Action: tenancy.Edit, Write: true,
+		Description: "Change an expense (by id or number) and repost it. Only the fields given change; everything else (taxes, PPh withheld and slips, " +
+			"payment account, pay later, due date) stays as it is. contact_id \"\" removes the payee (not allowed on a pay-later expense). " +
+			"lines patches existing lines by line_no (1-based) or line_id: account, description or amount; taxes are recomputed from the amounts. " +
+			"Refused when the expense has payments, is void, or its old or new date is in a locked period. Needs Notulen Pro."}, mcpUpdate))
+	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "void_expense", Module: tenancy.ModExpenses, Action: tenancy.Delete, Write: true,
+		Description: "Void an expense by id or number: reverses its journal. Refused while it has live payments (void them first) and in a locked period. Needs Notulen Pro."}, mcpVoid))
 }
 
 type mcpListIn struct {
@@ -151,4 +158,183 @@ func mcpCreate(ctx context.Context, d *app.Deps, in mcpCreateIn) (map[string]any
 		return nil, err
 	}
 	return map[string]any{"id": v.ID, "number": v.Number, "total": v.Total, "withholding": v.Withholding, "amount_due": v.AmountDue, "status": v.Status}, nil
+}
+
+// expenseID resolves an expense by id, or by number when id is empty.
+func expenseID(ctx context.Context, q dbx.Querier, id, number string) (uuid.UUID, error) {
+	if v := strings.TrimSpace(id); v != "" {
+		u, err := uuid.Parse(v)
+		if err != nil {
+			return u, httpjson.Invalid(map[string]string{"id": "invalid"})
+		}
+		return u, nil
+	}
+	if strings.TrimSpace(number) == "" {
+		return uuid.Nil, httpjson.Invalid(map[string]string{"id": "required"})
+	}
+	var u uuid.UUID
+	err := q.QueryRow(ctx, `SELECT id FROM expenses WHERE business_id = $1 AND number = $2`, tenancy.From(ctx).ID, strings.TrimSpace(number)).Scan(&u)
+	if dbx.IsNoRows(err) {
+		return u, httpjson.ErrNotFound
+	}
+	return u, err
+}
+
+type mcpRef struct {
+	ID     string `json:"id,omitempty" jsonschema:"Expense id"`
+	Number string `json:"number,omitempty" jsonschema:"Expense number, e.g. EXP/2026/12/0001, if id is not known"`
+}
+
+// mcpVoid does what the HTTP void handler does: Void in one transaction
+// (Void owns the lock-date check, the payments rule and the audit entry).
+func mcpVoid(ctx context.Context, d *app.Deps, in mcpRef) (View, error) {
+	var id uuid.UUID
+	err := dbx.WithTx(ctx, d.Pool, func(tx pgx.Tx) (err error) {
+		if id, err = expenseID(ctx, tx, in.ID, in.Number); err != nil {
+			return err
+		}
+		return Void(ctx, tx, id)
+	})
+	if err != nil {
+		return View{}, err
+	}
+	return Get(ctx, d.Pool, id)
+}
+
+// InputOf turns a stored expense back into the Input that reproduces it:
+// same lines, amounts, taxes, effective PPN creditability, withholding
+// slips, payment account or pay-later terms and due date, transaction code
+// and memo. Attachments stay linked and are not part of it.
+func InputOf(v View) Input {
+	in := Input{
+		Date: datex.Of(v.Date), ContactID: v.ContactID, PayLater: v.PayLater, PayFromAccountID: v.PayFromAccountID,
+		PaymentMethod: v.PaymentMethod, PricesIncludeTax: v.PricesIncludeTax, TransactionCode: v.TransactionCode, Memo: v.Memo,
+		Lines: make([]LineInput, 0, len(v.Lines)),
+	}
+	if v.DueDate != nil {
+		in.DueDate = datex.Of(*v.DueDate)
+	}
+	terms := int(v.PaymentTermsDays)
+	in.PaymentTermsDays = &terms
+	for _, l := range v.Lines {
+		creditable := l.PpnCreditable
+		ids := append([]uuid.UUID{}, l.TaxIds...)
+		in.Lines = append(in.Lines, LineInput{AccountID: l.AccountID, Description: l.Description, Amount: l.Amount, TaxIDs: ids, PPNCreditable: &creditable})
+	}
+	for _, w := range v.Withholdings {
+		s := SlipInput{TaxID: w.TaxID, SlipNumber: w.SlipNumber}
+		if w.SlipDate != nil {
+			s.SlipDate = datex.Of(*w.SlipDate)
+		}
+		in.Slips = append(in.Slips, s)
+	}
+	return in
+}
+
+type mcpLinePatch struct {
+	LineNo      int     `json:"line_no,omitempty" jsonschema:"Line number, 1-based, as in the expense; or give line_id"`
+	LineID      string  `json:"line_id,omitempty" jsonschema:"Line id"`
+	AccountID   string  `json:"account_id,omitempty" jsonschema:"New expense account id"`
+	AccountCode string  `json:"account_code,omitempty" jsonschema:"New expense account code instead of account_id, e.g. 6-1002"`
+	Description *string `json:"description,omitempty" jsonschema:"New line text"`
+	Amount      string  `json:"amount,omitempty" jsonschema:"New line amount as a decimal string; taxes on the line are recomputed"`
+}
+
+type mcpUpdateIn struct {
+	ID        string         `json:"id,omitempty" jsonschema:"Expense id"`
+	Number    string         `json:"number,omitempty" jsonschema:"Expense number, if id is not known"`
+	ContactID *string        `json:"contact_id,omitempty" jsonschema:"New payee contact id; empty string removes the payee; omit to keep it"`
+	Date      string         `json:"date,omitempty" jsonschema:"New expense date YYYY-MM-DD; a pay-later due date moves with it"`
+	Memo      *string        `json:"memo,omitempty" jsonschema:"New memo; omit to keep it"`
+	Lines     []mcpLinePatch `json:"lines,omitempty" jsonschema:"Changes to existing lines; lines not named stay as they are"`
+}
+
+func mcpUpdate(ctx context.Context, d *app.Deps, in mcpUpdateIn) (View, error) {
+	date, err := parseDate("date", in.Date, time.Time{})
+	if err != nil {
+		return View{}, err
+	}
+	var v View
+	err = dbx.WithTx(ctx, d.Pool, func(tx pgx.Tx) error {
+		id, err := expenseID(ctx, tx, in.ID, in.Number)
+		if err != nil {
+			return err
+		}
+		cur, err := Get(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		inp := InputOf(cur)
+		if in.ContactID != nil {
+			if s := strings.TrimSpace(*in.ContactID); s == "" {
+				inp.ContactID = nil
+			} else {
+				c, err := uuid.Parse(s)
+				if err != nil {
+					return httpjson.Invalid(map[string]string{"contact_id": "invalid"})
+				}
+				inp.ContactID = &c
+			}
+		}
+		if !date.IsZero() {
+			if !inp.DueDate.IsZero() {
+				inp.DueDate = datex.Of(inp.DueDate.AddDate(0, 0, int(date.Sub(inp.Date.Time).Hours()/24)))
+			}
+			inp.Date = datex.Of(date)
+		}
+		if in.Memo != nil {
+			inp.Memo = *in.Memo
+		}
+		for i, p := range in.Lines {
+			f := "lines." + strconv.Itoa(i)
+			idx := -1
+			if s := strings.TrimSpace(p.LineID); s != "" {
+				lid, err := uuid.Parse(s)
+				if err != nil {
+					return httpjson.Invalid(map[string]string{f + ".line_id": "invalid"})
+				}
+				for j, l := range cur.Lines {
+					if l.ID == lid {
+						idx = j
+					}
+				}
+			} else if p.LineNo > 0 {
+				for j, l := range cur.Lines {
+					if int(l.LineNo) == p.LineNo {
+						idx = j
+					}
+				}
+			} else {
+				return httpjson.Invalid(map[string]string{f + ".line_no": "required"})
+			}
+			if idx < 0 {
+				return httpjson.Invalid(map[string]string{f + ".line_no": "not_found"})
+			}
+			l := &inp.Lines[idx]
+			if s := strings.TrimSpace(p.AccountID); s != "" {
+				a, err := uuid.Parse(s)
+				if err != nil {
+					return httpjson.Invalid(map[string]string{f + ".account_id": "invalid"})
+				}
+				l.AccountID = a
+			} else if strings.TrimSpace(p.AccountCode) != "" {
+				if l.AccountID, err = accountByCode(ctx, tx, p.AccountCode, f+".account_code"); err != nil {
+					return err
+				}
+			}
+			if p.Description != nil {
+				l.Description = *p.Description
+			}
+			if s := strings.TrimSpace(p.Amount); s != "" {
+				amt, err := decimal.NewFromString(s)
+				if err != nil {
+					return httpjson.Invalid(map[string]string{f + ".amount": "invalid_amount"})
+				}
+				l.Amount = amt
+			}
+		}
+		v, err = Save(ctx, tx, &id, inp)
+		return err
+	})
+	return v, err
 }
