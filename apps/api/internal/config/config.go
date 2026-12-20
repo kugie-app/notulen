@@ -21,7 +21,7 @@ type Config struct {
 	// Process picks what the single image runs: api, worker or migrate.
 	Process string `envconfig:"NOTULEN_PROCESS" default:"api"`
 
-	AppBaseURL string `envconfig:"APP_BASE_URL" default:"http://localhost:5173"`
+	AppBaseURL string `envconfig:"APP_BASE_URL" default:"http://localhost:5180"`
 	APIBaseURL string `envconfig:"API_BASE_URL" default:"http://localhost:8080"`
 	// CORSOrigins defaults to AppBaseURL.
 	CORSOrigins []string `envconfig:"CORS_ORIGINS"`
