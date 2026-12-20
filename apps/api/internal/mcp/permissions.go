@@ -33,19 +33,29 @@ var Permissions = []Permission{
 var toolPermission = map[string]string{
 	"list_invoices": "read_documents", "get_invoice": "read_documents", "ar_ageing": "read_documents",
 	"list_bills": "read_documents", "get_bill": "read_documents", "ap_ageing": "read_documents",
-	"list_expenses": "read_documents",
+	"list_expenses": "read_documents", "list_contacts": "read_documents", "get_contact": "read_documents",
 
 	"list_accounts": "read_books", "get_account_ledger": "read_books", "list_journals": "read_books",
 	"get_journal": "read_books", "trial_balance": "read_books", "search": "read_books",
 	"vat_summary": "read_books", "list_unreconciled": "read_books", "get_actions": "read_books",
 	"list_imports": "read_books", "get_import": "read_books", "preview_import": "read_books",
+	"list_import_presets": "read_books", "list_statement_formats": "read_books",
+	"profit_loss": "read_books", "balance_sheet": "read_books", "cash_flow": "read_books", "general_ledger": "read_books",
 
 	"create_invoice": "write_documents", "create_bill": "write_documents", "create_expense": "write_documents",
+	"void_invoice": "write_documents", "void_bill": "write_documents", "void_expense": "write_documents",
+	"update_expense": "write_documents", "create_contact": "write_documents", "update_contact": "write_documents",
 
 	"record_payment": "write_payments", "record_bill_payment": "write_payments",
+	"void_payment": "write_payments", "void_bill_payment": "write_payments",
+	"create_customer_deposit": "write_payments", "apply_customer_deposit": "write_payments", "void_customer_deposit": "write_payments",
 
 	"create_journal": "write_books", "reverse_journal": "write_books", "categorize_statement_line": "write_books",
 	"commit_import": "write_books", "undo_import": "write_books",
+	"upload_import": "write_books", "add_import_file": "write_books", "import_statement": "write_books",
+	"create_account": "write_books", "update_account": "write_books", "set_opening_balances": "write_books",
+	"create_bank_transfer": "write_books", "void_bank_transfer": "write_books",
+	"create_bank_transaction": "write_books", "void_bank_transaction": "write_books",
 }
 
 // alwaysAllowed tools need no permission: the agent must be able to tell
