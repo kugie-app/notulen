@@ -2,6 +2,7 @@ package contacts
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,7 +26,9 @@ func init() {
 	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "get_contact", Module: tenancy.ModContacts, Action: tenancy.View,
 		Description: "Get one contact, by id or code, with all its fields and its AR/AP balance (receivable, payable, net)."}, mcpGetContact))
 	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "create_contact", Module: tenancy.ModContacts, Action: tenancy.Create, Write: true,
-		Description: "Create a contact. name is required and at least one of is_customer, is_supplier or is_employee must be true. The code is generated (C-0001, V-0001, E-0001) when omitted. NPWP numbers are normalised to 16 digits and the NITKU defaults to the NPWP followed by 000000. Needs Notulen Pro."}, mcpCreateContact))
+		Description: "Create a contact. name is required and at least one of is_customer, is_supplier or is_employee must be true. The code is generated (C-0001, V-0001, E-0001) when omitted. For a contact outside Indonesia give country_code (e.g. USA): it is then foreign and needs no NPWP. NPWP numbers are normalised to 16 digits and the NITKU defaults to the NPWP followed by 000000. Needs Notulen Pro."}, mcpCreateContact))
+	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "create_contacts", Module: tenancy.ModContacts, Action: tenancy.Create, Write: true,
+		Description: "Create up to 200 contacts in one call, each with the same fields as create_contact. All or nothing: if any contact is invalid, none is created and the error names it (contacts.3.name). For bigger lists, upload a sheet with upload_import. Needs Notulen Pro."}, mcpCreateContacts))
 	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "update_contact", Module: tenancy.ModContacts, Action: tenancy.Edit, Write: true,
 		Description: "Change a contact by id or code. Only the fields given change; every other field keeps its value. Set is_archived true to archive a contact (hidden from lists, history kept) or false to restore it. Use new_code to rename the code. Changing tax_id_number without nitku resets the NITKU to its default. Needs Notulen Pro."}, mcpUpdateContact))
 }
@@ -267,6 +270,44 @@ func mcpCreateContact(ctx context.Context, d *app.Deps, in mcpCreateContactIn) (
 		return err
 	})
 	return c, err
+}
+
+type mcpCreateContactsIn struct {
+	Contacts []mcpCreateContactIn `json:"contacts" jsonschema:"1 to 200 contacts"`
+}
+
+// MaxBatch is the most rows a batch create tool takes.
+const MaxBatch = 200
+
+func mcpCreateContacts(ctx context.Context, d *app.Deps, in mcpCreateContactsIn) (map[string]any, error) {
+	if len(in.Contacts) == 0 || len(in.Contacts) > MaxBatch {
+		return nil, httpjson.Invalid(map[string]string{"contacts": "1_to_200"})
+	}
+	type row struct {
+		ID   string `json:"id"`
+		Code string `json:"code"`
+		Name string `json:"name"`
+	}
+	out := make([]row, 0, len(in.Contacts))
+	err := dbx.WithTx(ctx, d.Pool, func(tx pgx.Tx) error {
+		for i, x := range in.Contacts {
+			req := Request{Code: x.Code, CreditLimit: money.Zero}
+			err := x.apply(&req)
+			var c sqlc.Contact
+			if err == nil {
+				c, err = Create(ctx, tx, req)
+			}
+			if err != nil {
+				return httpjson.Prefix(err, "contacts."+strconv.Itoa(i)+".")
+			}
+			out = append(out, row{ID: c.ID.String(), Code: c.Code, Name: c.Name})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"created": len(out), "contacts": out}, nil
 }
 
 type mcpUpdateContactIn struct {

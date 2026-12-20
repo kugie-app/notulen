@@ -17,9 +17,9 @@ const MaxBody = 2 << 20
 // Error is a typed API error. Codes are stable, snake_case and safe to show
 // as i18n keys in the web app.
 type Error struct {
-	Status  int            `json:"-"`
-	Code    string         `json:"code"`
-	Message string         `json:"message"`
+	Status  int               `json:"-"`
+	Code    string            `json:"code"`
+	Message string            `json:"message"`
 	Fields  map[string]string `json:"fields,omitempty"`
 }
 
@@ -103,4 +103,25 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		Fail(w, err)
 	}
+}
+
+// Prefix puts a prefix before the field names of a validation error, so a
+// batch can say which row failed: "name" becomes "contacts.3.name". An error
+// without fields gets the row in its message; any other error is returned
+// as it is.
+func Prefix(err error, prefix string) error {
+	var he *Error
+	if !errors.As(err, &he) {
+		return err
+	}
+	out := *he
+	if len(he.Fields) == 0 {
+		out.Message = strings.TrimSuffix(prefix, ".") + ": " + he.Message
+		return &out
+	}
+	out.Fields = make(map[string]string, len(he.Fields))
+	for k, v := range he.Fields {
+		out.Fields[prefix+k] = v
+	}
+	return &out
 }

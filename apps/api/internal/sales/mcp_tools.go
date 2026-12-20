@@ -46,7 +46,8 @@ func init() {
 	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "create_customer_deposit", Module: tenancy.ModSales, Action: tenancy.Create, Write: true,
 		Description: "Record a customer down payment (uang muka penjualan): money received from a customer before invoicing, or client funds held. " +
 			"Debits the cash/bank account and credits the customer down payment liability (mapping sales_deposit) for that customer. " +
-			"Apply it to the customer's invoices later with apply_customer_deposit. Needs Notulen Pro."}, mcpCreateDeposit))
+			"Apply it to the customer's invoices later with apply_customer_deposit. All customers share that one liability account; the split per customer lives on the deposits. " +
+			"It needs money arriving in a bank account on a date: for funds already held at the opening date, use set_opening_balances on the liability account instead. Needs Notulen Pro."}, mcpCreateDeposit))
 	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "apply_customer_deposit", Module: tenancy.ModSales, Action: tenancy.Create, Write: true,
 		Description: "Apply a customer down payment (deposit) to a posted invoice of the same customer: debits the customer down payment liability " +
 			"and credits accounts receivable, reducing the invoice balance. amount defaults to the smaller of the invoice balance and the deposit's unused balance. Needs Notulen Pro."}, mcpApplyDeposit))

@@ -43,6 +43,8 @@ func init() {
 		Description: "Reverse a manual journal entry by posting its mirror image, dated like the original unless a date is given. Needs Notulen Pro."}, mcpReverseJournal))
 	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "create_account", Module: tenancy.ModLedger, Action: tenancy.Create, Write: true,
 		Description: "Add an account to the chart of accounts. code, name and category are required; the category cannot be changed later. Give a parent (id or code) to place it under a header account. Bank fields are for cash_bank accounts. Needs Notulen Pro."}, mcpCreateAccount))
+	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "create_accounts", Module: tenancy.ModLedger, Action: tenancy.Create, Write: true,
+		Description: "Add up to 200 accounts in one call, each with the same fields as create_account. A parent_code may name another account in the same call; parents are created first. All or nothing: if any account is invalid, none is created and the error names it (accounts.3.code). Needs Notulen Pro."}, mcpCreateAccounts))
 	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "update_account", Module: tenancy.ModLedger, Action: tenancy.Edit, Write: true,
 		Description: "Change an account found by id or code. Only the fields given change; every other field keeps its value. The category cannot change; use new_code to rename the code. Set is_archived true to archive the account (it can no longer be used in new entries; history is kept) or false to restore it. Needs Notulen Pro."}, mcpUpdateAccount))
 	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "set_opening_balances", Module: tenancy.ModLedger, Action: tenancy.Edit, Write: true,
@@ -497,6 +499,60 @@ func mcpCreateAccount(ctx context.Context, d *app.Deps, in mcpCreateAccountIn) (
 		return err
 	})
 	return a, err
+}
+
+type mcpCreateAccountsIn struct {
+	Accounts []mcpCreateAccountIn `json:"accounts" jsonschema:"1 to 200 accounts"`
+}
+
+func mcpCreateAccounts(ctx context.Context, d *app.Deps, in mcpCreateAccountsIn) (map[string]any, error) {
+	if len(in.Accounts) == 0 || len(in.Accounts) > 200 {
+		return nil, httpjson.Invalid(map[string]string{"accounts": "1_to_200"})
+	}
+	// Parents named in the batch go first; a cycle is left in input order
+	// and fails on the parent lookup.
+	inBatch := map[string]int{}
+	for i, a := range in.Accounts {
+		inBatch[strings.TrimSpace(a.Code)] = i
+	}
+	order, placed := make([]int, 0, len(in.Accounts)), map[int]bool{}
+	var place func(i int, depth int)
+	place = func(i, depth int) {
+		if placed[i] || depth > len(in.Accounts) {
+			return
+		}
+		if p := in.Accounts[i].ParentCode; p != nil {
+			if j, ok := inBatch[strings.TrimSpace(*p)]; ok && j != i {
+				place(j, depth+1)
+			}
+		}
+		if !placed[i] {
+			placed[i] = true
+			order = append(order, i)
+		}
+	}
+	for i := range in.Accounts {
+		place(i, 0)
+	}
+	out := make([]sqlc.Account, len(in.Accounts))
+	err := dbx.WithTx(ctx, d.Pool, func(tx pgx.Tx) error {
+		for _, i := range order {
+			x := in.Accounts[i]
+			req := AccountRequest{Code: x.Code, Category: strings.TrimSpace(x.Category)}
+			err := x.apply(ctx, tx, &req)
+			if err == nil {
+				out[i], err = CreateAccount(ctx, tx, req)
+			}
+			if err != nil {
+				return httpjson.Prefix(err, "accounts."+itoa(i)+".")
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"created": len(out), "accounts": out}, nil
 }
 
 type mcpUpdateAccountIn struct {

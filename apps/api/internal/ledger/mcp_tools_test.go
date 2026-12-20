@@ -1,6 +1,7 @@
 package ledger_test
 
 import (
+	"strings"
 	"context"
 	"encoding/json"
 	"errors"
@@ -207,6 +208,36 @@ func TestLedgerMCPWriteTools(t *testing.T) {
 	}
 	if n != 6 { // create, 3 updates, 2 opening balances
 		t.Fatalf("audit rows %d", n)
+	}
+
+	// Batch: a header and its child in reverse order; all or nothing.
+	var batch struct {
+		Created  int
+		Accounts []struct{ ID, Code string }
+	}
+	must("create_accounts", map[string]any{"accounts": []map[string]any{
+		{"code": "6-5001", "name": "AWS", "category": "expense", "parent_code": "6-5000"},
+		{"code": "6-5000", "name": "Biaya Cloud", "category": "expense", "is_header": true},
+	}}, &batch)
+	if batch.Created != 2 || batch.Accounts[0].Code != "6-5001" || batch.Accounts[1].Code != "6-5000" {
+		t.Fatalf("batch %+v", batch)
+	}
+	err = call(ctx, "create_accounts", map[string]any{"accounts": []map[string]any{
+		{"code": "6-5002", "name": "OpenAI", "category": "expense", "parent_code": "6-5000"},
+		{"code": "6-5003", "name": "", "category": "expense"},
+	}}, nil)
+	if !errors.As(err, &he) || len(he.Fields) == 0 {
+		t.Fatalf("want field error, got %v", err)
+	}
+	for k := range he.Fields {
+		if !strings.HasPrefix(k, "accounts.1.") {
+			t.Fatalf("field %s", k)
+		}
+	}
+	var batchN int
+	_ = pool.QueryRow(ctx, `SELECT count(*) FROM accounts WHERE business_id = $1 AND code = '6-5002'`, biz.ID).Scan(&batchN)
+	if batchN != 0 {
+		t.Fatal("batch was not all or nothing")
 	}
 }
 

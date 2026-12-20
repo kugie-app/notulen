@@ -197,6 +197,29 @@ func TestContactMCPTools(t *testing.T) {
 	if err := call("create_contact", map[string]any{"name": "Salah", "is_customer": true, "country_code": "U$"}, nil); !errors.As(err, &he) || he.Fields["country_code"] != "invalid_country" {
 		t.Fatalf("want invalid_country, got %v", err)
 	}
+
+	// Batch create: all or nothing, errors name the row.
+	var batch struct {
+		Created  int
+		Contacts []struct{ ID, Code, Name string }
+	}
+	must("create_contacts", map[string]any{"contacts": []map[string]any{
+		{"name": "Cloudflare", "is_supplier": true, "country_code": "USA"},
+		{"name": "Linear", "is_supplier": true, "country_code": "USA"},
+	}}, &batch)
+	if batch.Created != 2 || batch.Contacts[1].Name != "Linear" {
+		t.Fatalf("batch %+v", batch)
+	}
+	if err := call("create_contacts", map[string]any{"contacts": []map[string]any{
+		{"name": "Google", "is_supplier": true}, {"name": "Tanpa Jenis"},
+	}}, nil); !errors.As(err, &he) || he.Fields["contacts.1.is_customer"] != "contact_type_required" {
+		t.Fatalf("want contacts.1.is_customer, got %v", err)
+	}
+	var google int
+	_ = pool.QueryRow(context.Background(), `SELECT count(*) FROM contacts WHERE business_id = $1 AND name = 'Google'`, biz.ID).Scan(&google)
+	if google != 0 {
+		t.Fatal("batch was not all or nothing")
+	}
 }
 
 func mustUUID(t *testing.T, s string) uuid.UUID {
