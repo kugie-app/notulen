@@ -70,7 +70,7 @@ type Assignment struct {
 	// Matched is filled on detection: field -> header found.
 	Matched   map[string]string `json:"matched,omitempty"`
 	Headers   []string          `json:"headers,omitempty"`
-	DateOrder string            `json:"date_order,omitempty"` // dmy (default) or mdy
+	DateOrder string            `json:"date_order,omitempty"` // dmy (default), mdy, or ymd when every date is ISO
 	Rows      int               `json:"rows"`
 }
 
