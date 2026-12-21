@@ -22,10 +22,11 @@ function PlanPage() {
   const features: Array<{ label: string; free: ReactNode; pro: ReactNode }> = [
     { label: t('plan.f.accounting'), free: '✓', pro: '✓' },
     { label: t('plan.f.users'), free: '✓', pro: '✓' },
-    { label: t('plan.f.agent'), free: '✓', pro: '✓' },
+    { label: t('plan.f.agent'), free: t('plan.f.agent.free'), pro: t('plan.f.agent.pro') },
     { label: t('plan.f.branding'), free: t('plan.f.branding.free'), pro: t('plan.f.branding.pro') },
     { label: t('plan.f.domain'), free: '–', pro: '✓' },
     { label: t('plan.f.sender'), free: '–', pro: '✓' },
+    { label: t('plan.f.storage'), free: t('plan.f.storage.free'), pro: t('plan.f.storage.pro') },
   ]
   return (
     <SettingsPage wide>
@@ -82,6 +83,7 @@ function PlanPage() {
           {t('plan.storage', { used: gb(b.storage_used_bytes), limit: gb(b.storage_limit_bytes) })}
         </p>
       )}
+      <p className="text-[13px] text-ink-dim">{t('plan.ends')}</p>
     </SettingsPage>
   )
 }
