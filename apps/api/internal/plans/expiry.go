@@ -23,10 +23,10 @@ const ReminderLead = 7
 func init() {
 	email.Templates["plan_expiring"] = map[string]email.Template{
 		"id": {Subject: "Notulen Pro untuk {{.Business}} berakhir {{.Until}}",
-			Body: `<p>Halo {{.Name}},</p><p>Paket Notulen Pro untuk <b>{{.Business}}</b> berakhir pada {{.Until}}. Setelah itu usaha Anda pindah ke paket Free: pembukuan tetap jalan, tetapi merek Notulen kembali muncul di faktur, email dari domain sendiri berhenti, dan akses tulis lewat agen AI ditutup.</p>{{button .URL "Perpanjang Pro"}}`,
+			Body: `<p>Halo {{.Name}},</p><p>Paket Notulen Pro untuk <b>{{.Business}}</b> berakhir pada {{.Until}}. Setelah itu usaha Anda pindah ke paket Free: pembukuan tetap jalan, tetapi merek Notulen kembali muncul di faktur, email dari domain sendiri berhenti, dan akses tulis lewat agen AI ditutup. File Anda tetap bisa dibuka dan diunduh; jika lebih dari 1 GB, unggahan baru ditunda sampai di bawah 1 GB.</p>{{button .URL "Perpanjang Pro"}}`,
 			Text: "Halo {{.Name}},\n\nNotulen Pro untuk {{.Business}} berakhir pada {{.Until}}. Perpanjang: {{.URL}}"},
 		"en": {Subject: "Notulen Pro for {{.Business}} ends on {{.Until}}",
-			Body: `<p>Hi {{.Name}},</p><p>Notulen Pro for <b>{{.Business}}</b> ends on {{.Until}}. After that the business moves to Free: the books keep working, but Notulen branding returns on invoices, email from your own domain stops, and AI agents become read only.</p>{{button .URL "Renew Pro"}}`,
+			Body: `<p>Hi {{.Name}},</p><p>Notulen Pro for <b>{{.Business}}</b> ends on {{.Until}}. After that the business moves to Free: the books keep working, but Notulen branding returns on invoices, email from your own domain stops, and AI agents become read only. Your files stay readable and downloadable; above 1 GB, new uploads wait until usage is back under 1 GB.</p>{{button .URL "Renew Pro"}}`,
 			Text: "Hi {{.Name}},\n\nNotulen Pro for {{.Business}} ends on {{.Until}}. Renew: {{.URL}}"},
 	}
 	app.OnWorker(func(d *app.Deps) {

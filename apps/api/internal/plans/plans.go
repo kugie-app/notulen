@@ -5,9 +5,12 @@
 //   - Free: unlimited users, the full bookkeeping core, "made with Notulen" on
 //     invoices and emails, about 1 GB of uploads, MCP read only, customer
 //     email sent from a Notulen domain.
-//   - Pro (Rp149.000/month or Rp1.490.000/year per business): custom domain,
-//     email from the business's own domain, no Notulen branding, more
-//     storage, MCP read and write.
+//   - Pro (Rp149.000/month or Rp1.490.000/year per business, PPN included):
+//     custom domain, email from the business's own domain, no Notulen
+//     branding, 20 GB of uploads (PRO_STORAGE_BYTES), MCP read and write.
+//   - When Pro ends: Free again. Files stay readable; uploads that would go
+//     over the Free cap are refused (storage_full) until usage is under it.
+//     Nothing is deleted.
 //   - Both: a daily customer email cap of 2 x paying clients, floor 20 (PRO-2007).
 //
 // A Pro plan whose plan_until date has passed is treated as Free immediately
