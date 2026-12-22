@@ -95,14 +95,41 @@ export interface RuleInput {
   active: boolean
 }
 
+/** An unpaid invoice, bill or expense that a bank line may be the payment of. */
+export interface OpenDocument {
+  type: 'sales_invoice' | 'purchase_bill' | 'expense'
+  id: string
+  number: string
+  /** The supplier's invoice number */
+  reference: string
+  contact_id: string | null
+  contact_name: string
+  date: string
+  due_date: string | null
+  balance: string
+  /** PPh the customer keeps back when paying the whole invoice */
+  withheld: string
+}
+
 export interface Suggestion {
-  kind: 'match' | 'rule'
+  kind: 'match' | 'payment' | 'rule'
   score: number
-  reason: 'amount_date' | 'reference' | 'rule'
+  reason: 'amount_date' | 'reference' | 'contact' | 'amount' | 'rule'
   candidate?: Candidate
   rule?: BankRule
   /** Days between the bank line and the book line (match suggestions). */
   days_apart?: number
+  /** The document a payment suggestion settles. */
+  document?: OpenDocument
+  /** The bank line is less than what is open on the document. */
+  partial?: boolean
+}
+
+/** PPh recorded with a payment suggestion: only when the bank line is the balance less that PPh. */
+export function paymentWithheld(amount: string, d: Pick<OpenDocument, 'balance' | 'withheld'>): string {
+  const pph = toCents(d.withheld) ?? 0n
+  const paid = toCents(absAmount(amount)) ?? 0n
+  return pph > 0n && paid + pph === toCents(d.balance) ? fromCents(pph) : '0.00'
 }
 
 /** A page of statement lines (GET statement-lines?paged=1). */

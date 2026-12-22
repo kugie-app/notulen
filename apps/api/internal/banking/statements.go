@@ -246,16 +246,20 @@ func UnmatchedBookLines(ctx context.Context, q dbx.Querier, accountID uuid.UUID,
 }
 
 // Suggestion is a proposed match for a statement line: a book line ("match")
-// or a rule ("rule").
+// an open document it pays ("payment"), or a rule ("rule").
 type Suggestion struct {
 	Kind      string         `json:"kind"`
 	Score     int            `json:"score"`
-	Reason    string         `json:"reason"` // amount_date, reference, rule
+	Reason    string         `json:"reason"` // amount_date, reference, contact, amount, rule
 	Candidate *Candidate     `json:"candidate,omitempty"`
 	Rule      *sqlc.BankRule `json:"rule,omitempty"`
 	// DaysApart is the days between the statement line and the book line
 	// (match suggestions only).
 	DaysApart *int `json:"days_apart,omitempty"`
+	// Document is the open invoice, bill or expense (payment suggestions only).
+	Document *OpenDocument `json:"document,omitempty"`
+	// Partial: the line is less than what is open on the document.
+	Partial bool `json:"partial,omitempty"`
 }
 
 func compact(s string) string {
@@ -282,9 +286,9 @@ func daysApart(a, b time.Time) int {
 	return d
 }
 
-// suggest scores candidates and rules for one statement line.
-func suggest(l sqlc.BankStatementLine, cands []Candidate, rules []sqlc.BankRule) []Suggestion {
-	out := []Suggestion{}
+// suggest scores candidates, open documents and rules for one statement line.
+func suggest(l sqlc.BankStatementLine, cands []Candidate, docs []OpenDocument, rules []sqlc.BankRule) []Suggestion {
+	out := suggestPayments(l, docs)
 	for i := range cands {
 		c := &cands[i]
 		if !c.Amount.Equal(l.Amount) {
@@ -413,6 +417,7 @@ func ListLines(ctx context.Context, q dbx.Querier, f LineFilter) ([]LineView, er
 	out := make([]LineView, 0, len(lines))
 	var cands []Candidate
 	var rules []sqlc.BankRule
+	open := map[bool][]OpenDocument{} // by money in
 	loaded := false
 	for _, l := range lines {
 		v := LineView{BankStatementLine: l, Matches: []Candidate{}, Suggestions: []Suggestion{}}
@@ -426,7 +431,13 @@ func ListLines(ctx context.Context, q dbx.Querier, f LineFilter) ([]LineView, er
 				}
 				loaded = true
 			}
-			v.Suggestions = suggest(l, cands, rules)
+			in := l.Amount.IsPositive()
+			if _, ok := open[in]; !ok {
+				if open[in], err = openDocuments(ctx, q, in, nil); err != nil {
+					return nil, err
+				}
+			}
+			v.Suggestions = suggest(l, cands, open[in], rules)
 		} else if l.Status != "ignored" {
 			if v.Matches, err = matchesOf(ctx, q, l); err != nil {
 				return nil, err
@@ -458,7 +469,11 @@ func Suggest(ctx context.Context, q dbx.Querier, lineID uuid.UUID) ([]Suggestion
 	if err != nil {
 		return nil, err
 	}
-	return suggest(l, cands, rules), nil
+	docs, err := openDocuments(ctx, q, l.Amount.IsPositive(), nil)
+	if err != nil {
+		return nil, err
+	}
+	return suggest(l, cands, docs, rules), nil
 }
 
 // Match links statement lines to book lines of the same bank account. The
@@ -620,16 +635,20 @@ func SetIgnored(ctx context.Context, q dbx.Querier, lineID uuid.UUID, ignored bo
 // CreateInput turns a statement line into a book transaction.
 type CreateInput struct {
 	// Kind: "transaction" (receive money for a positive line, spend for a
-	// negative one) or "transfer" (to or from another cash/bank account).
+	// negative one), "transfer" (to or from another cash/bank account) or
+	// "payment" (of an open invoice, bill or expense).
 	Kind        string     `json:"kind"`
 	AccountID   *uuid.UUID `json:"account_id"` // counter account; for transfers the other bank account
 	ContactID   *uuid.UUID `json:"contact_id"`
 	Description string     `json:"description"`
 	RuleID      *uuid.UUID `json:"rule_id"` // take account and contact from a rule
+	// For "payment": sales_invoice, purchase_bill or expense, and its id.
+	DocumentType string     `json:"document_type"`
+	DocumentID   *uuid.UUID `json:"document_id"`
 }
 
-// CreateFromLine posts a receive/spend transaction or a transfer for the
-// statement line, dated like it, links the new bank-side journal line and
+// CreateFromLine posts a receive/spend transaction, a transfer or a payment
+// of an open document for the statement line, dated like it, links the new bank-side journal line and
 // marks the statement line "created".
 func CreateFromLine(ctx context.Context, q dbx.Querier, lineID uuid.UUID, in CreateInput) (LineView, error) {
 	b := tenancy.From(ctx)
@@ -665,7 +684,7 @@ func CreateFromLine(ctx context.Context, q dbx.Querier, lineID uuid.UUID, in Cre
 			return v, httpjson.Invalid(map[string]string{"rule_id": "not_found"})
 		}
 	}
-	if in.AccountID == nil {
+	if in.AccountID == nil && in.Kind != "payment" {
 		return v, httpjson.Invalid(map[string]string{"account_id": "required"})
 	}
 	desc := strings.TrimSpace(in.Description)
@@ -697,6 +716,10 @@ func CreateFromLine(ctx context.Context, q dbx.Querier, lineID uuid.UUID, in Cre
 			return v, err
 		}
 		srcType, srcID = SourceTransfer, t.ID
+	case "payment":
+		if srcType, srcID, err = payDocument(ctx, q, l, in); err != nil {
+			return v, err
+		}
 	default:
 		return v, httpjson.Invalid(map[string]string{"kind": "invalid"})
 	}
