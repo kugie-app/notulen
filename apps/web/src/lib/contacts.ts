@@ -48,6 +48,8 @@ export interface Contact {
   ap_account_id: string | null
   notes: string
   is_archived: boolean
+  /** Supplier: bills can't be saved without the supplier's invoice number */
+  requires_invoice_number: boolean
   created_at: string
   updated_at: string
 }
@@ -257,6 +259,7 @@ export function emptyContact(kind: ContactTab = 'customer'): ContactInput {
     ap_account_id: null,
     notes: '',
     is_archived: false,
+    requires_invoice_number: false,
   }
 }
 

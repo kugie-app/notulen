@@ -286,4 +286,12 @@ func TestPurchaseMCPTools(t *testing.T) {
 		t.Fatalf("payment: %v", p)
 	}
 	e.eq("ap", e.bal("2-1000"), "0")
+	// PPh withheld when paying: the default amount is the balance less PPh.
+	bill = call("create_bill", map[string]any{"supplier_id": e.sup.String(), "date": "2026-12-01",
+		"lines": []map[string]any{{"account_code": "6-1003", "unit_price": "1000000", "tax_codes": []string{"PPN12"}}}})
+	p = call("record_bill_payment", map[string]any{"bill_number": bill["number"], "date": "2026-12-10", "account_code": "1-1101", "pph_tax_code": "PPH23-SOFTWARE"})
+	if p["amount"] != "1090000" || p["withheld"] != "20000" {
+		t.Fatalf("payment with PPh: %v", p)
+	}
+	e.eq("ap after PPh payment", e.bal("2-1000"), "0")
 }

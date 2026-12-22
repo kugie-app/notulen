@@ -61,6 +61,33 @@ func TestSend_Success(t *testing.T) {
 	}
 }
 
+func TestSend_RejectedRecipientIsAnError(t *testing.T) {
+	t.Parallel()
+	for _, group := range []int{2, 4, 5} {
+		var calls int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(io.Discard, r.Body)
+			atomic.AddInt32(&calls, 1)
+			_ = json.NewEncoder(w).Encode(SendResponse{Messages: []MessageReceipt{
+				{To: "ok@example.com", Status: DeliveryStatus{GroupID: 1, Name: "PENDING_ACCEPTED"}},
+				{To: "bad@example.com", Status: DeliveryStatus{GroupID: group, Name: "REJECTED_X", Description: "Sender not allowed"}},
+			}})
+		}))
+		t.Cleanup(srv.Close)
+		_, err := newTestClient(t, srv.URL).Send(t.Context(), validRequest())
+		var re *RejectedError
+		if !errors.As(err, &re) || len(re.Messages) != 1 || re.Messages[0].To != "bad@example.com" {
+			t.Fatalf("group %d: err = %v", group, err)
+		}
+		if !strings.Contains(err.Error(), "Sender not allowed") {
+			t.Errorf("error lacks the reason: %v", err)
+		}
+		if n := atomic.LoadInt32(&calls); n != 1 {
+			t.Errorf("group %d: %d calls, want 1 (no retry)", group, n)
+		}
+	}
+}
+
 func TestSend_RetriesOn5xx(t *testing.T) {
 	t.Parallel()
 

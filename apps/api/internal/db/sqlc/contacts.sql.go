@@ -62,7 +62,7 @@ func (q *Queries) DeleteContact(ctx context.Context, arg DeleteContactParams) (i
 }
 
 const getContact = `-- name: GetContact :one
-SELECT id, business_id, code, name, company, is_customer, is_supplier, is_employee, is_foreign, emails, phones, billing_address, billing_city, billing_postal_code, shipping_address, shipping_city, shipping_postal_code, tax_id_type, tax_id_number, taxpayer_name, nitku, nppkp, is_pkp, country_code, tax_address_same, tax_address, prices_include_tax, sales_transaction_type, sales_transaction_code, purchase_transaction_type, purchase_transaction_code, payment_terms_days, credit_limit, ar_account_id, ap_account_id, notes, is_archived, created_at, updated_at FROM contacts WHERE business_id = $1 AND id = $2
+SELECT id, business_id, code, name, company, is_customer, is_supplier, is_employee, is_foreign, emails, phones, billing_address, billing_city, billing_postal_code, shipping_address, shipping_city, shipping_postal_code, tax_id_type, tax_id_number, taxpayer_name, nitku, nppkp, is_pkp, country_code, tax_address_same, tax_address, prices_include_tax, sales_transaction_type, sales_transaction_code, purchase_transaction_type, purchase_transaction_code, payment_terms_days, credit_limit, ar_account_id, ap_account_id, notes, is_archived, created_at, updated_at, requires_invoice_number FROM contacts WHERE business_id = $1 AND id = $2
 `
 
 type GetContactParams struct {
@@ -113,6 +113,7 @@ func (q *Queries) GetContact(ctx context.Context, arg GetContactParams) (Contact
 		&i.IsArchived,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RequiresInvoiceNumber,
 	)
 	return i, err
 }
@@ -122,13 +123,13 @@ INSERT INTO contacts (business_id, code, name, company, is_customer, is_supplier
   billing_address, billing_city, billing_postal_code, shipping_address, shipping_city, shipping_postal_code,
   tax_id_type, tax_id_number, taxpayer_name, nitku, nppkp, is_pkp, country_code, tax_address_same, tax_address,
   prices_include_tax, sales_transaction_type, sales_transaction_code, purchase_transaction_type, purchase_transaction_code,
-  payment_terms_days, credit_limit, ar_account_id, ap_account_id, notes)
+  payment_terms_days, credit_limit, ar_account_id, ap_account_id, notes, requires_invoice_number)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
   $11, $12, $13, $14, $15, $16,
   $17, $18, $19, $20, $21, $22, $23, $24, $25,
   $26, $27, $28, $29, $30,
-  $31, $32, $33, $34, $35)
-RETURNING id, business_id, code, name, company, is_customer, is_supplier, is_employee, is_foreign, emails, phones, billing_address, billing_city, billing_postal_code, shipping_address, shipping_city, shipping_postal_code, tax_id_type, tax_id_number, taxpayer_name, nitku, nppkp, is_pkp, country_code, tax_address_same, tax_address, prices_include_tax, sales_transaction_type, sales_transaction_code, purchase_transaction_type, purchase_transaction_code, payment_terms_days, credit_limit, ar_account_id, ap_account_id, notes, is_archived, created_at, updated_at
+  $31, $32, $33, $34, $35, $36)
+RETURNING id, business_id, code, name, company, is_customer, is_supplier, is_employee, is_foreign, emails, phones, billing_address, billing_city, billing_postal_code, shipping_address, shipping_city, shipping_postal_code, tax_id_type, tax_id_number, taxpayer_name, nitku, nppkp, is_pkp, country_code, tax_address_same, tax_address, prices_include_tax, sales_transaction_type, sales_transaction_code, purchase_transaction_type, purchase_transaction_code, payment_terms_days, credit_limit, ar_account_id, ap_account_id, notes, is_archived, created_at, updated_at, requires_invoice_number
 `
 
 type InsertContactParams struct {
@@ -167,6 +168,7 @@ type InsertContactParams struct {
 	ArAccountID             *uuid.UUID      `json:"ar_account_id"`
 	ApAccountID             *uuid.UUID      `json:"ap_account_id"`
 	Notes                   string          `json:"notes"`
+	RequiresInvoiceNumber   bool            `json:"requires_invoice_number"`
 }
 
 func (q *Queries) InsertContact(ctx context.Context, arg InsertContactParams) (Contact, error) {
@@ -206,6 +208,7 @@ func (q *Queries) InsertContact(ctx context.Context, arg InsertContactParams) (C
 		arg.ArAccountID,
 		arg.ApAccountID,
 		arg.Notes,
+		arg.RequiresInvoiceNumber,
 	)
 	var i Contact
 	err := row.Scan(
@@ -248,12 +251,13 @@ func (q *Queries) InsertContact(ctx context.Context, arg InsertContactParams) (C
 		&i.IsArchived,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RequiresInvoiceNumber,
 	)
 	return i, err
 }
 
 const listContacts = `-- name: ListContacts :many
-SELECT id, business_id, code, name, company, is_customer, is_supplier, is_employee, is_foreign, emails, phones, billing_address, billing_city, billing_postal_code, shipping_address, shipping_city, shipping_postal_code, tax_id_type, tax_id_number, taxpayer_name, nitku, nppkp, is_pkp, country_code, tax_address_same, tax_address, prices_include_tax, sales_transaction_type, sales_transaction_code, purchase_transaction_type, purchase_transaction_code, payment_terms_days, credit_limit, ar_account_id, ap_account_id, notes, is_archived, created_at, updated_at FROM contacts
+SELECT id, business_id, code, name, company, is_customer, is_supplier, is_employee, is_foreign, emails, phones, billing_address, billing_city, billing_postal_code, shipping_address, shipping_city, shipping_postal_code, tax_id_type, tax_id_number, taxpayer_name, nitku, nppkp, is_pkp, country_code, tax_address_same, tax_address, prices_include_tax, sales_transaction_type, sales_transaction_code, purchase_transaction_type, purchase_transaction_code, payment_terms_days, credit_limit, ar_account_id, ap_account_id, notes, is_archived, created_at, updated_at, requires_invoice_number FROM contacts
 WHERE business_id = $1
   AND ($2::text IS NULL
        OR ($2 = 'customer' AND is_customer)
@@ -335,6 +339,7 @@ func (q *Queries) ListContacts(ctx context.Context, arg ListContactsParams) ([]C
 			&i.IsArchived,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.RequiresInvoiceNumber,
 		); err != nil {
 			return nil, err
 		}
@@ -357,9 +362,9 @@ UPDATE contacts SET code = $1, name = $2, company = $3, is_customer = $4, is_sup
   sales_transaction_code = $27, purchase_transaction_type = $28,
   purchase_transaction_code = $29, payment_terms_days = $30,
   credit_limit = $31, ar_account_id = $32, ap_account_id = $33, notes = $34,
-  is_archived = $35, updated_at = now()
-WHERE business_id = $36 AND id = $37
-RETURNING id, business_id, code, name, company, is_customer, is_supplier, is_employee, is_foreign, emails, phones, billing_address, billing_city, billing_postal_code, shipping_address, shipping_city, shipping_postal_code, tax_id_type, tax_id_number, taxpayer_name, nitku, nppkp, is_pkp, country_code, tax_address_same, tax_address, prices_include_tax, sales_transaction_type, sales_transaction_code, purchase_transaction_type, purchase_transaction_code, payment_terms_days, credit_limit, ar_account_id, ap_account_id, notes, is_archived, created_at, updated_at
+  is_archived = $35, requires_invoice_number = $36, updated_at = now()
+WHERE business_id = $37 AND id = $38
+RETURNING id, business_id, code, name, company, is_customer, is_supplier, is_employee, is_foreign, emails, phones, billing_address, billing_city, billing_postal_code, shipping_address, shipping_city, shipping_postal_code, tax_id_type, tax_id_number, taxpayer_name, nitku, nppkp, is_pkp, country_code, tax_address_same, tax_address, prices_include_tax, sales_transaction_type, sales_transaction_code, purchase_transaction_type, purchase_transaction_code, payment_terms_days, credit_limit, ar_account_id, ap_account_id, notes, is_archived, created_at, updated_at, requires_invoice_number
 `
 
 type UpdateContactParams struct {
@@ -398,6 +403,7 @@ type UpdateContactParams struct {
 	ApAccountID             *uuid.UUID      `json:"ap_account_id"`
 	Notes                   string          `json:"notes"`
 	IsArchived              bool            `json:"is_archived"`
+	RequiresInvoiceNumber   bool            `json:"requires_invoice_number"`
 	BusinessID              uuid.UUID       `json:"business_id"`
 	ID                      uuid.UUID       `json:"id"`
 }
@@ -439,6 +445,7 @@ func (q *Queries) UpdateContact(ctx context.Context, arg UpdateContactParams) (C
 		arg.ApAccountID,
 		arg.Notes,
 		arg.IsArchived,
+		arg.RequiresInvoiceNumber,
 		arg.BusinessID,
 		arg.ID,
 	)
@@ -483,6 +490,7 @@ func (q *Queries) UpdateContact(ctx context.Context, arg UpdateContactParams) (C
 		&i.IsArchived,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RequiresInvoiceNumber,
 	)
 	return i, err
 }

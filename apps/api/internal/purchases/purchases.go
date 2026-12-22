@@ -25,7 +25,8 @@
 //     (PPN masukan); non-creditable PPN is part of each line's cost. PPh we
 //     withhold is credited to the tax's purchase account (PPh payable) and
 //     AP is the total less the withholding.
-//   - Payment: Dr AP per bill (amount + discount), Cr purchase_discount, Cr
+//   - Payment: Dr AP per bill (amount + discount + PPh withheld now), Cr
+//     purchase_discount, Cr the PPh payable accounts, Cr
 //     the cash/bank account, or giro_payable for giro and cheque until the
 //     giro is cleared. Bank charges Dr bank_charges / Cr the bank. Any amount
 //     not allocated to bills becomes a supplier down payment (Dr

@@ -274,10 +274,12 @@ type mcpPaymentIn struct {
 	Date        string `json:"date" jsonschema:"Payment date YYYY-MM-DD"`
 	AccountID   string `json:"account_id,omitempty" jsonschema:"Cash or bank account id to pay from"`
 	AccountCode string `json:"account_code,omitempty" jsonschema:"Cash or bank account code instead of account_id, e.g. 1-1101"`
-	Amount      string `json:"amount,omitempty" jsonschema:"Amount to pay; default the bill's balance"`
+	Amount      string `json:"amount,omitempty" jsonschema:"Cash to pay; default the bill's balance less any PPh withheld"`
 	Method      string `json:"method,omitempty" jsonschema:"cash, bank_transfer (default), giro, cheque, credit_card or other"`
 	GiroNumber  string `json:"giro_number,omitempty" jsonschema:"Required for giro and cheque"`
 	Reference   string `json:"reference,omitempty"`
+	PPhTaxCode  string `json:"pph_tax_code,omitempty" jsonschema:"PPh to withhold with this payment, a tax code such as PPH23-KONSULTAN. Only when the bill itself doesn't withhold it"`
+	PPhBase     string `json:"pph_base,omitempty" jsonschema:"Amount the PPh is calculated on; default the bill's DPP not withheld on yet (required for an opening bill)"`
 }
 
 func mcpRecordPayment(ctx context.Context, d *app.Deps, in mcpPaymentIn) (Payment, error) {
@@ -301,6 +303,21 @@ func mcpRecordPayment(ctx context.Context, d *app.Deps, in mcpPaymentIn) (Paymen
 		if err := tx.QueryRow(ctx, `SELECT supplier_id, balance FROM purchase_bills WHERE business_id = $1 AND id = $2`, b.ID, billID).Scan(&sup, &balance); err != nil {
 			return httpjson.ErrNotFound
 		}
+		withholdings, withheld := []Withholding{}, money.Zero
+		if code := strings.TrimSpace(in.PPhTaxCode); code != "" {
+			var w Withholding
+			if err := tx.QueryRow(ctx, `SELECT id FROM taxes WHERE business_id = $1 AND code = $2`, b.ID, code).Scan(&w.TaxID); err != nil {
+				return httpjson.Invalid(map[string]string{"pph_tax_code": "tax_not_found"})
+			}
+			if w.Base, err = mcpAmount("pph_base", in.PPhBase); err != nil {
+				return err
+			}
+			if _, err := resolvePaymentWithholding(ctx, tx, billID, uuid.Nil, date, "pph_", &w); err != nil {
+				return err
+			}
+			withholdings, withheld = append(withholdings, w), w.Amount
+		}
+		balance = balance.Sub(withheld)
 		if amount.IsZero() {
 			amount = balance
 		}
@@ -317,7 +334,7 @@ func mcpRecordPayment(ctx context.Context, d *app.Deps, in mcpPaymentIn) (Paymen
 			alloc = balance
 		}
 		p = Payment{Date: datex.Of(date), SupplierID: sup, AccountID: acct, Method: in.Method, GiroNumber: in.GiroNumber, Amount: amount,
-			Reference: in.Reference, Allocations: []Allocation{{BillID: billID, Amount: alloc}}}
+			Reference: in.Reference, Allocations: []Allocation{{BillID: billID, Amount: alloc, Withholdings: withholdings}}}
 		if date.IsZero() {
 			p.Date = datex.Date{}
 		}

@@ -212,6 +212,8 @@ export interface BillSettlement {
   /** Cleared on the bill, early-payment discount included. */
   amount: string
   discount: string
+  /** PPh withheld by the payment, included in amount. */
+  withheld: string
   state: 'posted' | 'void' | string
 }
 
@@ -234,6 +236,9 @@ export interface Allocation {
   bill_number?: string
   amount: string
   discount: string
+  /** PPh withheld when paying; it settles the bill on top of amount. */
+  withheld?: string
+  withholdings?: Withholding[] | null
 }
 
 export type PaymentMethod = 'cash' | 'bank_transfer' | 'giro' | 'cheque' | 'credit_card' | 'other'
@@ -255,6 +260,7 @@ export interface Payment {
   bank_charges: string
   allocated: string
   discount: string
+  withheld: string
   overpayment: string
   deposit_id: string | null
   reference: string
@@ -580,6 +586,17 @@ export function allocationSummary(amount: string, allocations: Array<Pick<Alloca
   const allocated = allocations.reduce((s, a) => s + c(a.amount), 0n)
   const discount = allocations.reduce((s, a) => s + c(a.discount), 0n)
   return { allocated: fromCents(allocated), discount: fromCents(discount), unallocated: fromCents(c(amount) - allocated) }
+}
+
+/** PPh on base at rate percent, rounded down to a whole rupiah as the server does. */
+export function pphAmount(base: string, rate: string): string {
+  const m = /^(\d+)(?:\.(\d+))?$/.exec(rate.trim())
+  const b = c(base)
+  if (!m || b <= 0n) return '0'
+  const frac = m[2] ?? ''
+  const scaled = BigInt((m[1] ?? '0') + frac)
+  // cents × percent → whole rupiah
+  return String((b * scaled) / (10_000n * 10n ** BigInt(frac.length)))
 }
 
 /** Qty still open on an order line: ordered − received (for receipts) or ordered − billed (for bills). Never negative. */

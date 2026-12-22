@@ -321,6 +321,11 @@ func PaymentVoucherPDF(ctx context.Context, q dbx.Querier, id uuid.UUID, lang st
 	for _, a := range p.Allocations {
 		d.Rows = append(d.Rows, []string{a.BillNumber, amt(a.Discount, lang), amt(a.Amount, lang)})
 	}
+	for _, a := range p.Allocations {
+		for _, w := range a.Withholdings {
+			d.Rows = append(d.Rows, []string{lbl(lang, "PPh dipotong ", "Income tax withheld ") + w.ObjectCode + " (" + a.BillNumber + ") Rp" + amt(w.Amount, lang), "", ""})
+		}
+	}
 	if p.Overpayment.IsPositive() {
 		d.Rows = append(d.Rows, []string{lbl(lang, "Uang muka / lebih bayar", "Down payment / overpayment"), "", amt(p.Overpayment, lang)})
 	}

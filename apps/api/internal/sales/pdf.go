@@ -490,6 +490,9 @@ func (h *handlers) invoicePDFBytes(ctx context.Context, inv *Invoice) ([]byte, e
 	if inv.BuyerTaxIDNumber != "" {
 		d.BillLines = append(d.BillLines, inv.BuyerTaxIDType+" "+npwpGroup(inv.BuyerTaxIDNumber))
 	}
+	if inv.BuyerNITKU != "" {
+		d.BillLines = append(d.BillLines, "NITKU "+inv.BuyerNITKU)
+	}
 	d.Lines = docLines(ctx, q, inv.Lines, lang, true)
 	d.Totals = pricedTotals(&inv.Doc, lang)
 	d.GrandLabel, d.GrandValue = "Total", rp(inv.Total, lang)

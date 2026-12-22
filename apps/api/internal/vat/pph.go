@@ -24,7 +24,7 @@ import (
 // payment).
 type Withholding struct {
 	ID             uuid.UUID `json:"id"`
-	SourceType     string    `json:"source_type"` // purchase_bill, expense, sales_payment
+	SourceType     string    `json:"source_type"` // purchase_bill, purchase_payment, expense, sales_payment
 	SourceID       uuid.UUID `json:"source_id"`
 	DocumentNumber string    `json:"document_number"`
 	// Reference is the counterpart's document number when known (supplier
@@ -44,6 +44,9 @@ type Withholding struct {
 	SlipNumber   string     `json:"slip_number"`
 	SlipDate     *time.Time `json:"slip_date"`
 	Path         string     `json:"path"`
+	// DocumentDate is the date of the document the slip refers to: the bill's
+	// even when a later payment withheld the PPh.
+	DocumentDate datex.Date `json:"document_date"`
 }
 
 // WithholdingFilter filters the withholding lists.
@@ -72,13 +75,13 @@ func Withheld(ctx context.Context, q dbx.Querier, f WithholdingFilter) ([]Withho
 	args := []any{tenancy.From(ctx).ID, f.From, f.To}
 	wp := f.clause(&args, "w")
 	rows, err := q.Query(ctx, `
-		SELECT w.id, 'purchase_bill', b.id, b.number, b.supplier_invoice_number, w.date, c.id, c.name, c.tax_id_number, c.nitku,
-		       w.kind, w.object_code, w.object_name, w.rate, w.base, w.amount, w.slip_number, w.slip_date
+		SELECT w.id, CASE WHEN w.payment_id IS NULL THEN 'purchase_bill' ELSE 'purchase_payment' END, COALESCE(w.payment_id, b.id), b.number, b.supplier_invoice_number, w.date, c.id, c.name, c.tax_id_number, c.nitku,
+		       w.kind, w.object_code, w.object_name, w.rate, w.base, w.amount, w.slip_number, w.slip_date, b.date
 		FROM purchase_withholdings w JOIN purchase_bills b ON b.id = w.bill_id JOIN contacts c ON c.id = w.supplier_id
 		WHERE w.business_id = $1 AND b.status <> 'void' AND w.date BETWEEN $2 AND $3`+wp+`
 		UNION ALL
 		SELECT w.id, 'expense', e.id, e.number, '', e.date, c.id, COALESCE(c.name, ''), COALESCE(c.tax_id_number, ''), COALESCE(c.nitku, ''),
-		       w.kind, w.object_code, w.object_name, w.rate, w.base, w.amount, w.slip_number, w.slip_date
+		       w.kind, w.object_code, w.object_name, w.rate, w.base, w.amount, w.slip_number, w.slip_date, e.date
 		FROM expense_withholdings w JOIN expenses e ON e.id = w.expense_id LEFT JOIN contacts c ON c.id = e.contact_id
 		WHERE w.business_id = $1 AND e.status <> 'void' AND e.date BETWEEN $2 AND $3`+wp+`
 		ORDER BY 6, 4, 11`, args...)
@@ -95,7 +98,7 @@ func Prepaid(ctx context.Context, q dbx.Querier, f WithholdingFilter) ([]Withhol
 	w := f.clause(&args, "w")
 	rows, err := q.Query(ctx, `
 		SELECT w.id, 'sales_payment', p.id, p.number, h.number, p.date, c.id, c.name, c.tax_id_number, c.nitku,
-		       w.kind, '', '', w.rate, w.base, w.amount, w.slip_number, w.slip_date
+		       w.kind, '', '', w.rate, w.base, w.amount, w.slip_number, w.slip_date, h.date
 		FROM sales_withholdings w JOIN sales_payments p ON p.id = w.payment_id JOIN sales_invoices h ON h.id = w.invoice_id
 		JOIN contacts c ON c.id = p.contact_id
 		WHERE w.business_id = $1 AND p.state = 'posted' AND p.date BETWEEN $2 AND $3`+w+`
@@ -113,7 +116,7 @@ type pgRows interface {
 	Err() error
 }
 
-var withholdingPaths = map[string]string{"purchase_bill": "/purchases/bills/", "expense": "/expenses/", "sales_payment": "/sales/payments/"}
+var withholdingPaths = map[string]string{"purchase_bill": "/purchases/bills/", "purchase_payment": "/purchases/payments/", "expense": "/expenses/", "sales_payment": "/sales/payments/"}
 
 func scanWithholdings(rows pgRows) ([]Withholding, error) {
 	defer rows.Close()
@@ -121,7 +124,7 @@ func scanWithholdings(rows pgRows) ([]Withholding, error) {
 	for rows.Next() {
 		var w Withholding
 		if err := rows.Scan(&w.ID, &w.SourceType, &w.SourceID, &w.DocumentNumber, &w.Reference, &w.Date.Time, &w.ContactID, &w.ContactName,
-			&w.ContactTIN, &w.ContactIDTKU, &w.Kind, &w.ObjectCode, &w.ObjectName, &w.Rate, &w.Base, &w.Amount, &w.SlipNumber, &w.SlipDate); err != nil {
+			&w.ContactTIN, &w.ContactIDTKU, &w.Kind, &w.ObjectCode, &w.ObjectName, &w.Rate, &w.Base, &w.Amount, &w.SlipNumber, &w.SlipDate, &w.DocumentDate.Time); err != nil {
 			return nil, err
 		}
 		w.Path = withholdingPaths[w.SourceType] + w.SourceID.String()
@@ -163,7 +166,7 @@ func BPPUXML(ctx context.Context, q dbx.Querier, p Period) ([]byte, int, error) 
 			PeriodMonth: int(p.Start.Month()), PeriodYear: p.Start.Year(),
 			CounterpartTIN: tin, CounterpartIDTKU: idtku, ObjectCode: w.ObjectCode,
 			TaxBase: w.Base, Rate: w.Rate, DocumentType: doc, DocumentNumber: num,
-			DocumentDate: w.Date, WithholdingDate: w.Date,
+			DocumentDate: w.DocumentDate, WithholdingDate: w.Date,
 		})
 		refs = append(refs, w)
 	}

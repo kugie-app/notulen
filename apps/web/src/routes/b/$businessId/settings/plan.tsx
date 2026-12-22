@@ -24,7 +24,7 @@ function PlanPage() {
     { label: t('plan.f.users'), free: '✓', pro: '✓' },
     { label: t('plan.f.agent'), free: t('plan.f.agent.free'), pro: t('plan.f.agent.pro') },
     { label: t('plan.f.branding'), free: t('plan.f.branding.free'), pro: t('plan.f.branding.pro') },
-    { label: t('plan.f.domain'), free: '–', pro: '✓' },
+    { label: t('plan.f.domain'), free: '–', pro: t('comingSoon.badge') },
     { label: t('plan.f.sender'), free: '–', pro: '✓' },
     { label: t('plan.f.storage'), free: t('plan.f.storage.free'), pro: t('plan.f.storage.pro') },
   ]

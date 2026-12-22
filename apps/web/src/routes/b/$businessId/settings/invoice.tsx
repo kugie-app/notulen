@@ -19,12 +19,10 @@ function InvoicePage() {
   const editable = can(business?.grants, 'settings', 'edit')
   const pro = Boolean(business?.is_pro)
   const [s, setS] = useState<InvoiceSettings>({})
-  const [domain, setDomain] = useState('')
   const [sender, setSender] = useState('')
   useEffect(() => {
     if (!business) return
     setS(business.invoice_settings ?? {})
-    setDomain(business.custom_domain)
     setSender(business.sender_email)
   }, [business])
 
@@ -39,7 +37,7 @@ function InvoicePage() {
   })
   const saveBrand = useSave({
     mutationFn: (v: { custom_domain: string; sender_email: string }) => api.put<BusinessProfile>(biz(businessId, '/branding'), v),
-    optimistic: optimistic(() => ({ custom_domain: domain, sender_email: sender })),
+    optimistic: optimistic(() => ({ sender_email: sender })),
     success: 'settings.saved',
   })
   const set = <K extends keyof InvoiceSettings>(k: K, v: InvoiceSettings[K]) => setS((x) => ({ ...x, [k]: v }))
@@ -92,12 +90,13 @@ function InvoicePage() {
             </span>
           }
           description={t('settings.brand.subtitle')}
-          actions={pro ? editable && <Button size="sm" label={t('common.save')} loading={saveBrand.isPending} onClick={() => saveBrand.mutate({ custom_domain: domain, sender_email: sender })} /> : upgrade}
+          actions={pro ? editable && <Button size="sm" label={t('common.save')} loading={saveBrand.isPending} onClick={() => saveBrand.mutate({ custom_domain: business?.custom_domain ?? '', sender_email: sender })} /> : upgrade}
         >
           <FieldRow>
-            <TextField label={t('settings.brand.domain')} placeholder="tagihan.usahaanda.co.id" value={domain} onChange={(e) => setDomain(e.target.value)} disabled={!pro} helper={t('settings.brand.domain.help')} />
             <TextField label={t('settings.brand.sender')} type="email" placeholder="tagihan@usahaanda.co.id" value={sender} onChange={(e) => setSender(e.target.value)} disabled={!pro} />
+            <div />
           </FieldRow>
+          <ToggleRow title={t('settings.brand.domain')} description={t('settings.brand.domain.help')} control={<Badge>{t('comingSoon.badge')}</Badge>} />
         </SettingsSection>
       </fieldset>
     </SettingsPage>

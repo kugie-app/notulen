@@ -1,5 +1,5 @@
 import { useNavigate } from '@tanstack/react-router'
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { formatDate, useLocale, useT } from '@notulen/i18n'
 import { Amount, Button, Card, Checkbox, DateInput, EmptyState, MoneyInput, PageContent, PageSpinner, Select, Table, TBody, TD, TH, THead, TR, TextField, Textarea, TopBar, TotalRow, toCents } from '@notulen/ui'
 import { api, biz } from '../../lib/api'
@@ -9,22 +9,26 @@ import { allocationSummary, autoAllocate, isGiro, isOverdue, PAYMENT_METHODS, pu
 import { Notice } from '../AuthLayout'
 import { CrumbLink, PurchasesCrumb, SupplierPicker, usePayFromOptions } from './common'
 import { errorMessage } from '../../lib/errors'
+import { NO_PPH, PphFields, pphOf, pphPayload, usePphTaxes, type PphDraft } from './PphFields'
 
 interface AllocDraft {
   on: boolean
   amount: string
   discount: string
+  pph?: PphDraft
 }
 
 /**
  * Pay a supplier: one payment over several open bills. What is not allocated
  * becomes a supplier down payment. Giro and cheques carry their number and
- * due date and are cleared later.
+ * due date and are cleared later. PPh withheld now settles the bill too, on
+ * top of the cash.
  */
 export function PaymentForm({ businessId, supplierId, billId }: { businessId: string; supplierId?: string; billId?: string }) {
   const t = useT()
   const { locale } = useLocale()
   const navigate = useNavigate()
+  const pph = usePphTaxes(businessId)
   const payFrom = usePayFromOptions(businessId)
   const [supplier, setSupplier] = useState<string | null>(supplierId ?? null)
   const [date, setDate] = useState(today())
@@ -50,19 +54,28 @@ export function PaymentForm({ businessId, supplierId, billId }: { businessId: st
     setAmount((v) => v || (b.balance ?? b.total))
   }, [billId, bills.data])
 
-  const chosen = rows.filter((r) => alloc[r.id]?.on).map((r) => ({ bill_id: r.id, amount: alloc[r.id]?.amount || '0', discount: alloc[r.id]?.discount || '0' }))
+  const chosen = rows.filter((r) => alloc[r.id]?.on).map((r) => ({ bill_id: r.id, amount: alloc[r.id]?.amount || '0', discount: alloc[r.id]?.discount || '0', withholdings: pphPayload(alloc[r.id]?.pph) }))
+  const withheld = sumMoney(rows.filter((r) => alloc[r.id]?.on).map((r) => pphOf(alloc[r.id]?.pph, pph.byId)))
   const sum = allocationSummary(amount || '0', chosen)
   const unalloc = toCents(sum.unallocated) ?? 0n
 
   const spread = () => {
     const r = autoAllocate(
       amount || '0',
-      rows.map((x) => ({ bill_id: x.id, number: x.number, due_date: x.due_date, balance: x.balance ?? x.total })),
+      rows.map((x) => ({ bill_id: x.id, number: x.number, due_date: x.due_date, balance: sumMoney([x.balance ?? x.total, `-${pphOf(alloc[x.id]?.pph, pph.byId)}`]) })),
     )
-    setAlloc(Object.fromEntries(r.allocations.map((a) => [a.bill_id, { on: true, amount: a.amount, discount: '' }])))
+    setAlloc(Object.fromEntries(r.allocations.map((a) => [a.bill_id, { on: true, amount: a.amount, discount: '', pph: alloc[a.bill_id]?.pph }])))
   }
   const toggle = (id: string, on: boolean, balance: string) => setAlloc((a) => ({ ...a, [id]: { on, amount: on ? a[id]?.amount || balance : '', discount: on ? (a[id]?.discount ?? '') : '' } }))
   const setRow = (id: string, p: Partial<AllocDraft>) => setAlloc((a) => ({ ...a, [id]: { on: true, amount: '', discount: '', ...a[id], ...p } }))
+
+  // The cash for the bill drops by the PPh, and so does the payment while it
+  // is exactly what is allocated.
+  const setPph = (id: string, next: PphDraft, balance: string) => {
+    const amt = sumMoney([balance, `-${pphOf(next, pph.byId)}`])
+    if (toCents(amount) === toCents(sum.allocated)) setAmount(sumMoney([sum.allocated, `-${alloc[id]?.amount || '0'}`, amt]))
+    setRow(id, { pph: next, amount: amt, discount: '' })
+  }
 
   const save = useSave<void, Payment>({
     mutationFn: (_: void, ctx) =>
@@ -131,19 +144,19 @@ export function PaymentForm({ businessId, supplierId, billId }: { businessId: st
               ) : rows.length === 0 ? (
                 <EmptyState title={t('purchases.alloc.none')} description={t('purchases.alloc.noneBody')} />
               ) : (
-                <Table>
+                <Table className="min-w-[680px] table-fixed">
                   <THead>
                     <tr>
                       <TH className="w-10" />
                       <TH>{t('purchases.col.number')}</TH>
                       <TH className="w-28">{t('purchases.col.due')}</TH>
-                      <TH align="right" className="w-36">
+                      <TH align="right" className="w-32">
                         {t('purchases.col.balance')}
                       </TH>
-                      <TH align="right" className="w-40">
+                      <TH align="right" className="w-36">
                         {t('purchases.alloc.pay')}
                       </TH>
-                      <TH align="right" className="w-36">
+                      <TH align="right" className="w-32">
                         {t('purchases.alloc.discount')}
                       </TH>
                     </tr>
@@ -155,26 +168,43 @@ export function PaymentForm({ businessId, supplierId, billId }: { businessId: st
                       const err = idx >= 0 ? (fe[`allocations.${idx}.amount`] ?? fe[`allocations.${idx}.bill_id`] ?? fe[`allocations.${idx}.discount`]) : undefined
                       const bal = r.balance ?? r.total
                       return (
-                        <TR key={r.id}>
-                          <TD>
-                            <Checkbox checked={Boolean(a?.on)} onChange={(v) => toggle(r.id, v, bal)} />
-                          </TD>
-                          <TD>
-                            <span className="font-mono text-[13px] text-ink">{r.number}</span>
-                            {r.reference && <span className="ml-2 text-[12px] text-ink-faint">{r.reference}</span>}
-                            {err && <span className="block text-[12px] text-negative">{err}</span>}
-                          </TD>
-                          <TD className={isOverdue(r, today()) ? 'text-[13px] text-negative' : 'text-[13px] text-ink-dim'}>{r.due_date ? formatDate(r.due_date, locale) : '–'}</TD>
-                          <TD align="right" mono>
-                            <Amount value={bal} symbol={false} />
-                          </TD>
-                          <TD align="right">
-                            <MoneyInput bare aria-label={t('purchases.alloc.pay')} value={a?.amount ?? ''} onChange={(v) => setRow(r.id, { amount: v, on: v !== '' || Boolean(a?.discount) })} />
-                          </TD>
-                          <TD align="right">
-                            <MoneyInput bare aria-label={t('purchases.alloc.discount')} value={a?.discount ?? ''} onChange={(v) => setRow(r.id, { discount: v })} />
-                          </TD>
-                        </TR>
+                        <Fragment key={r.id}>
+                          <TR>
+                            <TD>
+                              <Checkbox checked={Boolean(a?.on)} onChange={(v) => toggle(r.id, v, bal)} />
+                            </TD>
+                            <TD>
+                              <span className="font-mono text-[13px] text-ink">{r.number}</span>
+                              {r.reference && <span className="ml-2 text-[12px] text-ink-faint">{r.reference}</span>}
+                              {err && <span className="block text-[12px] text-negative">{err}</span>}
+                            </TD>
+                            <TD className={isOverdue(r, today()) ? 'text-[13px] text-negative' : 'text-[13px] text-ink-dim'}>{r.due_date ? formatDate(r.due_date, locale) : '–'}</TD>
+                            <TD align="right" mono>
+                              <Amount value={bal} symbol={false} />
+                            </TD>
+                            <TD align="right">
+                              <MoneyInput bare aria-label={t('purchases.alloc.pay')} value={a?.amount ?? ''} onChange={(v) => setRow(r.id, { amount: v, on: v !== '' || Boolean(a?.discount) })} />
+                            </TD>
+                            <TD align="right">
+                              <MoneyInput bare aria-label={t('purchases.alloc.discount')} value={a?.discount ?? ''} onChange={(v) => setRow(r.id, { discount: v })} />
+                            </TD>
+                          </TR>
+                          {a?.on && pph.list.length > 0 && (
+                            <TR>
+                              <TD />
+                              <TD colSpan={5} className="py-3">
+                                <PphFields
+                                  taxes={pph.list}
+                                  value={a.pph ?? NO_PPH}
+                                  defaultBase={toCents(r.dpp ?? '') ? (r.dpp ?? '') : ''}
+                                  onChange={(v) => setPph(r.id, v, bal)}
+                                  taxError={fe[`allocations.${idx}.withholdings.0.tax_id`]}
+                                  baseError={fe[`allocations.${idx}.withholdings.0.base`]}
+                                />
+                              </TD>
+                            </TR>
+                          )}
+                        </Fragment>
                       )
                     })}
                   </TBody>
@@ -191,6 +221,7 @@ export function PaymentForm({ businessId, supplierId, billId }: { businessId: st
             <div className="flex flex-col gap-[10px] rounded-lg bg-canvas p-5">
               <TotalRow label={t('purchases.alloc.allocated')} value={<Amount value={sum.allocated} symbol={false} />} />
               {toCents(sum.discount) ? <TotalRow label={t('purchases.alloc.discountTotal')} value={<Amount value={sum.discount} symbol={false} />} /> : null}
+              {toCents(withheld) ? <TotalRow label={t('purchases.alloc.pphTotal')} value={<Amount value={withheld} symbol={false} />} /> : null}
               <TotalRow label={t('purchases.alloc.unallocated')} value={<Amount value={sum.unallocated} symbol={false} colorNegative />} />
               <TotalRow emphasis label={t('purchases.pay.outOfBank')} value={<Amount value={sumMoney([amount, charges])} />} />
               {unalloc > 0n && <p className="text-[12px] text-ink-dim">{t('purchases.alloc.becomesDeposit')}</p>}

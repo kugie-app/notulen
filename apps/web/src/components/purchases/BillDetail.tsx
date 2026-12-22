@@ -10,6 +10,7 @@ import { purKeys, sumMoney, type Bill, type Payment } from '../../lib/purchases'
 import { Notice } from '../AuthLayout'
 import { usePayFromOptions } from './common'
 import { errorMessage } from '../../lib/errors'
+import { NO_PPH, PphFields, pphOf, pphPayload, usePphTaxes } from './PphFields'
 
 /**
  * Paper aWR's "Catat pembayaran" panel: pay one bill from a cash or bank
@@ -26,7 +27,15 @@ export function RecordPaymentPanel({ businessId, bill }: { businessId: string; b
   const account = accountId || payFrom.options[0]?.value || ''
   const acc = accounts.byId.get(account)
 
-  const over = (toCents(amount) ?? 0n) > (toCents(bill.balance) ?? 0n)
+  // PPh withheld now settles the bill too, so less cash is due. The PPh
+  // already on the bill can't be withheld again.
+  const pph = usePphTaxes(businessId)
+  const [draft, setDraft] = useState(NO_PPH)
+  const pphChoices = pph.list.filter((x) => !(bill.withholdings ?? []).some((w) => w.tax_id === x.id))
+  const withheld = pphOf(draft, pph.byId)
+  const due = sumMoney([bill.balance, `-${withheld}`])
+
+  const over = (toCents(amount) ?? 0n) > (toCents(due) ?? 0n)
   const save = useSave({
     mutationFn: (_: void, ctx) =>
       api.post<Payment>(
@@ -38,13 +47,14 @@ export function RecordPaymentPanel({ businessId, bill }: { businessId: string; b
           method: 'bank_transfer',
           amount: amount || '0',
           bank_charges: charges || '0',
-          allocations: [{ bill_id: bill.id, amount: over ? bill.balance : amount || '0', discount: '0' }],
+          allocations: [{ bill_id: bill.id, amount: over ? due : amount || '0', discount: '0', withholdings: pphPayload(draft) }],
         },
         ctx,
       ),
     invalidate: () => [purKeys.all(businessId), ['biz', businessId, 'ledger']],
     success: 'purchases.pay.recorded',
     onSuccess: () => {
+      setDraft(NO_PPH)
       setCharges('')
     },
   })
@@ -60,14 +70,28 @@ export function RecordPaymentPanel({ businessId, bill }: { businessId: string; b
         <DateInput className="min-w-0 flex-1" label={t('purchases.pay.date')} value={date} onChange={setDate} min={bill.date.slice(0, 10)} error={fe.date} />
         <MoneyInput className="min-w-0 flex-1" label={t('purchases.pay.amount')} value={amount} onChange={setAmount} error={fe.amount ?? fe['allocations.0.amount']} />
       </div>
+      {pphChoices.length > 0 && (
+        <PphFields
+          taxes={pphChoices}
+          value={draft}
+          defaultBase={toCents(bill.dpp) ? bill.dpp : ''}
+          onChange={(v) => {
+            setDraft(v)
+            setAmount(sumMoney([bill.balance, `-${pphOf(v, pph.byId)}`]))
+          }}
+          taxError={fe['allocations.0.withholdings.0.tax_id']}
+          baseError={fe['allocations.0.withholdings.0.base']}
+        />
+      )}
       <MoneyInput label={t('purchases.pay.charges')} value={charges} onChange={setCharges} error={fe.bank_charges} />
       {over && <p className="text-[12px] text-ink-dim">{t('purchases.pay.overNote')}</p>}
       <div className="flex flex-col gap-[6px] rounded-md bg-canvas p-3">
         <p className="text-[12px] text-ink-faint">{t('purchases.pay.journal')}</p>
-        <JournalLine label={t('purchases.pay.ap')} side="D" value={money(over ? bill.balance : amount || '0')} />
-        {over && <JournalLine label={t('purchases.pay.depositAccount')} side="D" value={money(sumMoney([amount, `-${bill.balance}`]))} />}
+        <JournalLine label={t('purchases.pay.ap')} side="D" value={money(sumMoney([over ? due : amount || '0', withheld]))} />
+        {over && <JournalLine label={t('purchases.pay.depositAccount')} side="D" value={money(sumMoney([amount, `-${due}`]))} />}
         {toCents(charges) ? <JournalLine label={t('purchases.pay.chargesAccount')} side="D" value={money(charges)} /> : null}
         <JournalLine label={acc ? `${acc.code} ${acc.name}` : t('purchases.pay.bank')} side="K" value={money(out)} />
+        {toCents(withheld) ? <JournalLine label={t('purchases.pay.pphPayable')} side="K" value={money(withheld)} /> : null}
       </div>
       {save.error && !Object.keys(fe).length ? <Notice tone="error">{errorMessage(save.error, t)}</Notice> : null}
       <Button size="sm" fullWidth label={t('purchases.pay.submit')} loading={save.isPending} disabled={!account || !toCents(amount)} onClick={() => save.mutate()} />

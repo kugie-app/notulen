@@ -118,6 +118,14 @@ func (c *Client) Send(ctx context.Context, req SendRequest) (*SendResponse, erro
 		}
 		return nil, err
 	}
+	// Outside the breaker: a refused recipient doesn't mean Infobip is down.
+	if err := rejected(resp); err != nil {
+		var re *RejectedError
+		errors.As(err, &re)
+		c.log.Error("infobip rejected message", "message_id", req.MessageID, "status", re.Messages[0].Status.Name,
+			"description", re.Messages[0].Status.Description, "recipients", len(re.Messages))
+		return resp, err
+	}
 	return resp, nil
 }
 

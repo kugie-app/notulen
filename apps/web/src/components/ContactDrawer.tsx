@@ -275,6 +275,14 @@ export function ContactDrawer({
               {local && <Select label={t('contacts.purchaseCode')} value={f.purchase_transaction_code} onChange={(v) => set('purchase_transaction_code', v)} options={codeOptions} error={errs.purchase_transaction_code} />}
             </Row>
           )}
+          {f.is_supplier && (
+            <Checkbox
+              checked={f.requires_invoice_number}
+              onChange={(v) => set('requires_invoice_number', v)}
+              label={t('contacts.requiresInvoiceNumber')}
+              description={t('contacts.requiresInvoiceNumber.help')}
+            />
+          )}
           <Checkbox checked={f.prices_include_tax} onChange={(v) => set('prices_include_tax', v)} label={t('contacts.pricesIncludeTax')} description={t('contacts.pricesIncludeTax.help')} />
           <Row>
             <TextField

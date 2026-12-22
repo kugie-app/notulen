@@ -113,6 +113,43 @@ func TestMandiri(t *testing.T) {
 	}
 }
 
+func TestMandiriKopra(t *testing.T) {
+	rows := load(t, "mandiri_kopra.csv")
+	if f := Detect(rows); f != "mandiri_kopra" {
+		t.Fatalf("detect %q", f)
+	}
+	res, err := Parse(rows, "auto", nil, Options{Year: 2020})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(t, res, []want{
+		{"2026-12-01", "-1250000", "8750000.06", "20261201BMRIIDJA010O0000000001 CENAIDJA/BUDI CONTOH REIMB-2026-11-0199102"},
+		{"2026-12-01", "2330000", "11080000.06", "PT CONTOH SEJAHTERA - 014 Trf Inw CN BANK CENTRAL ASIA Invoice Okt10106"},
+		{"2026-12-01", "-13000.50", "11066999.56", "Biaya Adm 10106"},
+		{"2026-12-04", "-10500", "11056499.56", ""},
+	})
+	if res.Skipped != 0 {
+		t.Fatalf("skipped %d", res.Skipped)
+	}
+}
+
+func TestParseDateDropsOnlyTheTime(t *testing.T) {
+	for in, want := range map[string]string{
+		"01 December 2026 12:58:33": "2026-12-01",
+		"1 Desember 2026 08:15":     "2026-12-01",
+		"31 August 2026 00:00:00":   "2026-08-31",
+		"17 Agustus 2026":           "2026-08-17",
+		"01/12/26 08:15:01":         "2026-12-01",
+		"2026-12-01T10:00:00+07:00": "2026-12-01",
+		"02 Okt 2026 09:00 WIB":     "2026-10-02",
+	} {
+		got, err := ParseDate(in, "", 2020, false)
+		if err != nil || got.Format("2006-01-02") != want {
+			t.Errorf("%q = %v, %v; want %s", in, got, err, want)
+		}
+	}
+}
+
 func TestBNI(t *testing.T) {
 	rows := load(t, "bni.csv")
 	if Detect(rows) != "bni" {

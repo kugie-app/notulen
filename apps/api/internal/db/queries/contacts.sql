@@ -3,12 +3,12 @@ INSERT INTO contacts (business_id, code, name, company, is_customer, is_supplier
   billing_address, billing_city, billing_postal_code, shipping_address, shipping_city, shipping_postal_code,
   tax_id_type, tax_id_number, taxpayer_name, nitku, nppkp, is_pkp, country_code, tax_address_same, tax_address,
   prices_include_tax, sales_transaction_type, sales_transaction_code, purchase_transaction_type, purchase_transaction_code,
-  payment_terms_days, credit_limit, ar_account_id, ap_account_id, notes)
+  payment_terms_days, credit_limit, ar_account_id, ap_account_id, notes, requires_invoice_number)
 VALUES (@business_id, @code, @name, @company, @is_customer, @is_supplier, @is_employee, @is_foreign, @emails, @phones,
   @billing_address, @billing_city, @billing_postal_code, @shipping_address, @shipping_city, @shipping_postal_code,
   @tax_id_type, @tax_id_number, @taxpayer_name, @nitku, @nppkp, @is_pkp, @country_code, @tax_address_same, @tax_address,
   @prices_include_tax, @sales_transaction_type, @sales_transaction_code, @purchase_transaction_type, @purchase_transaction_code,
-  @payment_terms_days, @credit_limit, @ar_account_id, @ap_account_id, @notes)
+  @payment_terms_days, @credit_limit, @ar_account_id, @ap_account_id, @notes, @requires_invoice_number)
 RETURNING *;
 
 -- name: UpdateContact :one
@@ -22,7 +22,7 @@ UPDATE contacts SET code = @code, name = @name, company = @company, is_customer 
   sales_transaction_code = @sales_transaction_code, purchase_transaction_type = @purchase_transaction_type,
   purchase_transaction_code = @purchase_transaction_code, payment_terms_days = @payment_terms_days,
   credit_limit = @credit_limit, ar_account_id = @ar_account_id, ap_account_id = @ap_account_id, notes = @notes,
-  is_archived = @is_archived, updated_at = now()
+  is_archived = @is_archived, requires_invoice_number = @requires_invoice_number, updated_at = now()
 WHERE business_id = @business_id AND id = @id
 RETURNING *;
 

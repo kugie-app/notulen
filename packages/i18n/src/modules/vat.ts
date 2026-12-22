@@ -236,6 +236,7 @@ export const vatId = {
   "pph.bppu.errors.title": "BPPU belum bisa dibuat",
   "pph.bppu.errors.body": "Data berikut akan ditolak Coretax. Lengkapi di kontak atau dokumennya lalu ekspor lagi.",
   "pph.source.purchase_bill": "Tagihan",
+  "pph.source.purchase_payment": "Pembayaran",
   "pph.source.expense": "Biaya",
   "pph.source.sales_payment": "Penerimaan",
 
@@ -527,6 +528,7 @@ export const vatEn: Record<keyof typeof vatId, string> = {
   "pph.bppu.errors.title": "The BPPU file can't be built yet",
   "pph.bppu.errors.body": "Coretax would reject the data below. Complete it on the contact or document and export again.",
   "pph.source.purchase_bill": "Bill",
+  "pph.source.purchase_payment": "Payment",
   "pph.source.expense": "Expense",
   "pph.source.sales_payment": "Receipt",
 

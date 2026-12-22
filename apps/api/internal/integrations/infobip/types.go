@@ -79,8 +79,15 @@ type MessageReceipt struct {
 	Status    DeliveryStatus `json:"status"`
 }
 
-// DeliveryStatus mirrors Infobip's status object. groupId 1 = PENDING / 3 = DELIVERED;
-// other groups indicate problems. See the Infobip status-codes reference.
+// Infobip status groups that mean the message won't arrive. The others are
+// 1 PENDING (accepted) and 3 DELIVERED.
+const (
+	groupUndeliverable = 2
+	groupExpired       = 4
+	groupRejected      = 5
+)
+
+// DeliveryStatus mirrors Infobip's status object.
 type DeliveryStatus struct {
 	GroupID     int    `json:"groupId"`
 	GroupName   string `json:"groupName"`
