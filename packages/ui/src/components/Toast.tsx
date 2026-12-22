@@ -21,7 +21,7 @@ interface ToastItem extends ToastOptions {
   retrying?: boolean
 }
 
-interface ToastApi {
+export interface ToastApi {
   show: (t: ToastOptions) => string
   dismiss: (id: string) => void
   /** Number of error toasts still open, e.g. to warn before leaving the page. */

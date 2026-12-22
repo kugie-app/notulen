@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useLocale, useT } from '@notulen/i18n'
-import { Button, buttonClasses, Card, Checkbox, Combobox, DateInput, MoneyInput, SegmentedControl, Select, TextField, Textarea } from '@notulen/ui'
+import { buttonClasses, Card, Checkbox, Combobox, DateInput, MoneyInput, SegmentedControl, Select, TextField, Textarea } from '@notulen/ui'
 import { api, biz, isApiError } from '../lib/api'
 import {
   applyCategory,
@@ -23,6 +23,7 @@ import { useUnsaved } from '../lib/unsaved'
 import { useMappings } from '../lib/queries'
 import type { AccountRow } from '../lib/types'
 import { ContactPicker } from './create/ContactPicker'
+import { SaveButton } from './SaveButton'
 
 // Stable filters for the account pickers (useAccountOptions memoises on them).
 const isFixedAsset = (a: AccountRow) => a.category === 'fixed_asset'
@@ -289,7 +290,7 @@ export function AssetForm({ businessId, initial, asset }: { businessId: string; 
             {t('common.cancel')}
           </Link>
         )}
-        <Button label={t('common.save')} loading={save.isPending} onClick={submit} />
+        <SaveButton label={t('common.save')} loading={save.isPending} onClick={submit} />
       </div>
     </div>
   )

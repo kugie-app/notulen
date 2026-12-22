@@ -55,6 +55,7 @@ import { useBusiness } from '../lib/queries'
 import { Notice } from './AuthLayout'
 import { DocStatusBadge, InventoryCrumb } from './InventoryTabs'
 import { newStockLine, StockLinesEditor, usedLines, type LineMode, type StockEditorLine } from './InventoryLines'
+import { SaveButton } from './SaveButton'
 
 const modeOf: Record<StockDocKind, LineMode> = { 'stock-adjustments': 'adjustment', 'stock-transfers': 'transfer', 'stock-counts': 'count' }
 const newLabel: Record<StockDocKind, MessageKey> = {
@@ -401,7 +402,7 @@ export function StockDocForm({ businessId, kind, doc, onDone }: { businessId: st
       </Card>
       {serverError && <Notice tone="error">{serverError}</Notice>}
       <div className="flex justify-end gap-2">
-        <Button type="submit" label={kind === 'stock-counts' ? t('inventory.counts.saveDraft') : doc ? t('common.save') : t('inventory.doc.post')} loading={save.isPending} disabled={locked || used.length === 0} />
+        <SaveButton type="submit" label={kind === 'stock-counts' ? t('inventory.counts.saveDraft') : doc ? t('common.save') : t('inventory.doc.post')} loading={save.isPending} disabled={locked || used.length === 0} />
       </div>
     </form>
   )

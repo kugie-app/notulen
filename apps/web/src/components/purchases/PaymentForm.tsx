@@ -3,6 +3,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react'
 import { formatDate, useLocale, useT } from '@notulen/i18n'
 import { Amount, Button, Card, Checkbox, DateInput, EmptyState, MoneyInput, PageContent, PageSpinner, Select, Table, TBody, TD, TH, THead, TR, TextField, Textarea, TopBar, TotalRow, toCents } from '@notulen/ui'
 import { api, biz } from '../../lib/api'
+import { splitIds } from '../../lib/bulk'
 import { today } from '../../lib/dates'
 import { useSave } from '../../lib/mutation'
 import { useUnsaved } from '../../lib/unsaved'
@@ -11,6 +12,7 @@ import { Notice } from '../AuthLayout'
 import { CrumbLink, PurchasesCrumb, SupplierPicker, usePayFromOptions } from './common'
 import { errorMessage } from '../../lib/errors'
 import { NO_PPH, PphFields, pphOf, pphPayload, usePphTaxes, type PphDraft } from './PphFields'
+import { SaveButton } from '../SaveButton'
 
 interface AllocDraft {
   on: boolean
@@ -25,7 +27,7 @@ interface AllocDraft {
  * due date and are cleared later. PPh withheld now settles the bill too, on
  * top of the cash.
  */
-export function PaymentForm({ businessId, supplierId, billId }: { businessId: string; supplierId?: string; billId?: string }) {
+export function PaymentForm({ businessId, supplierId, billIds }: { businessId: string; supplierId?: string; /** Bills to start with: "id,id" */ billIds?: string }) {
   const t = useT()
   const { locale } = useLocale()
   const navigate = useNavigate()
@@ -47,14 +49,14 @@ export function PaymentForm({ businessId, supplierId, billId }: { businessId: st
   const rows = useMemo(() => [...(bills.data ?? [])].sort((a, b) => (a.due_date ?? '').localeCompare(b.due_date ?? '')), [bills.data])
   const account = accountId || payFrom.options[0]?.value || ''
 
-  // Preselect the bill we came from, paying its balance.
+  // Preselect the bills we came from, paying their balance.
   useEffect(() => {
-    if (!billId || !bills.data) return
-    const b = bills.data.find((r) => r.id === billId)
-    if (!b) return
-    setAlloc((a) => (a[billId] ? a : { ...a, [billId]: { on: true, amount: b.balance ?? b.total, discount: '' } }))
-    setAmount((v) => v || (b.balance ?? b.total))
-  }, [billId, bills.data])
+    const ids = splitIds(billIds)
+    const from = (bills.data ?? []).filter((r) => ids.includes(r.id))
+    if (from.length === 0) return
+    setAlloc((a) => ({ ...Object.fromEntries(from.map((b) => [b.id, { on: true, amount: b.balance ?? b.total, discount: '' }])), ...a }))
+    setAmount((v) => v || sumMoney(from.map((b) => b.balance ?? b.total)))
+  }, [billIds, bills.data])
 
   const chosen = rows.filter((r) => alloc[r.id]?.on).map((r) => ({ bill_id: r.id, amount: alloc[r.id]?.amount || '0', discount: alloc[r.id]?.discount || '0', withholdings: pphPayload(alloc[r.id]?.pph) }))
   const withheld = sumMoney(rows.filter((r) => alloc[r.id]?.on).map((r) => pphOf(alloc[r.id]?.pph, pph.byId)))
@@ -115,7 +117,7 @@ export function PaymentForm({ businessId, supplierId, billId }: { businessId: st
         actions={
           <>
             <Button variant="ghost" size="sm" label={t('common.cancel')} onClick={() => window.history.back()} />
-            <Button size="sm" label={t('purchases.payment.save')} loading={save.isPending} disabled={!supplier || !account || unalloc < 0n} onClick={() => save.mutate()} />
+            <SaveButton size="sm" label={t('purchases.payment.save')} loading={save.isPending} disabled={!supplier || !account || unalloc < 0n} onClick={() => save.mutate()} />
           </>
         }
       />

@@ -9,6 +9,7 @@ import { today } from '../../../../../lib/dates'
 import { useSave } from '../../../../../lib/mutation'
 import { purKeys, sumMoney, usePurchaseList, type Exchange } from '../../../../../lib/purchases'
 import { errorMessage } from '../../../../../lib/errors'
+import { SaveButton } from '../../../../../components/SaveButton'
 
 export const Route = createFileRoute('/b/$businessId/purchases/exchanges/new')({
   validateSearch: (s: Record<string, unknown>): { supplier_id?: string } => ({ supplier_id: typeof s.supplier_id === 'string' && s.supplier_id ? s.supplier_id : undefined }),
@@ -49,7 +50,7 @@ function NewExchange() {
         actions={
           <>
             <Button variant="ghost" size="sm" label={t('common.cancel')} onClick={() => window.history.back()} />
-            <Button size="sm" label={t('purchases.exchange.save')} loading={save.isPending} disabled={!supplier || picked.size === 0} onClick={() => save.mutate()} />
+            <SaveButton size="sm" label={t('purchases.exchange.save')} loading={save.isPending} disabled={!supplier || picked.size === 0} onClick={() => save.mutate()} />
           </>
         }
       />

@@ -5,8 +5,6 @@ import {
   Breadcrumb,
   Button,
   DateInput,
-  ErrorText,
-  MoneyInput,
   PageContent,
   SegmentedControl,
   Select,
@@ -37,7 +35,8 @@ import {
 import { useTransactionCodes, type CalcDiscount } from '../lib/tax'
 import { useUnsaved } from '../lib/unsaved'
 import { ContactPicker } from './create/ContactPicker'
-import { QtyInput } from './InventoryLines'
+import { DocDiscountField } from './DocDiscountField'
+import { SaveButton } from './SaveButton'
 import { InvoiceStatusBadge, useCustomerOptions } from './SalesShared'
 import { SalesLinesEditor } from './SalesLines'
 import { CalcStatus, figuresFromCalc, TotalsBlock, useLiveCalc } from './SalesTotals'
@@ -57,7 +56,6 @@ interface Draft {
   prices_include_tax: boolean
   transaction_code: string
   transaction_type: string
-  discountMode: 'percent' | 'amount'
   discount: CalcDiscount
   faktur_number: string
   faktur_date: string
@@ -75,7 +73,6 @@ function second(kind: PricedKind, d: AnyDoc): string {
 
 function fromDoc(kind: PricedKind, d: AnyDoc): Draft {
   const inv = kind === 'invoice' ? (d as Invoice) : null
-  const pct = d.discount?.percent ?? '0'
   return {
     contact_id: d.contact_id,
     date: d.date.slice(0, 10),
@@ -86,8 +83,7 @@ function fromDoc(kind: PricedKind, d: AnyDoc): Draft {
     prices_include_tax: Boolean(d.prices_include_tax),
     transaction_code: d.transaction_code,
     transaction_type: d.transaction_type,
-    discountMode: (Number(pct) || 0) > 0 ? 'percent' : 'amount',
-    discount: { percent: pct, amount: d.discount?.amount ?? '0' },
+    discount: { percent: d.discount?.percent ?? '0', amount: d.discount?.amount ?? '0' },
     faktur_number: inv?.faktur_number ?? '',
     faktur_date: inv?.faktur_date?.slice(0, 10) ?? '',
     warehouse_id: d.warehouse_id,
@@ -107,7 +103,6 @@ function blank(termsDays: number): Draft {
     prices_include_tax: false,
     transaction_code: '04',
     transaction_type: '',
-    discountMode: 'percent',
     discount: { percent: '0', amount: '0' },
     faktur_number: '',
     faktur_date: '',
@@ -248,6 +243,8 @@ export function SalesDocEditor({
     },
   })
   const fe = save.fieldErrors
+  // The save key keeps a draft; issuing an invoice stays a deliberate click.
+  const Primary = kind === 'invoice' && state !== 'posted' ? Button : SaveButton
 
   const listTo = kind === 'invoice' ? '/b/$businessId/sales/invoices' : kind === 'quote' ? '/b/$businessId/sales/quotes' : '/b/$businessId/sales/orders'
   const title = t(kind === 'invoice' ? 'sales.invoices' : kind === 'quote' ? 'sales.quotes' : 'sales.orders')
@@ -279,9 +276,9 @@ export function SalesDocEditor({
               <Button variant="ghost" size="sm" label={t(kind === 'invoice' ? 'form.issueAnother' : 'form.saveAnother')} disabled={save.isPending} onClick={() => save.mutate({ draft: false, post: true, another: true })} />
             )}
             {kind === 'invoice' && state !== 'posted' && (
-              <Button variant="secondary" size="sm" label={t('sales.saveDraft')} loading={save.isPending} onClick={() => save.mutate({ draft: true, post: false })} />
+              <SaveButton variant="secondary" size="sm" label={t('sales.saveDraft')} loading={save.isPending} onClick={() => save.mutate({ draft: true, post: false })} />
             )}
-            <Button
+            <Primary
               size="sm"
               label={kind === 'invoice' ? (state === 'posted' ? t('common.save') : t('sales.invoice.post')) : t('common.save')}
               loading={save.isPending}
@@ -374,31 +371,7 @@ export function SalesDocEditor({
             </section>
 
             <section className="flex flex-col gap-3 rounded-[12px] bg-canvas p-5">
-              <div className="flex items-end gap-2">
-                <SegmentedControl
-                  size="sm"
-                  aria-label={t('sales.field.docDiscount')}
-                  value={d.discountMode}
-                  onChange={(m) => set({ discountMode: m, discount: { percent: '0', amount: '0' } })}
-                  options={[
-                    { value: 'percent', label: '%' },
-                    { value: 'amount', label: 'Rp' },
-                  ]}
-                />
-                <div className="flex-1">
-                  {d.discountMode === 'percent' ? (
-                    <QtyInput
-                      label={t('sales.field.docDiscount')}
-                      value={d.discount.percent === '0' ? '' : d.discount.percent}
-                      suffix="%"
-                      onChange={(v) => set({ discount: { percent: v || '0', amount: '0' } })}
-                    />
-                  ) : (
-                    <MoneyInput label={t('sales.field.docDiscount')} value={d.discount.amount === '0' ? '' : d.discount.amount} onChange={(v) => set({ discount: { percent: '0', amount: v || '0' } })} />
-                  )}
-                </div>
-              </div>
-              {fe.discount && <ErrorText>{fe.discount}</ErrorText>}
+              <DocDiscountField label={t('sales.field.docDiscount')} value={d.discount} onChange={(discount) => set({ discount })} error={fe.discount} />
               <div className="my-1 h-px bg-border" />
               <TotalsBlock totals={calc.result ? figuresFromCalc(calc.result) : null} code={d.transaction_code} stale={calc.stale} />
               <CalcStatus stale={false} error={calc.error} />

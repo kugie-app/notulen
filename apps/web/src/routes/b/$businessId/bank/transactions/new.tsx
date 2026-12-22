@@ -11,6 +11,8 @@ import { errorMessage } from '../../../../../lib/errors'
 import { useSave } from '../../../../../lib/mutation'
 import { useUnsaved } from '../../../../../lib/unsaved'
 import { ContactPicker } from '../../../../../components/create/ContactPicker'
+import { LINE, useNextLine } from '../../../../../lib/keys'
+import { SaveButton } from '../../../../../components/SaveButton'
 
 export const Route = createFileRoute('/b/$businessId/bank/transactions/new')({
   validateSearch: (s: Record<string, unknown>): { kind?: TxKind; account?: string } => ({
@@ -77,6 +79,8 @@ function NewTransaction() {
   const lineErr = Object.entries(save.fieldErrors).find(([k]) => k.startsWith('lines'))?.[1]
   const err = save.error && Object.keys(save.fieldErrors).length === 0 ? errorMessage(save.error, t) : null
 
+  const add = () => setLines((ls) => [...ls, blankLine()])
+  const onKeyDown = useNextLine(lines.length, add)
   return (
     <>
       {unsaved.dialog}
@@ -86,7 +90,7 @@ function NewTransaction() {
           <>
             <Button size="sm" variant="ghost" label={t('common.cancel')} onClick={() => window.history.back()} />
             <Button size="sm" variant="secondary" label={t('form.saveAnother')} disabled={save.isPending || !accountId || filled.length === 0} onClick={() => submit(true)} />
-            <Button size="sm" label={t('common.save')} loading={save.isPending} disabled={!accountId || filled.length === 0} onClick={() => submit(false)} />
+            <SaveButton size="sm" label={t('common.save')} loading={save.isPending} disabled={!accountId || filled.length === 0} onClick={() => submit(false)} />
           </>
         }
       />
@@ -113,7 +117,7 @@ function NewTransaction() {
             <ContactPicker businessId={businessId} kind="all" label={t('bank.contact')} value={contactId} onChange={setContactId} placeholder={t('bank.optional')} />
           </div>
           <TextField label={t('bank.memo')} value={memo} onChange={(e) => setMemo(e.target.value)} />
-          <div className="overflow-hidden rounded-[10px] border border-border">
+          <div onKeyDown={onKeyDown} className="overflow-hidden rounded-[10px] border border-border">
             <div className="hidden grid-cols-[minmax(0,2fr)_minmax(0,2fr)_180px_40px] gap-3 border-b border-border bg-canvas px-4 py-2 text-[12px] text-ink-faint md:grid">
               <span>{t(kind === 'receive' ? 'bank.tx.lineAccountIn' : 'bank.tx.lineAccountOut')}</span>
               <span>{t('bank.description')}</span>
@@ -121,7 +125,7 @@ function NewTransaction() {
               <span />
             </div>
             {lines.map((l) => (
-              <div key={l.key} className="grid grid-cols-[minmax(0,2fr)_minmax(0,2fr)_180px_40px] items-center gap-3 border-b border-border px-4 py-2">
+              <div key={l.key} {...LINE} className="grid grid-cols-[minmax(0,2fr)_minmax(0,2fr)_180px_40px] items-center gap-3 border-b border-border px-4 py-2">
                 <Combobox compact value={l.account_id} onChange={(v) => setLine(l.key, { account_id: v })} options={counter.options} placeholder={t('bank.tx.pickAccount')} />
                 <input
                   className="h-9 rounded-[8px] border border-border bg-surface px-3 text-[13px] outline-none focus:border-ink"
@@ -142,7 +146,7 @@ function NewTransaction() {
               </div>
             ))}
             <div className="flex items-center justify-between px-4 py-3">
-              <Button size="sm" variant="ghost" label={t('bank.tx.addLine')} onClick={() => setLines((ls) => [...ls, blankLine()])} />
+              <Button size="sm" variant="ghost" label={t('bank.tx.addLine')} onClick={add} />
               <div className="flex items-center gap-3">
                 <span className="text-[13px] text-ink-dim">{t('bank.total')}</span>
                 <Amount value={total} className="text-[16px] font-medium" />

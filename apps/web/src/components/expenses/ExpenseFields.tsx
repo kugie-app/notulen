@@ -25,6 +25,7 @@ import { useAccountOptions } from '../../lib/ledger'
 import { formatRate, isVAT, useTaxOptions, type CalcResult, type Tax } from '../../lib/tax'
 import type { AccountRow } from '../../lib/types'
 import { ContactPicker } from '../create/ContactPicker'
+import { LINE, useNextLine } from '../../lib/keys'
 
 const cashBank = (a: AccountRow) => a.category === 'cash_bank' || a.category === 'credit_card'
 const vatTax = (t: Tax) => isVAT(t.kind) && !t.is_withholding && !t.is_archived
@@ -146,8 +147,10 @@ function ExpenseLines({ businessId, lines, onChange, errors }: { businessId: str
     const idx = used.indexOf(l)
     return idx >= 0 ? errors[`lines.${idx}.${f}`] : undefined
   }
+  const add = () => onChange([...lines, blankLine()])
+  const onKeyDown = useNextLine(lines.length, add)
   return (
-    <div className="overflow-x-auto">
+    <div className="overflow-x-auto" onKeyDown={onKeyDown}>
       <div className="flex min-w-[860px] flex-col">
         <div className="grid grid-cols-[minmax(180px,1.3fr)_minmax(140px,1fr)_150px_130px_130px_28px] gap-2 px-5 pb-2 text-[12px] text-ink-faint">
           <span>{t('expenses.line.account')}</span>
@@ -158,7 +161,7 @@ function ExpenseLines({ businessId, lines, onChange, errors }: { businessId: str
           <span />
         </div>
         {lines.map((l, i) => (
-          <div key={l.key} className="flex flex-col gap-1 border-t border-border px-5 py-2.5">
+          <div key={l.key} {...LINE} className="flex flex-col gap-1 border-t border-border px-5 py-2.5">
             <div className="grid grid-cols-[minmax(180px,1.3fr)_minmax(140px,1fr)_150px_130px_130px_28px] items-start gap-2">
               <Combobox
                 value={l.account_id}
@@ -190,7 +193,7 @@ function ExpenseLines({ businessId, lines, onChange, errors }: { businessId: str
           </div>
         ))}
         <div className="border-t border-border px-5 pt-3">
-          <button type="button" className="text-[13px] font-medium text-ink hover:underline" onClick={() => onChange([...lines, blankLine()])}>
+          <button type="button" className="text-[13px] font-medium text-ink hover:underline" onClick={add}>
             {t('expenses.line.add')}
           </button>
         </div>

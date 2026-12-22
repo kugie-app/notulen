@@ -12,6 +12,7 @@ import { useSave } from '../../../../../lib/mutation'
 import { purKeys, remainingQty, usePurchaseDoc, usePurchaseList, type Bill, type PurchaseReturn } from '../../../../../lib/purchases'
 import { formatQty } from '../../../../../lib/qty'
 import { errorMessage } from '../../../../../lib/errors'
+import { SaveButton } from '../../../../../components/SaveButton'
 
 export const Route = createFileRoute('/b/$businessId/purchases/returns/new')({
   validateSearch: (s: Record<string, unknown>): { bill_id?: string } => ({ bill_id: typeof s.bill_id === 'string' && s.bill_id ? s.bill_id : undefined }),
@@ -97,7 +98,7 @@ function ReturnForm({ businessId, bill }: { businessId: string; bill: Bill }) {
         actions={
           <>
             <Button variant="ghost" size="sm" label={t('common.cancel')} onClick={() => window.history.back()} />
-            <Button size="sm" label={t('purchases.return.save')} loading={save.isPending} disabled={chosen.length === 0} onClick={() => save.mutate()} />
+            <SaveButton size="sm" label={t('purchases.return.save')} loading={save.isPending} disabled={chosen.length === 0} onClick={() => save.mutate()} />
           </>
         }
       />
