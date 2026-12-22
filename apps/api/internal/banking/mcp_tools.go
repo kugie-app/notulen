@@ -16,9 +16,9 @@ import (
 
 func init() {
 	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "list_unreconciled", Module: tenancy.ModBank, Action: tenancy.View,
-		Description: "List imported bank statement lines that are not matched yet, per bank account, with Notulen's match suggestions (book entries with the same amount within 3 days, or a matching rule). Amounts are IDR decimal strings: money in positive, money out negative."}, mcpUnreconciled))
+		Description: "List imported bank statement lines that are not matched yet, per bank account, with Notulen's match suggestions (book entries with the same amount within 3 days, an open invoice, bill or expense it pays, or a matching rule). Amounts are IDR decimal strings: money in positive, money out negative."}, mcpUnreconciled))
 	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "categorize_statement_line", Module: tenancy.ModBank, Action: tenancy.Create, Write: true,
-		Description: "Settle one unmatched bank statement line: action 'create' posts money received/spent to account_code (or a transfer with kind 'transfer'), 'rule' applies a matching rule, 'match' links it to journal_line_ids, 'ignore' skips it. Needs Notulen Pro."}, mcpCategorize))
+		Description: "Settle one unmatched bank statement line: action 'create' posts money received/spent to account_code (or a transfer with kind 'transfer'), 'payment' records it as a payment of the open document_type and document_id of a payment suggestion, 'rule' applies a matching rule, 'match' links it to journal_line_ids, 'ignore' skips it. Needs Notulen Pro."}, mcpCategorize))
 }
 
 type mcpUnreconciledIn struct {
@@ -78,11 +78,13 @@ func mcpUnreconciled(ctx context.Context, d *app.Deps, in mcpUnreconciledIn) (ma
 
 type mcpCategorizeIn struct {
 	LineID         string   `json:"line_id" jsonschema:"Statement line id"`
-	Action         string   `json:"action" jsonschema:"create, rule, match or ignore"`
+	Action         string   `json:"action" jsonschema:"create, payment, rule, match or ignore"`
 	Kind           string   `json:"kind,omitempty" jsonschema:"For create: transaction (default) or transfer"`
 	AccountCode    string   `json:"account_code,omitempty" jsonschema:"For create: the counter account code (expense, income, receivable...) or, for a transfer, the other cash/bank account"`
 	ContactID      string   `json:"contact_id,omitempty"`
 	Description    string   `json:"description,omitempty"`
+	DocumentType   string   `json:"document_type,omitempty" jsonschema:"For payment: sales_invoice, purchase_bill or expense"`
+	DocumentID     string   `json:"document_id,omitempty" jsonschema:"For payment: the document paid"`
 	RuleID         string   `json:"rule_id,omitempty" jsonschema:"For rule: the rule to apply"`
 	JournalLineIDs []string `json:"journal_line_ids,omitempty" jsonschema:"For match: book line ids whose total equals the statement amount"`
 }
@@ -113,6 +115,14 @@ func mcpCategorize(ctx context.Context, d *app.Deps, in mcpCategorizeIn) (any, e
 			}
 			out = map[string]any{"id": id, "status": "matched"}
 			return nil
+		case "payment":
+			doc, err := uuid.Parse(strings.TrimSpace(in.DocumentID))
+			if err != nil {
+				return httpjson.Invalid(map[string]string{"document_id": "invalid"})
+			}
+			v, err := CreateFromLine(ctx, tx, id, CreateInput{Kind: "payment", Description: in.Description, DocumentType: in.DocumentType, DocumentID: &doc})
+			out = v
+			return err
 		case "create", "rule":
 			ci := CreateInput{Kind: in.Kind, Description: in.Description}
 			if in.Action == "rule" {

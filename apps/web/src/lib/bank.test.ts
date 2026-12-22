@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { accountText, pageRange } from './bank'
-import { absAmount, accountTail, cleanMapping, giroTone, guessDelimiter, isMoneyIn, lineState, mappingComplete, newestFirst, parseCsvPreview, reconcileTotals, splitCsvLine, suggestionKind } from './bank'
+import { absAmount, accountTail, cleanMapping, giroTone, guessDelimiter, isMoneyIn, lineState, mappingComplete, newestFirst, parseCsvPreview, paymentWithheld, reconcileTotals, splitCsvLine, suggestionKind } from './bank'
 
 describe('statement lines', () => {
   it('maps status to the StatementLine state', () => {
@@ -13,6 +13,14 @@ describe('statement lines', () => {
     expect(suggestionKind(undefined)).toBe('none')
     expect(suggestionKind({ kind: 'rule', score: 30, reason: 'rule' })).toBe('rule')
     expect(suggestionKind({ kind: 'match', score: 90, reason: 'amount_date' })).toBe('match')
+    expect(suggestionKind({ kind: 'payment', score: 48, reason: 'reference' })).toBe('match')
+  })
+  it('counts PPh only when the bank line is the balance less that PPh', () => {
+    const d = { balance: '5000000', withheld: '100000' }
+    expect(paymentWithheld('4900000', d)).toBe('100000.00')
+    expect(paymentWithheld('5000000', d)).toBe('0.00')
+    expect(paymentWithheld('3000000', d)).toBe('0.00')
+    expect(paymentWithheld('-750000', { balance: '750000', withheld: '0' })).toBe('0.00')
   })
   it('signs and absolute amounts', () => {
     expect(isMoneyIn('15800000.00')).toBe(true)

@@ -347,7 +347,7 @@ func TestSuggestByReference(t *testing.T) {
 	other := Candidate{JournalLineID: uuid.New(), Date: time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC), Amount: dec("1100000"), SourceNumber: "INV/2026/11/0022"}
 	near := Candidate{JournalLineID: uuid.New(), Date: time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC), Amount: dec("1100000")}
 	wrong := Candidate{JournalLineID: uuid.New(), Date: time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC), Amount: dec("1100001")}
-	s := suggest(l, []Candidate{far, other, near, wrong}, nil)
+	s := suggest(l, []Candidate{far, other, near, wrong}, nil, nil)
 	if len(s) != 2 || s[0].Candidate.JournalLineID != near.JournalLineID || s[1].Candidate.JournalLineID != far.JournalLineID || s[1].Reason != "reference" {
 		t.Fatalf("%+v", s)
 	}

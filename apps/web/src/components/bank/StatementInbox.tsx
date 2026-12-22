@@ -1,12 +1,14 @@
+import { Link } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
 import { formatDate, useLocale, useT, type TFunction } from '@notulen/i18n'
-import { Amount, Button, cx, Dialog, EmptyState, formatIDR, Kbd, PageSpinner, StatementLine, Checkbox, toCents, fromCents } from '@notulen/ui'
+import { Amount, Button, buttonClasses, cx, Dialog, EmptyState, formatIDR, Kbd, PageSpinner, StatementLine, Checkbox, toCents, fromCents } from '@notulen/ui'
 import { api, biz } from '../../lib/api'
 import {
   absAmount,
   isMoneyIn,
   lineState,
   newestFirst,
+  paymentWithheld,
   pageRange,
   STATEMENT_PAGE,
   suggestionKind,
@@ -14,12 +16,16 @@ import {
   useStatementPage,
   type Candidate,
   type LineView,
+  type OpenDocument,
   type Suggestion,
 } from '../../lib/bank'
 import { errorMessage } from '../../lib/errors'
+import { expenseKeys } from '../../lib/expenses'
 import { can } from '../../lib/grants'
 import { useSave } from '../../lib/mutation'
+import { purKeys } from '../../lib/purchases'
 import { useBusiness } from '../../lib/queries'
+import { salesKeys } from '../../lib/sales'
 import { Notice } from '../AuthLayout'
 import { SourceLabel, useAccountLabel } from './BankCommon'
 import { CreateFromLineDialog } from './BankDialogs'
@@ -30,6 +36,7 @@ const ledgerKey = (businessId: string) => ['biz', businessId, 'ledger']
 function suggestionText(s: Suggestion | undefined, accountLabel: (id: string) => string, t: TFunction): string {
   if (!s) return ''
   if (s.kind === 'rule' && s.rule) return `${s.rule.name} → ${accountLabel(s.rule.target_account_id)}`
+  if (s.document) return [s.document.number, s.document.contact_name].filter(Boolean).join(' · ')
   const c = s.candidate
   if (!c) return ''
   const who = c.contact_name || c.memo || c.description
@@ -127,7 +134,20 @@ export function StatementInbox({ businessId, accountId, accountName, lineId, onS
   )
 }
 
-function reasonChecks(s: Suggestion, t: TFunction): string[] {
+function reasonChecks(s: Suggestion, t: TFunction, amount: string): string[] {
+  if (s.document) {
+    const pph = paymentWithheld(amount, s.document)
+    const out = [
+      s.partial
+        ? t('bank.pay.partial', { balance: formatIDR(s.document.balance) })
+        : toCents(pph)
+          ? t('bank.pay.net', { pph: formatIDR(pph) })
+          : t('bank.pay.full'),
+    ]
+    if (s.reason === 'reference') out.push(t('bank.pay.number'))
+    if (s.reason === 'contact') out.push(t('bank.pay.name'))
+    return out
+  }
   const out = [t('bank.reason.amount')]
   if (s.reason === 'reference') out.push(t('bank.reason.reference'))
   if (s.days_apart !== undefined) out.push(s.days_apart === 0 ? t('bank.reason.sameDay') : t('bank.reason.daysApart', { n: s.days_apart }))
@@ -176,6 +196,13 @@ function LinePane({
     quietCodes: ['period_locked'],
     onSuccess: onDone,
   })
+  const pay = useSave({
+    mutationFn: (d: OpenDocument, ctx) => api.post(biz(businessId, `/bank-statement-lines/${line.id}/create`), { kind: 'payment', document_type: d.type, document_id: d.id }, ctx),
+    invalidate: () => [ledgerKey(businessId), salesKeys.all(businessId), purKeys.all(businessId), expenseKeys.all(businessId), ['biz', businessId, 'actions']],
+    success: (_r, d) => t('bank.pay.saved', { number: d.number }),
+    quietCodes: ['period_locked', 'document_not_open', 'exceeds_open_amount'],
+    onSuccess: onDone,
+  })
   const ignore = useSave({
     mutationFn: (on: boolean, ctx) => api.post(biz(businessId, `/bank-statement-lines/${line.id}/${on ? 'ignore' : 'unignore'}`), undefined, ctx),
     invalidate: () => [ledgerKey(businessId)],
@@ -189,13 +216,15 @@ function LinePane({
     success: 'bank.line.unmatched',
     quietCodes: ['already_reconciled', 'reconciled'],
   })
-  const busy = match.isPending || applyRule.isPending || ignore.isPending
+  const busy = match.isPending || applyRule.isPending || pay.isPending || ignore.isPending
   const doMatch = () => {
     if (!chosen || !canEdit || busy) return
-    if (chosen.kind === 'rule' && chosen.rule && canCreate) applyRule.mutate(chosen.rule.id)
+    if (chosen.document) {
+      if (canCreate) pay.mutate(chosen.document)
+    } else if (chosen.kind === 'rule' && chosen.rule && canCreate) applyRule.mutate(chosen.rule.id)
     else if (chosen.candidate) match.mutate([chosen.candidate.journal_line_id])
   }
-  const err = [match.error, applyRule.error, unmatch.error].find(Boolean)
+  const err = [match.error, applyRule.error, pay.error, unmatch.error].find(Boolean)
 
   // Keyboard: ↑/↓ move, Enter match, S skip, C create. Not while typing or in a dialog.
   useEffect(() => {
@@ -242,7 +271,7 @@ function LinePane({
           ) : (
             <div className="flex flex-col gap-2">
               {suggestions.slice(0, 4).map((s, i) => (
-                <SuggestionCard key={i} s={s} active={i === pick} onClick={() => setPick(i)} businessId={businessId} />
+                <SuggestionCard key={i} s={s} active={i === pick} onClick={() => setPick(i)} businessId={businessId} amount={line.amount} />
               ))}
             </div>
           )}
@@ -250,6 +279,7 @@ function LinePane({
           {canEdit && (
             <div className="flex flex-wrap items-center gap-2">
               <span className="pr-1 text-[13px] text-ink-dim">{t('bank.inbox.notThis')}</span>
+              {chosen?.document && <PaymentFormLink businessId={businessId} d={chosen.document} />}
               <Button
                 variant="secondary"
                 size="sm"
@@ -267,7 +297,7 @@ function LinePane({
           {err ? <Notice tone="error">{errorMessage(err, t)}</Notice> : null}
           {canEdit && (
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
-              <Button label={t('bank.inbox.match')} shortcut="⏎" disabled={!chosen} loading={match.isPending || applyRule.isPending} onClick={doMatch} />
+              <Button label={t(chosen?.document ? 'bank.pay.record' : 'bank.inbox.match')} shortcut="⏎" disabled={!chosen || (Boolean(chosen.document) && !canCreate)} loading={match.isPending || applyRule.isPending || pay.isPending} onClick={doMatch} />
               <Button variant="secondary" label={t('bank.inbox.skip')} shortcut="S" loading={ignore.isPending} onClick={() => ignore.mutate(true)} />
               {canCreate && <Button variant="ghost" label={t('bank.inbox.create')} shortcut="C" onClick={() => setCreating(true)} />}
               <div className="flex-1" />
@@ -319,7 +349,33 @@ function LinePane({
   )
 }
 
-function SuggestionCard({ s, active, onClick, businessId }: { s: Suggestion; active: boolean; onClick: () => void; businessId: string }) {
+/** The full payment form for the same document, for bank charges, a discount or several documents at once. */
+function PaymentFormLink({ businessId, d }: { businessId: string; d: OpenDocument }) {
+  const t = useT()
+  const cls = buttonClasses({ variant: 'secondary', size: 'sm' })
+  const label = t('bank.pay.form')
+  if (d.type === 'sales_invoice') {
+    return (
+      <Link to="/b/$businessId/sales/payments/new" params={{ businessId }} search={{ contact_id: d.contact_id ?? undefined, invoice_id: d.id }} className={cls}>
+        {label}
+      </Link>
+    )
+  }
+  if (d.type === 'purchase_bill') {
+    return (
+      <Link to="/b/$businessId/purchases/payments/new" params={{ businessId }} search={{ supplier_id: d.contact_id ?? undefined, bill_id: d.id }} className={cls}>
+        {label}
+      </Link>
+    )
+  }
+  return (
+    <Link to="/b/$businessId/expenses/$expenseId" params={{ businessId, expenseId: d.id }} className={cls}>
+      {t('bank.pay.openExpense')}
+    </Link>
+  )
+}
+
+function SuggestionCard({ s, active, onClick, businessId, amount }: { s: Suggestion; active: boolean; onClick: () => void; businessId: string; /** The bank line's amount */ amount: string }) {
   const t = useT()
   const { locale } = useLocale()
   const accountLabel = useAccountLabel(businessId)
@@ -348,6 +404,13 @@ function SuggestionCard({ s, active, onClick, businessId }: { s: Suggestion; act
               <p className="truncate text-[15px] leading-[18px] font-medium text-ink">{t('bank.reason.ruleTitle', { name: s.rule.name })}</p>
               <p className="truncate text-[13px] text-ink-dim">{t('bank.reason.ruleBody', { contains: s.rule.contains, account: accountLabel(s.rule.target_account_id) })}</p>
             </>
+          ) : s.document ? (
+            <>
+              <p className="truncate text-[15px] leading-[18px] font-medium text-ink">{[s.document.number, s.document.contact_name].filter(Boolean).join(' · ')}</p>
+              <p className="truncate text-[13px] text-ink-dim">
+                {[t(`bank.pay.type.${s.document.type}`), s.document.reference, s.document.due_date && t('bank.pay.due', { date: formatDate(s.document.due_date, locale) })].filter(Boolean).join(' · ')}
+              </p>
+            </>
           ) : c ? (
             <>
               <p className="truncate text-[15px] leading-[18px] font-medium text-ink">{[c.source_number || c.number, c.contact_name].filter(Boolean).join(' · ')}</p>
@@ -359,10 +422,11 @@ function SuggestionCard({ s, active, onClick, businessId }: { s: Suggestion; act
           ) : null}
         </div>
         {c && <Amount value={absAmount(c.amount)} className="text-[14px] font-medium text-ink" />}
+        {s.document && <Amount value={s.document.balance} className="text-[14px] font-medium text-ink" />}
       </div>
-      {s.kind === 'match' && (
+      {s.kind !== 'rule' && (
         <div className="flex flex-wrap gap-x-[18px] gap-y-1 border-t border-border bg-canvas px-[18px] py-2.5">
-          {reasonChecks(s, t).map((r) => (
+          {reasonChecks(s, t, amount).map((r) => (
             <p key={r} className="text-[12px] text-ink-dim">
               ✓ {r}
             </p>
@@ -389,13 +453,15 @@ function JournalPreview({ businessId, line, s }: { businessId: string; line: Lin
       </div>
     )
   }
-  if (!s.rule) return null
+  if (!s.rule && !s.document) return null
   const bank = accountLabel(line.account_id)
-  const other = accountLabel(s.rule.target_account_id)
+  const pph = s.document ? paymentWithheld(line.amount, s.document) : '0'
+  const other = s.rule ? accountLabel(s.rule.target_account_id) : t(inflow ? 'bank.pay.receivable' : 'bank.pay.payable')
   const rows: Array<[string, string]> = inflow
     ? [
         [bank, `D ${amt}`],
-        [other, `K ${amt}`],
+        ...(toCents(pph) ? [[t('bank.pay.pph'), `D ${formatIDR(pph, { symbol: false })}`] as [string, string]] : []),
+        [other, `K ${formatIDR(fromCents((toCents(absAmount(line.amount)) ?? 0n) + (toCents(pph) ?? 0n)), { symbol: false })}`],
       ]
     : [
         [other, `D ${amt}`],
