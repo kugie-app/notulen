@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { ItemPicker } from './create/ItemPicker'
 import { useLocale, useT } from '@notulen/i18n'
-import { Combobox, cx, Description, ErrorText, Field, Input, Label, MoneyInput } from '@notulen/ui'
-import type { SelectOption } from '@notulen/ui'
+import { cx, Description, ErrorText, Field, Input, Label, MoneyInput } from '@notulen/ui'
 import type { Item, Unit } from '../lib/inventory'
 import { formatQty, parseQty, qtyDiff } from '../lib/qty'
 
@@ -97,20 +97,20 @@ export function usedLines(lines: StockEditorLine[], mode: LineMode): StockEditor
 
 /** Line editor for stock adjustments, transfers and counts. */
 export function StockLinesEditor({
+  businessId,
   mode,
   lines,
   onChange,
-  items,
   itemsById,
   units,
   errors,
   disabled,
   bookQty,
 }: {
+  businessId: string
   mode: LineMode
   lines: StockEditorLine[]
   onChange: (lines: StockEditorLine[]) => void
-  items: SelectOption[]
   itemsById: Map<string, Item>
   units: Unit[]
   /** "lines.0.qty" style keys from the API */
@@ -145,7 +145,7 @@ export function StockLinesEditor({
           <div key={l.key} className={cx('flex flex-col border-b border-border px-4 py-1.5', err && 'bg-negative-tint/40')}>
             <div className="flex items-start gap-3">
               <div className="w-[260px] shrink-0">
-                <Combobox compact value={l.item_id} onChange={(v) => set(i, { item_id: v })} options={items} placeholder={t('inventory.line.pickItem')} disabled={disabled} />
+                <ItemPicker businessId={businessId} use="stock" stockedOnly canCreate={mode !== 'transfer'} value={l.item_id} onChange={(v) => set(i, { item_id: v })} placeholder={t('inventory.line.pickItem')} disabled={disabled} />
               </div>
               {mode === 'adjustment' && (
                 <div className="flex w-[104px] shrink-0 items-center gap-0.5 rounded-[7px] bg-raised p-0.5" role="radiogroup" aria-label={t('inventory.line.direction')}>

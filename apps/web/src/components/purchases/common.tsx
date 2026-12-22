@@ -2,9 +2,8 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useLocale, useT, type MessageKey } from '@notulen/i18n'
-import { Badge, Breadcrumb, Button, Combobox, ContactOption, Dialog, useToast, type SelectOption } from '@notulen/ui'
+import { Badge, Breadcrumb, Button, Dialog, useToast, type SelectOption } from '@notulen/ui'
 import { api, biz, type Query } from '../../lib/api'
-import { contactKind, taxIdLine, useContactOptions } from '../../lib/contacts'
 import { downloadReport } from '../../lib/download'
 import { errorMessage } from '../../lib/errors'
 import { useAccountOptions } from '../../lib/ledger'
@@ -12,6 +11,7 @@ import { useSave } from '../../lib/mutation'
 import { purKeys, statusView } from '../../lib/purchases'
 import type { CalcRequest, CalcResult } from '../../lib/tax'
 import { Notice } from '../AuthLayout'
+import { ContactPicker } from '../create/ContactPicker'
 
 /** "Pembelian / <section> / <doc>" breadcrumb for the top bar. */
 export function PurchasesCrumb({ items }: { items: ReactNode[] }) {
@@ -58,6 +58,7 @@ export function SupplierPicker({
   disabled,
   className,
   label,
+  canCreate,
 }: {
   businessId: string
   value: string | null
@@ -66,23 +67,22 @@ export function SupplierPicker({
   disabled?: boolean
   className?: string
   label?: ReactNode
+  /** false where only suppliers with documents make sense */
+  canCreate?: boolean
 }) {
   const t = useT()
-  const sup = useContactOptions(businessId, 'supplier')
   return (
-    <Combobox
+    <ContactPicker
+      businessId={businessId}
+      kind="supplier"
+      canCreate={canCreate}
       className={className}
       label={label ?? t('purchases.f.supplier')}
       value={value}
       onChange={onChange}
-      options={sup.options}
       placeholder={t('purchases.f.supplier.placeholder')}
       error={error}
       disabled={disabled}
-      renderOption={(o, { focus }) => {
-        const c = sup.byId.get(o.value)
-        return <ContactOption name={o.label} type={c ? contactKind(c) : 'supplier'} taxId={c ? taxIdLine(c) : undefined} selected={focus} />
-      }}
     />
   )
 }

@@ -7,11 +7,11 @@ import { BankCrumb, BankTabs, useAccountLabel, useCashBankOptions, useCounterAcc
 import { ConfirmDialog } from '../../../../../components/bank/BankDialogs'
 import { api, biz } from '../../../../../lib/api'
 import { accountText, bankKeys, useBankRules, type BankRule, type RuleInput } from '../../../../../lib/bank'
-import { useContactOptions } from '../../../../../lib/contacts'
 import { errorMessage } from '../../../../../lib/errors'
 import { can } from '../../../../../lib/grants'
 import { useSave } from '../../../../../lib/mutation'
 import { useBusiness } from '../../../../../lib/queries'
+import { ContactPicker } from '../../../../../components/create/ContactPicker'
 
 export const Route = createFileRoute('/b/$businessId/bank/rules/')({ component: Rules })
 
@@ -122,7 +122,6 @@ function RuleDialog({ businessId, rule, onClose }: { businessId: string; rule: B
   const t = useT()
   const banks = useCashBankOptions(businessId)
   const counter = useCounterAccountOptions(businessId)
-  const contacts = useContactOptions(businessId)
   const [v, setV] = useState<RuleInput>(
     rule ? toInput(rule) : { name: '', bank_account_id: null, contains: '', direction: 'any', target_account_id: '', contact_id: null, priority: 100, active: true },
   )
@@ -167,7 +166,7 @@ function RuleDialog({ businessId, rule, onClose }: { businessId: string; rule: B
       </div>
       <Combobox label={t('bank.rule.target')} value={v.target_account_id || null} onChange={(x) => set('target_account_id', x ?? '')} options={counter.options} error={save.fieldErrors.target_account_id} />
       <div className="grid grid-cols-2 gap-3">
-        <Combobox label={t('bank.contact')} value={v.contact_id} onChange={(x) => set('contact_id', x)} options={contacts.options} placeholder={t('bank.optional')} />
+        <ContactPicker businessId={businessId} kind="all" label={t('bank.contact')} value={v.contact_id} onChange={(x) => set('contact_id', x)} placeholder={t('bank.optional')} />
         <TextField
           label={t('bank.rule.priority')}
           inputMode="numeric"

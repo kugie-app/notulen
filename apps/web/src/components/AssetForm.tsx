@@ -17,11 +17,11 @@ import {
   type AssetInput,
   type DepMethod,
 } from '../lib/assets'
-import { useContactOptions } from '../lib/contacts'
 import { useAccountOptions } from '../lib/ledger'
 import { useSave } from '../lib/mutation'
 import { useMappings } from '../lib/queries'
 import type { AccountRow } from '../lib/types'
+import { ContactPicker } from './create/ContactPicker'
 
 // Stable filters for the account pickers (useAccountOptions memoises on them).
 const isFixedAsset = (a: AccountRow) => a.category === 'fixed_asset'
@@ -53,7 +53,6 @@ export function AssetForm({ businessId, initial, asset }: { businessId: string; 
   const categories = useAssetCategories(businessId)
   const groups = useFiscalGroups(businessId)
   const mappings = useMappings(businessId)
-  const contacts = useContactOptions(businessId, 'supplier')
   const assetAccounts = useAccountOptions(businessId, isFixedAsset)
   const accumAccounts = useAccountOptions(businessId, isAccumulated)
   const expenseAccounts = useAccountOptions(businessId, isExpense)
@@ -171,11 +170,10 @@ export function AssetForm({ businessId, initial, asset }: { businessId: string; 
         </Row>
         <Row>
           <TextField label={t('assets.f.location')} value={f.location} onChange={(e) => set('location', e.target.value)} error={errs.location} />
-          <Combobox
+          <ContactPicker businessId={businessId} kind="supplier"
             label={t('assets.f.supplier')}
             value={f.contact_id || null}
             onChange={(v) => set('contact_id', v ?? '')}
-            options={contacts.options}
             placeholder={t('assets.f.supplier.none')}
             error={errs.contact_id}
           />

@@ -2,7 +2,8 @@ import { useMemo } from 'react'
 import { useT } from '@notulen/i18n'
 import { Amount, Combobox, cx, Input, MoneyInput, Select, type SelectOption } from '@notulen/ui'
 import { useAssetCategories } from '../../lib/assets'
-import { useItemOptions, useUnits } from '../../lib/inventory'
+import { useItemOptions, useUnits, type Item } from '../../lib/inventory'
+import { ItemPicker } from '../create/ItemPicker'
 import { useAccountOptions } from '../../lib/ledger'
 import type { BillLine, BillLineType, OrderLine } from '../../lib/purchases'
 import { noDiscount } from '../../lib/purchases'
@@ -214,8 +215,7 @@ export function LinesEditor({
     return i >= 0 ? results?.[i] : undefined
   }
   const set = (i: number, patch: Partial<DraftLine>) => onChange(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)))
-  const pickItem = (i: number, id: string | null) => {
-    const it = id ? items.byId.get(id) : undefined
+  const pickItem = (i: number, id: string | null, it?: Item) => {
     const l = lines[i]
     if (!l) return
     set(i, {
@@ -280,7 +280,7 @@ export function LinesEditor({
                   ))}
                 </div>
                 {l.line_type === 'item' && (
-                  <Combobox compact className="min-w-0 flex-1" value={l.item_id} onChange={(v) => pickItem(i, v)} options={items.options} placeholder={t('purchases.line.pickItem')} disabled={disabled || fromSource} />
+                  <ItemPicker businessId={businessId} use="purchase" className="min-w-0 flex-1" value={l.item_id} onChange={(v, it) => pickItem(i, v, it)} placeholder={t('purchases.line.pickItem')} disabled={disabled || fromSource} />
                 )}
                 {l.line_type === 'account' && (
                   <Combobox compact className="min-w-0 flex-1" value={l.account_id} onChange={(v) => set(i, { account_id: v })} options={accounts.options} placeholder={t('purchases.line.pickAccount')} disabled={disabled} />

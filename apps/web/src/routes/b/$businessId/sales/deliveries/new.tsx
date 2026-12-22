@@ -1,14 +1,15 @@
 import { useState } from 'react'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { useT } from '@notulen/i18n'
-import { Breadcrumb, Button, Combobox, DateInput, PageContent, Select, Textarea, TextField, TopBar } from '@notulen/ui'
+import { Breadcrumb, Button, DateInput, PageContent, Select, Textarea, TextField, TopBar } from '@notulen/ui'
 import { SalesLinesEditor } from '../../../../../components/SalesLines'
-import { useCustomerOptions } from '../../../../../components/SalesShared'
 import { api, biz } from '../../../../../lib/api'
 import { today } from '../../../../../lib/dates'
 import { useWarehouseOptions } from '../../../../../lib/inventory'
 import { useSave } from '../../../../../lib/mutation'
 import { linesForApi, newLine, salesKeys, type Delivery, type EditorLine } from '../../../../../lib/sales'
+import type { Contact } from '../../../../../lib/contacts'
+import { ContactPicker } from '../../../../../components/create/ContactPicker'
 
 export const Route = createFileRoute('/b/$businessId/sales/deliveries/new')({ component: NewDelivery })
 
@@ -17,7 +18,6 @@ function NewDelivery() {
   const { businessId } = Route.useParams()
   const t = useT()
   const navigate = useNavigate()
-  const customers = useCustomerOptions(businessId)
   const warehouses = useWarehouseOptions(businessId)
   const [contactId, setContactId] = useState<string | null>(null)
   const [date, setDate] = useState(today())
@@ -50,9 +50,8 @@ function NewDelivery() {
     onSuccess: (d) => void navigate({ to: '/b/$businessId/sales/deliveries/$deliveryId', params: { businessId, deliveryId: d.id } }),
   })
   const fe = save.fieldErrors
-  const pickCustomer = (id: string | null) => {
+  const pickCustomer = (id: string | null, c?: Contact) => {
     setContactId(id)
-    const c = id ? customers.byId.get(id) : undefined
     if (c && !address) setAddress([c.shipping_address || c.billing_address, c.shipping_city || c.billing_city].filter(Boolean).join(', '))
   }
   return (
@@ -72,7 +71,7 @@ function NewDelivery() {
       />
       <PageContent>
         <div className="grid grid-cols-3 gap-4 max-[900px]:grid-cols-1">
-          <Combobox label={t('sales.field.customer')} value={contactId} options={customers.options} onChange={pickCustomer} error={fe.contact_id} />
+          <ContactPicker businessId={businessId} kind="customer" label={t('sales.field.customer')} value={contactId} onChange={pickCustomer} error={fe.contact_id} />
           <DateInput label={t('sales.field.date')} value={date} onChange={setDate} error={fe.date} />
           <Select label={t('sales.field.warehouse')} value={warehouseId ?? warehouses.defaultId} options={warehouses.options} onChange={setWarehouseId} error={fe.warehouse_id} />
         </div>

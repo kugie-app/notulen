@@ -56,7 +56,7 @@ function NewExchange() {
       <PageContent>
         <p className="text-[13px] text-ink-dim">{t('purchases.exchange.intro')}</p>
         <div className="flex flex-wrap gap-4">
-          <SupplierPicker businessId={businessId} className="min-w-[240px] flex-[2]" value={supplier} onChange={(v) => (setSupplier(v), setPicked(new Set()))} error={fe.supplier_id} />
+          <SupplierPicker canCreate={false} businessId={businessId} className="min-w-[240px] flex-[2]" value={supplier} onChange={(v) => (setSupplier(v), setPicked(new Set()))} error={fe.supplier_id} />
           <DateInput className="w-[160px]" label={t('purchases.f.date')} value={date} onChange={setDate} error={fe.date} />
           <DateInput className="w-[180px]" label={t('purchases.exchange.planned')} value={planned} min={date} onChange={setPlanned} error={fe.planned_payment_date} />
         </div>

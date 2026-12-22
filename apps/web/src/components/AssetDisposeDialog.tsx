@@ -3,11 +3,11 @@ import { useT } from '@notulen/i18n'
 import { Button, Combobox, DateInput, Dialog, MoneyInput, SegmentedControl } from '@notulen/ui'
 import { api, biz } from '../lib/api'
 import { assetKeys, type Asset, type DisposalInput } from '../lib/assets'
-import { useContactOptions } from '../lib/contacts'
 import { dateOnly, today } from '../lib/dates'
 import { useAccountOptions } from '../lib/ledger'
 import { useSave } from '../lib/mutation'
 import type { AccountRow } from '../lib/types'
+import { ContactPicker } from './create/ContactPicker'
 
 const isProceedsAccount = (a: AccountRow) => a.category === 'cash_bank' || a.category === 'receivable'
 
@@ -21,7 +21,6 @@ export function AssetDisposeDialog({ businessId, asset, open, onClose }: { busin
   }, [open])
   const set = <K extends keyof DisposalInput>(k: K, v: DisposalInput[K]) => setF((x) => ({ ...x, [k]: v }))
   const accounts = useAccountOptions(businessId, isProceedsAccount)
-  const contacts = useContactOptions(businessId, 'all', open)
 
   const dispose = useSave({
     mutationFn: (v: DisposalInput, ctx) => api.post<Asset>(biz(businessId, `/assets/${asset.id}/dispose`), v, ctx),
@@ -64,7 +63,7 @@ export function AssetDisposeDialog({ businessId, asset, open, onClose }: { busin
             options={accounts.options}
             error={errs.account_id}
           />
-          <Combobox label={t('assets.dispose.buyer')} value={f.contact_id} onChange={(v) => set('contact_id', v)} options={contacts.options} error={errs.contact_id} />
+          <ContactPicker businessId={businessId} kind="all" label={t('assets.dispose.buyer')} value={f.contact_id} onChange={(v) => set('contact_id', v)} error={errs.contact_id} />
         </>
       )}
     </Dialog>

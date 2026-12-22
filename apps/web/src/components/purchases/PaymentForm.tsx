@@ -117,7 +117,7 @@ export function PaymentForm({ businessId, supplierId, billId }: { businessId: st
         <div className="flex gap-8 max-[1180px]:flex-col">
           <div className="flex min-w-0 grow flex-col gap-6">
             <div className="flex flex-wrap gap-4">
-              <SupplierPicker businessId={businessId} className="min-w-[240px] flex-[2]" value={supplier} onChange={(v) => (setSupplier(v), setAlloc({}))} error={fe.supplier_id} />
+              <SupplierPicker canCreate={false} businessId={businessId} className="min-w-[240px] flex-[2]" value={supplier} onChange={(v) => (setSupplier(v), setAlloc({}))} error={fe.supplier_id} />
               <DateInput className="w-[160px]" label={t('purchases.f.date')} value={date} onChange={setDate} error={fe.date} />
               <Select className="min-w-[200px] flex-1" label={t('purchases.pay.from')} value={account} onChange={setAccountId} options={payFrom.options} error={fe.account_id} />
             </div>

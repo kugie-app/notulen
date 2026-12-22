@@ -2,11 +2,12 @@ import { useState } from 'react'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { useT } from '@notulen/i18n'
 import { Breadcrumb, Button, Combobox, DateInput, MoneyInput, PageContent, Textarea, TopBar } from '@notulen/ui'
-import { useBankOptions, useCustomerOptions } from '../../../../../components/SalesShared'
+import { useBankOptions } from '../../../../../components/SalesShared'
 import { api, biz } from '../../../../../lib/api'
 import { today } from '../../../../../lib/dates'
 import { useSave } from '../../../../../lib/mutation'
 import { salesKeys, type Deposit } from '../../../../../lib/sales'
+import { ContactPicker } from '../../../../../components/create/ContactPicker'
 
 export const Route = createFileRoute('/b/$businessId/sales/deposits/new')({ component: NewDeposit })
 
@@ -14,7 +15,6 @@ function NewDeposit() {
   const { businessId } = Route.useParams()
   const t = useT()
   const navigate = useNavigate()
-  const customers = useCustomerOptions(businessId)
   const banks = useBankOptions(businessId)
   const [contactId, setContactId] = useState<string | null>(null)
   const [date, setDate] = useState(today())
@@ -45,7 +45,7 @@ function NewDeposit() {
       />
       <PageContent width="form">
         <p className="text-[13px] leading-5 text-ink-dim">{t('sales.deposit.newHelp')}</p>
-        <Combobox label={t('sales.field.customer')} value={contactId} options={customers.options} onChange={setContactId} error={fe.contact_id} />
+        <ContactPicker businessId={businessId} kind="customer" label={t('sales.field.customer')} value={contactId} onChange={setContactId} error={fe.contact_id} />
         <div className="grid grid-cols-2 gap-4">
           <DateInput label={t('sales.field.date')} value={date} onChange={setDate} error={fe.date} />
           <MoneyInput label={t('sales.field.amount')} value={amount} onChange={setAmount} error={fe.amount} />
