@@ -316,7 +316,7 @@ export function AttachmentsCard({ businessId, entity, entityId, canEdit }: { bus
 }
 
 /** One step of a document history (Paper F4 "Riwayat"). */
-export function TimelineItem({ done, title, detail, to }: { done: boolean; title: ReactNode; detail?: ReactNode; to?: ReactNode }) {
+export function TimelineItem({ done, failed, title, detail, to }: { done: boolean; failed?: boolean; title: ReactNode; detail?: ReactNode; to?: ReactNode }) {
   return (
     <div className="flex gap-2.5 py-1.5">
       <span className="mt-[3px] flex size-3.5 shrink-0 items-center justify-center">
@@ -325,12 +325,12 @@ export function TimelineItem({ done, title, detail, to }: { done: boolean; title
             <path d="M2.5 6.2l2.3 2.3 4.7-5" stroke="var(--color-positive)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         ) : (
-          <span className="size-2.5 rounded-full border border-ink-faint" />
+          <span className={failed ? 'size-2.5 rounded-full bg-negative' : 'size-2.5 rounded-full border border-ink-faint'} />
         )}
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <p className="text-[13px] text-ink">{title}</p>
-        {detail && <p className="text-[12px] text-ink-faint">{detail}</p>}
+        {detail && <p className={`text-[12px] break-words ${failed ? 'text-negative' : 'text-ink-faint'}`}>{detail}</p>}
       </div>
       {to}
     </div>

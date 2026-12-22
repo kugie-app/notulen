@@ -1,3 +1,4 @@
+import { emailEvents } from './sales'
 import { describe, expect, it } from 'vitest'
 import type { TFunction } from '@notulen/i18n'
 import { convertSources, isPositiveQty, pphBaseLeft, settlementEvents, type InvoiceSettlement } from './sales'
@@ -210,5 +211,24 @@ describe('public invoice lines', () => {
     expect(publicLineAmount(l as never, false)).toBe('100')
     expect(publicLineAmount(l as never, true)).toBe('111')
     expect(publicLineAmount({ ...l, subtotal: undefined } as never, false)).toBe('90')
+  })
+})
+
+describe('email history', () => {
+  const base = { id: '1', to: ['a@example.test'], error: '', created_at: '2026-12-22T01:00:00Z', sent_at: null, automatic: false } as const
+  const t = ((k: string) => k) as never
+  it('marks sent, queued and failed emails', () => {
+    const out = emailEvents(
+      [
+        { ...base, to: [...base.to], kind: 'invoice', status: 'sent', sent_at: '2026-12-22T01:00:05Z' },
+        { ...base, to: [...base.to], kind: 'reminder', status: 'queued', automatic: true },
+        { ...base, to: [...base.to], kind: 'receipt', status: 'failed', error: 'rejected' },
+      ],
+      t,
+    )
+    expect(out[0]).toEqual({ date: '2026-12-22T01:00:05Z', title: 'sales.history.sent', detail: 'a@example.test', done: true, failed: false })
+    expect(out[1]).toMatchObject({ title: 'sales.history.email.autoReminder', done: false, failed: false })
+    expect(out[2]).toMatchObject({ title: 'sales.history.email.receipt', done: false, failed: true })
+    expect(emailEvents(undefined, t)).toEqual([])
   })
 })
