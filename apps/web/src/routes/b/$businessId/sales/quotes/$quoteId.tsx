@@ -84,6 +84,11 @@ function QuotePage() {
         }
         actions={
           <>
+            {canCreate && (
+              <Link to="/b/$businessId/sales/quotes/new" params={{ businessId }} search={{ copy: quoteId }} className={buttonClasses({ variant: 'ghost', size: 'sm' })}>
+                {t('form.duplicate')}
+              </Link>
+            )}
             <PdfButton businessId={businessId} path={`/sales/quotes/${quote.id}/pdf`} name={quote.number} />
             {canEdit && live && (
               <Link to="/b/$businessId/sales/quotes/$quoteId/edit" params={{ businessId, quoteId }} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>

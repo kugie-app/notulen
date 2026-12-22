@@ -178,7 +178,7 @@ export const useExpenses = (businessId: string, f: ExpenseFilter) =>
   })
 
 export const useExpense = (businessId: string, expenseId: string) =>
-  useQuery({ queryKey: expenseKeys.one(businessId, expenseId), queryFn: ({ signal }) => api.get<Expense>(biz(businessId, `/expenses/${expenseId}`), undefined, signal) })
+  useQuery({ queryKey: expenseKeys.one(businessId, expenseId), queryFn: ({ signal }) => api.get<Expense>(biz(businessId, `/expenses/${expenseId}`), undefined, signal), enabled: expenseId !== '' })
 
 export const useRecurringExpenses = (businessId: string) =>
   useQuery({ queryKey: expenseKeys.recurring(businessId), queryFn: ({ signal }) => api.get<Recurring[]>(biz(businessId, '/recurring-expenses'), undefined, signal) })
@@ -186,8 +186,7 @@ export const useRecurringExpenses = (businessId: string) =>
 export const useExpenseAttachments = (businessId: string, expenseId: string) =>
   useQuery({
     queryKey: expenseKeys.attachments(businessId, expenseId),
-    queryFn: ({ signal }) => api.get<Attachment[]>(biz(businessId, '/attachments'), { entity: 'expense', entity_id: expenseId }, signal),
-  })
+    queryFn: ({ signal }) => api.get<Attachment[]>(biz(businessId, '/attachments'), { entity: 'expense', entity_id: expenseId }, signal), enabled: expenseId !== '' })
 
 /** Badge tone of an expense status. */
 export function expenseStatusTone(s: string): 'positive' | 'warning' | 'negative' | 'faint' | 'neutral' {

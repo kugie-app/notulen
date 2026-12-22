@@ -70,6 +70,9 @@ function BillPage() {
                 success="purchases.voided"
               />
             )}
+            {can(grants, 'purchases', 'create') && (
+              <Button variant="ghost" size="sm" label={t('form.duplicate')} onClick={() => void navigate({ to: '/b/$businessId/purchases/bills/new', params: { businessId }, search: { copy: b.id } })} />
+            )}
             {live && can(grants, 'purchases', 'create') && (
               <Button variant="secondary" size="sm" label={t('purchases.bill.return')} onClick={() => void navigate({ to: '/b/$businessId/purchases/returns/new', params: { businessId }, search: { bill_id: b.id } })} />
             )}

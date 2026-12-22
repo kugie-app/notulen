@@ -25,6 +25,7 @@ import { InvoiceStatusBadge, useBankOptions, useCustomerOptions } from '../../..
 import { api, biz } from '../../../../../lib/api'
 import { today } from '../../../../../lib/dates'
 import { useSave } from '../../../../../lib/mutation'
+import { useUnsaved } from '../../../../../lib/unsaved'
 import { PAYMENT_METHODS, pphBaseLeft, salesKeys, useInvoice, useInvoices, withholdingAmount, type InvoiceRow, type Payment, type PaymentInput, type PaymentMethod } from '../../../../../lib/sales'
 import { formatRate, useTaxes } from '../../../../../lib/tax'
 
@@ -77,6 +78,7 @@ function NewPayment() {
   const [notes, setNotes] = useState('')
   const [sendReceipt, setSendReceipt] = useState(false)
   const [rows, setRows] = useState<Record<string, Row>>({})
+  const unsaved = useUnsaved([contactId, date, accountId, method, received, charges, reference, notes, sendReceipt, rows])
   const invoices = useInvoices(businessId, { contact_id: contactId ?? undefined }, Boolean(contactId))
   const open = useMemo(
     () => (invoices.data ?? []).filter((i) => OPEN.has(i.status)).sort((a, b) => a.due_date.localeCompare(b.due_date) || a.number.localeCompare(b.number)),
@@ -102,7 +104,10 @@ function NewPayment() {
     mutationFn: (body: PaymentInput, ctx) => api.post<Payment>(biz(businessId, '/sales/payments'), body, ctx),
     invalidate: () => [salesKeys.all(businessId), ['biz', businessId, 'ledger']],
     success: 'sales.payment.saved',
-    onSuccess: (p) => void navigate({ to: '/b/$businessId/sales/payments/$paymentId', params: { businessId, paymentId: p.id } }),
+    onSuccess: (p) => {
+      unsaved.markSaved()
+      void navigate({ to: '/b/$businessId/sales/payments/$paymentId', params: { businessId, paymentId: p.id } })
+    },
   })
   const fe = save.fieldErrors
   const submit = () =>
@@ -130,6 +135,7 @@ function NewPayment() {
 
   return (
     <>
+      {unsaved.dialog}
       <TopBar
         title={
           <Breadcrumb

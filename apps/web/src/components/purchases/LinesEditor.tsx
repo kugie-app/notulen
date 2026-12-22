@@ -227,11 +227,13 @@ export function LinesEditor({
       account_id: it?.expense_account_id ?? l.account_id,
     })
   }
+  // Column titles, repeated on each line while the header row is hidden.
+  const label = (text: string) => <p className="px-2 text-right text-[11px] text-ink-faint @min-[760px]:hidden">{text}</p>
   const types: BillLineType[] = mode === 'bill' ? ['item', 'account', 'asset'] : ['item', 'account']
 
   return (
-    <div className="flex flex-col rounded-[10px] border border-border bg-surface">
-      <div className="flex h-[34px] items-center gap-3 rounded-t-[10px] border-b border-border bg-canvas px-4">
+    <div className="@container flex flex-col rounded-[10px] border border-border bg-surface">
+      <div className="hidden h-[34px] items-center gap-3 rounded-t-[10px] border-b border-border bg-canvas px-4 @min-[760px]:flex">
         <div className="w-3 shrink-0" />
         <p className={cx(head, 'min-w-0 flex-1')}>{t('purchases.line.what')}</p>
         <p className={cx(head, 'w-[96px] shrink-0 text-right')}>{t('purchases.line.qty')}</p>
@@ -257,13 +259,13 @@ export function LinesEditor({
         const fromSource = Boolean(l.receipt_line_id || l.order_line_id)
         return (
           <div key={l.key} className={cx('flex flex-col gap-1 border-b border-border px-4 py-2', err && 'bg-negative-tint/40')}>
-            <div className="flex items-start gap-3">
+            <div className="flex flex-wrap items-start gap-x-3 gap-y-1 @min-[760px]:flex-nowrap">
               <div className="mt-3 flex w-3 shrink-0 flex-col gap-0.5 opacity-50" aria-hidden>
                 <div className="h-[1.5px] bg-ink-faint" />
                 <div className="h-[1.5px] bg-ink-faint" />
                 <div className="h-[1.5px] bg-ink-faint" />
               </div>
-              <div className="flex min-w-0 flex-1 items-start gap-2">
+              <div className="flex min-w-0 basis-[calc(100%-24px)] items-start gap-2 @min-[760px]:flex-1 @min-[760px]:basis-0">
                 <div className="flex w-[124px] shrink-0 items-center gap-0.5 rounded-[7px] bg-raised p-0.5" role="radiogroup" aria-label={t('purchases.line.type')}>
                   {types.map((ty) => (
                     <button
@@ -299,9 +301,18 @@ export function LinesEditor({
                   </div>
                 )}
               </div>
-              <QtyInput bare className="w-[96px] shrink-0" aria-label={t('purchases.line.qty')} value={l.qty} onChange={(v) => set(i, { qty: v.replace('-', '') })} suffix={unit} disabled={disabled} />
-              <MoneyInput bare className="w-[130px] shrink-0" aria-label={t('purchases.line.price')} value={l.unit_price} onChange={(v) => set(i, { unit_price: v })} disabled={disabled} />
-              <p className="flex h-8 w-[140px] shrink-0 items-center justify-end font-mono text-[13px] font-medium text-ink">{r ? <Amount value={r.total} symbol={false} /> : '–'}</p>
+              <div className="ml-6 w-[96px] shrink-0 @min-[760px]:ml-0">
+                {label(t('purchases.line.qty'))}
+                <QtyInput bare className="w-full" aria-label={t('purchases.line.qty')} value={l.qty} onChange={(v) => set(i, { qty: v.replace('-', '') })} suffix={unit} disabled={disabled} />
+              </div>
+              <div className="w-[130px] shrink-0">
+                {label(t('purchases.line.price'))}
+                <MoneyInput bare aria-label={t('purchases.line.price')} value={l.unit_price} onChange={(v) => set(i, { unit_price: v })} disabled={disabled} />
+              </div>
+              <div className="ml-auto min-w-0 @min-[760px]:ml-0 @min-[760px]:w-[140px] @min-[760px]:shrink-0">
+                {label(t('purchases.line.total'))}
+                <p className="flex h-8 items-center justify-end font-mono text-[13px] font-medium text-ink">{r ? <Amount value={r.total} symbol={false} /> : '–'}</p>
+              </div>
               <button
                 type="button"
                 aria-label={t('purchases.line.remove')}

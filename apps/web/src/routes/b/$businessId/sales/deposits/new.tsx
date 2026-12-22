@@ -6,30 +6,39 @@ import { useBankOptions } from '../../../../../components/SalesShared'
 import { api, biz } from '../../../../../lib/api'
 import { today } from '../../../../../lib/dates'
 import { useSave } from '../../../../../lib/mutation'
+import { useUnsaved } from '../../../../../lib/unsaved'
 import { salesKeys, type Deposit } from '../../../../../lib/sales'
 import { ContactPicker } from '../../../../../components/create/ContactPicker'
 
-export const Route = createFileRoute('/b/$businessId/sales/deposits/new')({ component: NewDeposit })
+export const Route = createFileRoute('/b/$businessId/sales/deposits/new')({
+  validateSearch: (s: Record<string, unknown>): { contact_id?: string } => ({ contact_id: typeof s.contact_id === 'string' && s.contact_id ? s.contact_id : undefined }),
+  component: NewDeposit,
+})
 
 function NewDeposit() {
   const { businessId } = Route.useParams()
   const t = useT()
   const navigate = useNavigate()
   const banks = useBankOptions(businessId)
-  const [contactId, setContactId] = useState<string | null>(null)
+  const [contactId, setContactId] = useState<string | null>(Route.useSearch().contact_id ?? null)
   const [date, setDate] = useState(today())
   const [accountId, setAccountId] = useState<string | null>(null)
   const [amount, setAmount] = useState('')
   const [notes, setNotes] = useState('')
+  const unsaved = useUnsaved([contactId, date, accountId, amount, notes])
   const save = useSave({
     mutationFn: (_: void, ctx) => api.post<Deposit>(biz(businessId, '/sales/deposits'), { contact_id: contactId, date, account_id: accountId, amount: amount || '0', notes }, ctx),
     invalidate: () => [salesKeys.all(businessId), ['biz', businessId, 'ledger']],
     success: 'sales.deposit.saved',
-    onSuccess: (d) => void navigate({ to: '/b/$businessId/sales/deposits/$depositId', params: { businessId, depositId: d.id } }),
+    onSuccess: (d) => {
+      unsaved.markSaved()
+      void navigate({ to: '/b/$businessId/sales/deposits/$depositId', params: { businessId, depositId: d.id } })
+    },
   })
   const fe = save.fieldErrors
   return (
     <>
+      {unsaved.dialog}
       <TopBar
         title={
           <Breadcrumb

@@ -4,7 +4,9 @@ import { Amount, Badge, buttonClasses, Card, EmptyState, PageContent, PageHeadin
 import { InventoryItemForm } from '../../../../../components/InventoryItemForm'
 import { InventoryCrumb } from '../../../../../components/InventoryTabs'
 import { useItem, useStockOnHand } from '../../../../../lib/inventory'
+import { can } from '../../../../../lib/grants'
 import { formatQty } from '../../../../../lib/qty'
+import { useBusiness } from '../../../../../lib/queries'
 
 export const Route = createFileRoute('/b/$businessId/inventory/items/$itemId')({ component: ItemPage })
 
@@ -12,6 +14,7 @@ function ItemPage() {
   const { businessId, itemId } = Route.useParams()
   const t = useT()
   const { locale } = useLocale()
+  const grants = useBusiness(businessId).data?.grants
   const item = useItem(businessId, itemId)
   const stock = useStockOnHand(businessId, { item_id: itemId })
   const rows = stock.data?.rows ?? []
@@ -21,11 +24,18 @@ function ItemPage() {
       <TopBar
         title={<InventoryCrumb businessId={businessId} items={[item.data?.code ?? '…']} />}
         actions={
-          item.data?.track_stock && (
-            <Link to="/b/$businessId/inventory/stock-card" params={{ businessId }} search={{ item: itemId }} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
-              {t('inventory.card.open')}
-            </Link>
-          )
+          <>
+            {item.data && can(grants, 'inventory', 'create') && (
+              <Link to="/b/$businessId/inventory/items/new" params={{ businessId }} search={{ copy: itemId }} className={buttonClasses({ variant: 'ghost', size: 'sm' })}>
+                {t('form.duplicate')}
+              </Link>
+            )}
+            {item.data?.track_stock && (
+              <Link to="/b/$businessId/inventory/stock-card" params={{ businessId }} search={{ item: itemId }} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
+                {t('inventory.card.open')}
+              </Link>
+            )}
+          </>
         }
       />
       <PageContent width="form">

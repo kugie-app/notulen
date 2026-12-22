@@ -117,11 +117,19 @@ export function SalesLinesEditor({
     if (!v.startsWith('m:')) return tax.options
     return [...tax.options, { value: v, label: l.tax_ids.map((id) => tax.taxes.get(id)?.name ?? '?').join(' + ') }]
   }
-  const grid = priced ? 'grid-cols-[minmax(200px,1fr)_84px_84px_128px_72px_150px_124px_28px]' : 'grid-cols-[minmax(240px,1fr)_110px_110px_28px]'
+  // Priced lines fit on one row from 960px. Narrower, the item gets its own row
+  // and the figures go below it, so the tax and the total stay in view.
+  const head = priced
+    ? 'hidden grid-cols-[minmax(200px,1fr)_84px_84px_128px_72px_150px_124px_28px] @min-[960px]:grid'
+    : 'grid min-w-fit grid-cols-[minmax(240px,1fr)_110px_110px_28px]'
+  const row = priced
+    ? 'relative grid-cols-[1fr_1fr_1.6fr_1fr] @min-[660px]:grid-cols-[84px_84px_minmax(110px,1fr)_72px_minmax(120px,1fr)_minmax(104px,auto)] @min-[960px]:static @min-[960px]:grid-cols-[minmax(200px,1fr)_84px_84px_128px_72px_150px_124px_28px]'
+    : 'min-w-fit grid-cols-[minmax(240px,1fr)_110px_110px_28px]'
+  const label = (text: string, right = false) => priced && <p className={cx('px-2 text-[11px] text-ink-faint @min-[960px]:hidden', right && 'text-right')}>{text}</p>
 
   return (
-    <div className="overflow-x-auto rounded-[10px] border border-border bg-surface">
-      <div className={cx('grid min-w-fit items-center gap-2 border-b border-border bg-canvas px-4 py-2 text-[12px] text-ink-faint', grid)}>
+    <div className="@container overflow-x-auto rounded-[10px] border border-border bg-surface">
+      <div className={cx('items-center gap-2 border-b border-border bg-canvas px-4 py-2 text-[12px] text-ink-faint', head)}>
         <p>{t('sales.line.item')}</p>
         <p className="text-right">{t('sales.line.qty')}</p>
         <p>{t('sales.line.unit')}</p>
@@ -139,8 +147,8 @@ export function SalesLinesEditor({
         const r = apiIndex[i]! >= 0 ? results?.[apiIndex[i]!] : undefined
         const linked = Boolean(l.quote_line_id || l.order_line_id || l.delivery_line_id)
         return (
-          <div key={l.key} className={cx('grid min-w-fit items-start gap-2 border-b border-border px-4 py-2 [&>*]:min-w-0', grid)}>
-            <div className="flex min-w-0 flex-col gap-1">
+          <div key={l.key} className={cx('grid items-start gap-2 border-b border-border px-4 py-2 [&>*]:min-w-0', row)}>
+            <div className={cx('flex min-w-0 flex-col gap-1', priced && 'col-span-full pr-8 @min-[960px]:col-span-1 @min-[960px]:pr-0')}>
               <ItemPicker
                 businessId={businessId}
                 use="sale"
@@ -161,39 +169,52 @@ export function SalesLinesEditor({
               />
             </div>
             <div className="flex flex-col items-end gap-0.5">
+              {label(t('sales.line.qty'), true)}
               <QtyInput bare className="w-full" value={l.qty} disabled={disabled} aria-label={t('sales.line.qty')} error={err(i, 'qty')} onChange={(v) => set(i, { qty: v })} />
               {remaining?.has(l.key) && <p className="pr-2 text-[11px] text-ink-faint">{t('sales.line.remaining', { qty: remaining.get(l.key) ?? '' })}</p>}
               {err(i, 'qty') && <p className="pr-2 text-[11px] text-negative">{err(i, 'qty')}</p>}
             </div>
-            <div className="min-w-0 pt-0.5">
+            <div className={cx('min-w-0', priced ? '@min-[960px]:pt-0.5' : 'pt-0.5')}>
+              {label(t('sales.line.unit'))}
               <UnitPicker businessId={businessId} line={l} unitNames={unitNames} onChange={(unitId, price) => set(i, { unit_id: unitId, ...(priced && price ? { unit_price: price } : {}) })} />
               {err(i, 'unit_id') && <p className="px-2 text-[11px] text-negative">{err(i, 'unit_id')}</p>}
             </div>
             {priced && (
               <>
-                <MoneyInput bare value={l.unit_price} disabled={disabled} aria-label={t('sales.line.price')} onChange={(v) => set(i, { unit_price: v })} />
-                <QtyInput
-                  bare
-                  value={l.discount.percent === '0' ? '' : l.discount.percent}
-                  disabled={disabled}
-                  suffix="%"
-                  aria-label={t('sales.line.discount')}
-                  error={err(i, 'discount')}
-                  onChange={(v) => set(i, { discount: { percent: v || '0', amount: '0' } })}
-                />
-                <div className="min-w-0">
+                <div className="flex flex-col gap-0.5">
+                  {label(t('sales.line.price'), true)}
+                  <MoneyInput bare value={l.unit_price} disabled={disabled} aria-label={t('sales.line.price')} onChange={(v) => set(i, { unit_price: v })} />
+                </div>
+                <div className="flex flex-col gap-0.5">
+                  {label(t('sales.line.discount'), true)}
+                  <QtyInput
+                    bare
+                    className="w-full"
+                    value={l.discount.percent === '0' ? '' : l.discount.percent}
+                    disabled={disabled}
+                    suffix="%"
+                    aria-label={t('sales.line.discount')}
+                    error={err(i, 'discount')}
+                    onChange={(v) => set(i, { discount: { percent: v || '0', amount: '0' } })}
+                  />
+                </div>
+                <div className="col-span-2 flex min-w-0 flex-col gap-0.5 @min-[660px]:col-span-1">
+                  {label(t('sales.line.tax'))}
                   <Combobox compact value={taxValue(l)} options={taxOptions(l)} disabled={disabled} error={err(i, 'tax_ids')} onChange={(v) => set(i, fromTaxValue(v ?? ''))} />
                 </div>
-                <p className="pt-2 pr-1 text-right font-mono text-[13px] font-medium whitespace-nowrap text-ink">
-                  {r ? formatIDR(lineAmount(r), { symbol: false }) : <span className="text-ink-faint">{formatIDR(roughLineAmount(l.qty, l.unit_price, l.discount), { symbol: false })}</span>}
-                </p>
+                <div className="col-span-2 flex flex-col gap-0.5 @min-[660px]:col-span-1">
+                  {label(t('sales.line.total'), true)}
+                  <p className="pt-2 pr-1 text-right font-mono text-[13px] font-medium whitespace-nowrap text-ink">
+                    {r ? formatIDR(lineAmount(r), { symbol: false }) : <span className="text-ink-faint">{formatIDR(roughLineAmount(l.qty, l.unit_price, l.discount), { symbol: false })}</span>}
+                  </p>
+                </div>
               </>
             )}
             <button
               type="button"
               disabled={disabled}
               aria-label={t('sales.line.remove')}
-              className="mt-1.5 flex size-6 items-center justify-center rounded-[6px] text-ink-faint hover:bg-raised hover:text-negative disabled:opacity-40"
+              className={cx('mt-1.5 flex size-6 items-center justify-center rounded-[6px] text-ink-faint hover:bg-raised hover:text-negative disabled:opacity-40', priced && 'absolute top-2 right-4 @min-[960px]:static')}
               onClick={() => onChange(lines.length === 1 ? [newLine()] : lines.filter((_, j) => j !== i))}
             >
               <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden>

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { useT } from '@notulen/i18n'
 import { Breadcrumb, Button, DateInput, PageContent, Select, Textarea, TextField, TopBar } from '@notulen/ui'
@@ -7,11 +7,16 @@ import { api, biz } from '../../../../../lib/api'
 import { today } from '../../../../../lib/dates'
 import { useWarehouseOptions } from '../../../../../lib/inventory'
 import { useSave } from '../../../../../lib/mutation'
+import { useUnsaved } from '../../../../../lib/unsaved'
+import { useCustomerOptions } from '../../../../../components/SalesShared'
 import { linesForApi, newLine, salesKeys, type Delivery, type EditorLine } from '../../../../../lib/sales'
 import type { Contact } from '../../../../../lib/contacts'
 import { ContactPicker } from '../../../../../components/create/ContactPicker'
 
-export const Route = createFileRoute('/b/$businessId/sales/deliveries/new')({ component: NewDelivery })
+export const Route = createFileRoute('/b/$businessId/sales/deliveries/new')({
+  validateSearch: (s: Record<string, unknown>): { contact_id?: string } => ({ contact_id: typeof s.contact_id === 'string' && s.contact_id ? s.contact_id : undefined }),
+  component: NewDelivery,
+})
 
 /** A delivery without an order. Deliveries from an order start on the order screen. */
 function NewDelivery() {
@@ -19,7 +24,8 @@ function NewDelivery() {
   const t = useT()
   const navigate = useNavigate()
   const warehouses = useWarehouseOptions(businessId)
-  const [contactId, setContactId] = useState<string | null>(null)
+  const given = Route.useSearch().contact_id
+  const [contactId, setContactId] = useState<string | null>(given ?? null)
   const [date, setDate] = useState(today())
   const [warehouseId, setWarehouseId] = useState<string | null>(null)
   const [reference, setReference] = useState('')
@@ -28,6 +34,7 @@ function NewDelivery() {
   const [carrier, setCarrier] = useState('')
   const [tracking, setTracking] = useState('')
   const [lines, setLines] = useState<EditorLine[]>([newLine()])
+  const unsaved = useUnsaved([contactId, date, warehouseId, reference, notes, address, carrier, tracking, lines])
   const save = useSave({
     mutationFn: (_: void, ctx) =>
       api.post<Delivery>(
@@ -47,15 +54,27 @@ function NewDelivery() {
       ),
     invalidate: () => [salesKeys.all(businessId), ['biz', businessId, 'inventory'], ['biz', businessId, 'ledger']],
     success: 'sales.delivery.created',
-    onSuccess: (d) => void navigate({ to: '/b/$businessId/sales/deliveries/$deliveryId', params: { businessId, deliveryId: d.id } }),
+    onSuccess: (d) => {
+      unsaved.markSaved()
+      void navigate({ to: '/b/$businessId/sales/deliveries/$deliveryId', params: { businessId, deliveryId: d.id } })
+    },
   })
   const fe = save.fieldErrors
   const pickCustomer = (id: string | null, c?: Contact) => {
     setContactId(id)
     if (c && !address) setAddress([c.shipping_address || c.billing_address, c.shipping_city || c.billing_city].filter(Boolean).join(', '))
   }
+  // A customer given by the page we came from fills the address like one picked by hand.
+  const prefill = useRef(given)
+  const customer = useCustomerOptions(businessId).byId.get(given ?? '')
+  useEffect(() => {
+    if (!customer || !prefill.current) return
+    prefill.current = undefined
+    if (contactId === customer.id) pickCustomer(customer.id, customer)
+  })
   return (
     <>
+      {unsaved.dialog}
       <TopBar
         title={
           <Breadcrumb

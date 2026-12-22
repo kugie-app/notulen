@@ -23,10 +23,10 @@ test('create a customer, an item and a unit from a new invoice', async ({ page }
   await expect(customer).toHaveValue('PT Pelanggan Baru')
 
   const item = page.getByPlaceholder(/Pilih barang/).first()
-  // The quantity box must stay in its column, clear of the item picker.
+  // The quantity box must stay clear of the item picker, beside or below it.
   const itemBox = (await item.boundingBox())!
   const qtyBox = (await page.getByLabel('Jumlah').boundingBox())!
-  expect(qtyBox.x).toBeGreaterThan(itemBox.x + itemBox.width)
+  expect(qtyBox.x > itemBox.x + itemBox.width || qtyBox.y >= itemBox.y + itemBox.height).toBe(true)
   await item.click()
   await item.fill('Semen 50kg')
   await page.keyboard.press('Enter')
@@ -46,7 +46,7 @@ test('create a customer, an item and a unit from a new invoice', async ({ page }
   // Focus is back on the picker, with its list closed.
   await expect(page.getByRole('option')).toHaveCount(0)
 
-  await page.getByRole('button', { name: 'Terbitkan' }).click()
+  await page.getByRole('button', { name: 'Terbitkan', exact: true }).click()
   await expect(page).toHaveURL(/invoices\/[0-9a-f-]{36}$/)
   await expect(page.getByText('Semen 50kg').first()).toBeVisible()
 })
