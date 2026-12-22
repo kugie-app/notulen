@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { formatDate, useLocale, useT } from '@notulen/i18n'
-import { formatIDR, HoverPreview, OpenArrow, toCents } from '@notulen/ui'
+import { FloatingCard, formatIDR, HoverPreview, OpenArrow, toCents } from '@notulen/ui'
 import { api, biz } from '../lib/api'
 import { can } from '../lib/grants'
 import { useSave } from '../lib/mutation'
@@ -35,6 +35,7 @@ export function ReceivablesAction({ businessId }: { businessId: string }) {
   const allowed = can(grants, 'sales')
   const [show, setShow] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const anchor = useRef<HTMLDivElement>(null)
   const list = useInvoices(businessId, {}, allowed && show)
   const rows = useMemo(() => topReceivables(list.data ?? []), [list.data])
   const [sent, setSent] = useState<Set<string>>(new Set())
@@ -55,12 +56,11 @@ export function ReceivablesAction({ businessId }: { businessId: string }) {
     timer.current = setTimeout(() => setShow(false), 200)
   }
   return (
-    <div className="relative" onMouseEnter={enter} onMouseLeave={leave}>
+    <div ref={anchor} className="relative" onMouseEnter={enter} onMouseLeave={leave}>
       <Link to="/b/$businessId/sales/invoices" params={{ businessId }} search={{ tab: 'unpaid' }} aria-label={t('common.open')}>
         <OpenArrow />
       </Link>
-      {show && (
-        <div className="absolute top-8 right-0 z-30">
+      <FloatingCard anchor={anchor} open={show} align="end" interactive onMouseEnter={enter} onMouseLeave={leave}>
           <HoverPreview caret="none" title={t('sales.dash.receivables')} summary={rows.length ? t('sales.dash.receivablesHint') : undefined}>
             {list.isPending ? (
               <p className="py-2 text-[13px] text-ink-faint">{t('common.loading')}</p>
@@ -93,8 +93,7 @@ export function ReceivablesAction({ businessId }: { businessId: string }) {
               ))
             )}
           </HoverPreview>
-        </div>
-      )}
+      </FloatingCard>
     </div>
   )
 }

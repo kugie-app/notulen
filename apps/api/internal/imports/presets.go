@@ -181,7 +181,9 @@ var generic = map[string]Spec{
 		"taxpayer_name": a("taxpayer name", "nama wajib pajak", "nama npwp"), "nitku": a("nitku", "id tku"),
 		"payment_terms": a("payment terms", "terms", "termin", "syarat pembayaran"), "opening_balance": a("opening balance", "saldo awal"),
 		"opening_date": a("opening date", "tanggal saldo awal"), "opening_number": a("opening invoice", "no faktur saldo awal"),
-		"notes": a("notes", "catatan", "keterangan")}},
+		"country":    a("country", "country code", "billing country", "negara", "kode negara"),
+		"is_foreign": a("is foreign", "foreign", "luar negeri", "kontak luar negeri"),
+		"notes":      a("notes", "catatan", "keterangan")}},
 	EntItem: {Layout: LayoutFlat, Header: map[string][]string{
 		"code": a("code", "item code", "sku", "kode", "kode produk", "kode barang"), "name": a("name", "item name", "product name", "nama", "nama produk", "nama barang"),
 		"type": a("type", "item type", "product type", "jenis", "tipe produk", "jenis barang"), "category": a("category", "kategori", "kategori produk"),

@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { formatDate, useLocale, useT } from '@notulen/i18n'
 import { Button, Checkbox, ContactRow, EmptyState, formatIDR, PageContent, PageSpinner, SearchField, SegmentedControl, TopBar } from '@notulen/ui'
 import { ContactDrawer } from '../../../../components/ContactDrawer'
@@ -11,15 +11,17 @@ import { useBusiness } from '../../../../lib/queries'
 const TABS: ContactTab[] = ['all', 'customer', 'supplier', 'both', 'employee']
 
 export const Route = createFileRoute('/b/$businessId/contacts/')({
-  validateSearch: (s: Record<string, unknown>): { tab?: ContactTab } => ({
+  validateSearch: (s: Record<string, unknown>): { tab?: ContactTab; new?: boolean } => ({
     tab: typeof s.tab === 'string' && (TABS as string[]).includes(s.tab) ? (s.tab as ContactTab) : undefined,
+    new: s.new === true || s.new === 'true' ? true : undefined,
   }),
   component: ContactsPage,
 })
 
 function ContactsPage() {
   const { businessId } = Route.useParams()
-  const tab = Route.useSearch().tab ?? 'all'
+  const search = Route.useSearch()
+  const tab = search.tab ?? 'all'
   const t = useT()
   const { locale } = useLocale()
   const navigate = useNavigate({ from: Route.fullPath })
@@ -27,7 +29,14 @@ function ContactsPage() {
   const [query, setQuery] = useState('')
   const [archived, setArchived] = useState(false)
   const [foreignOnly, setForeignOnly] = useState(false)
-  const [creating, setCreating] = useState(false)
+  const [creating, setCreating] = useState(Boolean(search.new))
+  // Opened from the command palette with ?new=true: show the form once.
+  useEffect(() => {
+    if (search.new) {
+      setCreating(true)
+      void navigate({ search: (s) => ({ ...s, new: undefined }), replace: true })
+    }
+  }, [search.new, navigate])
   const { data, isPending, error } = useContactList(businessId, { q: query, archived })
   const showMoney = can(grants, 'ledger')
 

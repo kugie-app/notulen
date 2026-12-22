@@ -15,6 +15,7 @@ import { salesId } from './modules/sales'
 import { vatId } from './modules/vat'
 import { dataioId } from './modules/dataio'
 import { oauthId } from './modules/oauth'
+import { paletteId } from './modules/palette'
 
 export const id = {
   ...contactsId,
@@ -31,6 +32,7 @@ export const id = {
   ...vatId,
   ...dataioId,
   ...oauthId,
+  ...paletteId,
   "common.save": "Simpan",
   "common.cancel": "Batal",
   "common.close": "Tutup",
@@ -403,6 +405,9 @@ export const id = {
   "opening.date": "Tanggal saldo awal",
   "opening.date.help": "Biasanya akhir bulan sebelum mulai.",
   "opening.toEquity": "Ke ekuitas saldo awal",
+  "opening.documents": "Faktur dan tagihan saldo awal",
+  "opening.documents.help": "Piutang pelanggan dan utang pemasok per dokumen, jadi bisa dilunasi dan tampil di umur piutang. Disimpan apa adanya bersama saldo awal.",
+  "opening.documents.balance": "Sisa {amount}",
   "opening.saved": "Saldo awal tersimpan",
   "periods.subtitle": "Kunci periode yang sudah dilaporkan dan tutup buku di akhir tahun.",
   "periods.lock.title": "Tanggal kunci",
@@ -457,6 +462,20 @@ export const id = {
   "settings.invoice.payment": "Cara pembayaran",
   "settings.invoice.payment.help": "Contoh: nomor rekening tujuan transfer.",
   "settings.invoice.footer": "Catatan kaki",
+  "settings.logo": "Logo",
+  "settings.logo.help": "PNG atau JPG, paling besar 1 MB. Tampil di faktur, PDF dan halaman faktur publik.",
+  "settings.logo.upload": "Unggah logo",
+  "settings.logo.replace": "Ganti logo",
+  "settings.logo.remove": "Hapus",
+  "settings.logo.drop": "Lepas gambar di sini",
+  "settings.logo.saved": "Logo disimpan",
+  "settings.logo.removed": "Logo dihapus",
+  "settings.invoice.showLogo.none": "Belum ada logo. Unggah di Profil usaha.",
+  "error.not_png_or_jpeg": "Pilih gambar PNG atau JPG.",
+  "error.bad_dimensions": "Ukuran gambar harus 16 sampai 4000 piksel per sisi.",
+  "error.too_large_or_missing": "Pilih gambar paling besar 1 MB.",
+  "error.number_taken": "Nomor ini sudah dipakai.",
+  "error.opening_document_paid": "Dokumen saldo awal ini sudah dibayar; batalkan pembayarannya dulu.",
   "settings.invoice.showLogo": "Tampilkan logo di faktur",
   "settings.invoice.hideBranding": "Sembunyikan tulisan \"Dibuat dengan Notulen\"",
   "settings.invoice.hideBranding.help": "Faktur hanya membawa merek usaha Anda.",

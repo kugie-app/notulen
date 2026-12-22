@@ -1,6 +1,7 @@
 package ledger_test
 
 import (
+	"strings"
 	"context"
 	"encoding/json"
 	"errors"
@@ -96,7 +97,8 @@ func TestLedgerMCPWriteTools(t *testing.T) {
 		t.Fatalf("restored: %+v", upd)
 	}
 
-	// Opening balances: the difference goes to Opening Balance Equity.
+	// Opening balances: the difference goes to Opening Balance Equity; the
+	// customer's receivable becomes an open opening invoice, not a line.
 	var custID string
 	if err := pool.QueryRow(ctx, `INSERT INTO contacts (business_id, code, name, is_customer) VALUES ($1, 'C-0001', 'Pelanggan', true) RETURNING id`, biz.ID).Scan(&custID); err != nil {
 		t.Fatal(err)
@@ -107,6 +109,9 @@ func TestLedgerMCPWriteTools(t *testing.T) {
 		Lines   []struct {
 			AccountCode string `json:"account_code"`
 		}
+		Documents []struct {
+			Kind, Amount string
+		}
 	}
 	must("set_opening_balances", map[string]any{"date": "2026-11-30", "lines": []map[string]any{
 		{"account_code": "1-1001", "debit": "10000000"},
@@ -114,8 +119,11 @@ func TestLedgerMCPWriteTools(t *testing.T) {
 		{"account_code": "1-1200", "debit": "2000000", "contact_id": custID},
 		{"account_code": "2-1000", "credit": "1500000"},
 	}}, &ob)
-	if ob.EntryID == "" || ob.Date != "2026-11-30" || len(ob.Lines) != 5 {
+	if ob.EntryID == "" || ob.Date != "2026-11-30" || len(ob.Lines) != 4 {
 		t.Fatalf("opening: %+v", ob)
+	}
+	if len(ob.Documents) != 1 || ob.Documents[0].Kind != "invoice" || ob.Documents[0].Amount != "2000000" {
+		t.Fatalf("opening documents: %+v", ob.Documents)
 	}
 	cash := testutil.Account(t, pool, biz.ID, "1-1001")
 	ar := testutil.Account(t, pool, biz.ID, "1-1200")
@@ -200,6 +208,36 @@ func TestLedgerMCPWriteTools(t *testing.T) {
 	}
 	if n != 6 { // create, 3 updates, 2 opening balances
 		t.Fatalf("audit rows %d", n)
+	}
+
+	// Batch: a header and its child in reverse order; all or nothing.
+	var batch struct {
+		Created  int
+		Accounts []struct{ ID, Code string }
+	}
+	must("create_accounts", map[string]any{"accounts": []map[string]any{
+		{"code": "6-5001", "name": "AWS", "category": "expense", "parent_code": "6-5000"},
+		{"code": "6-5000", "name": "Biaya Cloud", "category": "expense", "is_header": true},
+	}}, &batch)
+	if batch.Created != 2 || batch.Accounts[0].Code != "6-5001" || batch.Accounts[1].Code != "6-5000" {
+		t.Fatalf("batch %+v", batch)
+	}
+	err = call(ctx, "create_accounts", map[string]any{"accounts": []map[string]any{
+		{"code": "6-5002", "name": "OpenAI", "category": "expense", "parent_code": "6-5000"},
+		{"code": "6-5003", "name": "", "category": "expense"},
+	}}, nil)
+	if !errors.As(err, &he) || len(he.Fields) == 0 {
+		t.Fatalf("want field error, got %v", err)
+	}
+	for k := range he.Fields {
+		if !strings.HasPrefix(k, "accounts.1.") {
+			t.Fatalf("field %s", k)
+		}
+	}
+	var batchN int
+	_ = pool.QueryRow(ctx, `SELECT count(*) FROM accounts WHERE business_id = $1 AND code = '6-5002'`, biz.ID).Scan(&batchN)
+	if batchN != 0 {
+		t.Fatal("batch was not all or nothing")
 	}
 }
 

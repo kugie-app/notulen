@@ -473,10 +473,10 @@ func Queue(ctx context.Context, q dbx.Querier, id uuid.UUID, opts *Options) (Imp
 		return imp, httpjson.Conflict("file_has_errors", fmt.Sprintf("%d rows cannot be read; fix the file or commit with skip_invalid", len(issues)))
 	}
 	optJSON, _ := json.Marshal(imp.Options)
-	if _, err := q.Exec(ctx, `UPDATE imports SET status = 'queued', options = $2, error = '', updated_at = now() WHERE id = $1`, id, optJSON); err != nil {
+	if _, err := q.Exec(ctx, `UPDATE imports SET status = 'queued', options = $2, error = '', summary = '{}'::jsonb, updated_at = now() WHERE id = $1`, id, optJSON); err != nil {
 		return imp, err
 	}
-	imp.Status = "queued"
+	imp.Status, imp.Summary = "queued", Summary{}
 	return imp, audit.Record(ctx, q, audit.Entry{Action: "commit", Entity: "import", EntityID: id, Summary: "Jalankan impor " + strings.Join(imp.Files, ", ")})
 }
 

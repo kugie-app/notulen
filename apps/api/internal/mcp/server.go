@@ -118,7 +118,7 @@ func (o *OAuth) toolHandler(t app.MCPTool, b tenancy.Business) sdk.ToolHandler {
 		if t.Module != "" && !b.Can(t.Module, t.Action) {
 			return toolError(httpjson.ErrForbidden), nil
 		}
-		if t.Write && !plans.For(o.d.Cfg, b).MCPWrite {
+		if t.Write && !t.Free && !plans.For(o.d.Cfg, b).MCPWrite {
 			return toolError(plans.ErrMCPWrite), nil
 		}
 		var args json.RawMessage

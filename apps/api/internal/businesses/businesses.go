@@ -3,6 +3,7 @@
 package businesses
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -20,8 +21,8 @@ import (
 	"github.com/kugie-app/notulen/apps/api/internal/app"
 	"github.com/kugie-app/notulen/apps/api/internal/audit"
 	"github.com/kugie-app/notulen/apps/api/internal/auth"
-	"github.com/kugie-app/notulen/apps/api/internal/db/sqlc"
 	"github.com/kugie-app/notulen/apps/api/internal/datex"
+	"github.com/kugie-app/notulen/apps/api/internal/db/sqlc"
 	"github.com/kugie-app/notulen/apps/api/internal/dbx"
 	"github.com/kugie-app/notulen/apps/api/internal/email"
 	"github.com/kugie-app/notulen/apps/api/internal/httpjson"
@@ -56,6 +57,9 @@ func Mount(r chi.Router, d *app.Deps) {
 	h := &handlers{d}
 	r.Method("GET", "/", httpjson.Handler(h.get))
 	r.With(tenancy.Require(tenancy.ModSettings, tenancy.Edit)).Method("PATCH", "/", httpjson.Handler(h.updateProfile))
+	r.With(tenancy.Require(tenancy.ModSettings, tenancy.Edit)).Method("PUT", "/logo", httpjson.Handler(h.putLogo))
+	r.With(tenancy.Require(tenancy.ModSettings, tenancy.Edit)).Method("POST", "/logo", httpjson.Handler(h.putLogo))
+	r.With(tenancy.Require(tenancy.ModSettings, tenancy.Edit)).Method("DELETE", "/logo", httpjson.Handler(h.deleteLogo))
 	r.With(tenancy.Require(tenancy.ModSettings, tenancy.Edit)).Method("PUT", "/invoice-settings", httpjson.Handler(h.updateInvoiceSettings))
 	r.With(tenancy.Require(tenancy.ModSettings, tenancy.Edit)).Method("PUT", "/branding", httpjson.Handler(h.updateBranding))
 	r.With(tenancy.Require(tenancy.ModLedger, tenancy.Edit)).Method("PUT", "/lock-date", httpjson.Handler(h.setLockDate))
@@ -84,12 +88,13 @@ func Mount(r chi.Router, d *app.Deps) {
 // Profile is the business as the web app sees it.
 type Profile struct {
 	sqlc.Business
-	Role         string                  `json:"role"`
-	Grants       tenancy.Grants          `json:"grants"`
-	IsPro        bool                    `json:"is_pro"`
-	StorageLimit int64                   `json:"storage_limit_bytes"`
-	Limits       plans.Limits            `json:"limits"`
-	InvoiceSettings json.RawMessage      `json:"invoice_settings"`
+	Role            string          `json:"role"`
+	Grants          tenancy.Grants  `json:"grants"`
+	IsPro           bool            `json:"is_pro"`
+	StorageLimit    int64           `json:"storage_limit_bytes"`
+	Limits          plans.Limits    `json:"limits"`
+	InvoiceSettings json.RawMessage `json:"invoice_settings"`
+	LogoURL         string          `json:"logo_url,omitempty"`
 }
 
 func (h *handlers) profile(r *http.Request) (Profile, error) {
@@ -99,7 +104,8 @@ func (h *handlers) profile(r *http.Request) (Profile, error) {
 		return Profile{}, err
 	}
 	lim := plans.For(h.d.Cfg, b)
-	return Profile{Business: row, Role: b.Role, Grants: b.Grants, IsPro: lim.Plan == plans.Pro, StorageLimit: lim.StorageBytes, Limits: lim, InvoiceSettings: row.InvoiceSettings}, nil
+	return Profile{Business: row, Role: b.Role, Grants: b.Grants, IsPro: lim.Plan == plans.Pro, StorageLimit: lim.StorageBytes, Limits: lim, InvoiceSettings: row.InvoiceSettings,
+		LogoURL: LogoURL(r.Context(), h.d, row.LogoKey)}, nil
 }
 
 func (h *handlers) get(w http.ResponseWriter, r *http.Request) error {
@@ -138,24 +144,34 @@ func (h *handlers) create(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-func (h *handlers) updateProfile(w http.ResponseWriter, r *http.Request) error {
-	var req struct {
-		Name            string     `json:"name"`
-		LegalName       string     `json:"legal_name"`
-		NPWP            string     `json:"npwp"`
-		NITKU           string     `json:"nitku"`
-		IsPKP           bool       `json:"is_pkp"`
-		PKPSince        datex.Date `json:"pkp_since"`
-		Address         string     `json:"address"`
-		City            string     `json:"city"`
-		Phone           string     `json:"phone"`
-		Email           string     `json:"email"`
-		FiscalYearStart int16      `json:"fiscal_year_start"`
-		Locale          string     `json:"locale"`
+// ProfileInput is the editable business profile (PATCH / replaces it whole).
+type ProfileInput struct {
+	Name            string     `json:"name"`
+	LegalName       string     `json:"legal_name"`
+	NPWP            string     `json:"npwp"`
+	NITKU           string     `json:"nitku"`
+	IsPKP           bool       `json:"is_pkp"`
+	PKPSince        datex.Date `json:"pkp_since"`
+	Address         string     `json:"address"`
+	City            string     `json:"city"`
+	Phone           string     `json:"phone"`
+	Email           string     `json:"email"`
+	FiscalYearStart int16      `json:"fiscal_year_start"`
+	Locale          string     `json:"locale"`
+}
+
+// ProfileOf is the current profile of a business, to patch.
+func ProfileOf(biz sqlc.Business) ProfileInput {
+	in := ProfileInput{Name: biz.Name, LegalName: biz.LegalName, NPWP: biz.Npwp, NITKU: biz.Nitku, IsPKP: biz.IsPkp,
+		Address: biz.Address, City: biz.City, Phone: biz.Phone, Email: biz.Email, FiscalYearStart: biz.FiscalYearStart, Locale: biz.Locale}
+	if biz.PkpSince != nil {
+		in.PKPSince = datex.Of(*biz.PkpSince)
 	}
-	if err := httpjson.Decode(r, &req); err != nil {
-		return err
-	}
+	return in
+}
+
+// UpdateProfile validates and saves the profile of the business in ctx.
+func UpdateProfile(ctx context.Context, q dbx.Querier, req ProfileInput) error {
 	fields := map[string]string{}
 	if strings.TrimSpace(req.Name) == "" {
 		fields["name"] = "required"
@@ -177,21 +193,33 @@ func (h *handlers) updateProfile(w http.ResponseWriter, r *http.Request) error {
 	if req.FiscalYearStart == 0 {
 		req.FiscalYearStart = 1
 	}
+	if req.FiscalYearStart < 1 || req.FiscalYearStart > 12 {
+		fields["fiscal_year_start"] = "invalid_month"
+	}
+	if e := strings.TrimSpace(req.Email); e != "" && !strings.Contains(e, "@") {
+		fields["email"] = "invalid_email"
+	}
 	if len(fields) > 0 {
 		return httpjson.Invalid(fields)
 	}
-	b := tenancy.From(r.Context())
-	err := dbx.WithTx(r.Context(), h.d.Pool, func(tx pgx.Tx) error {
-		_, err := sqlc.New(tx).UpdateBusinessProfile(r.Context(), sqlc.UpdateBusinessProfileParams{
-			ID: b.ID, Name: strings.TrimSpace(req.Name), LegalName: req.LegalName, Npwp: npwp, Nitku: nitku,
-			IsPkp: req.IsPKP, PkpSince: req.PKPSince.Ptr(), Address: req.Address, City: req.City, Phone: req.Phone,
-			Email: req.Email, FiscalYearStart: req.FiscalYearStart, Locale: localeOr(req.Locale),
-		})
-		if err != nil {
-			return err
-		}
-		return audit.Record(r.Context(), tx, audit.Entry{Action: "update", Entity: "business", EntityID: b.ID, Summary: "business profile"})
+	b := tenancy.From(ctx)
+	_, err := sqlc.New(q).UpdateBusinessProfile(ctx, sqlc.UpdateBusinessProfileParams{
+		ID: b.ID, Name: strings.TrimSpace(req.Name), LegalName: strings.TrimSpace(req.LegalName), Npwp: npwp, Nitku: nitku,
+		IsPkp: req.IsPKP, PkpSince: req.PKPSince.Ptr(), Address: strings.TrimSpace(req.Address), City: strings.TrimSpace(req.City),
+		Phone: strings.TrimSpace(req.Phone), Email: strings.TrimSpace(req.Email), FiscalYearStart: req.FiscalYearStart, Locale: localeOr(req.Locale),
 	})
+	if err != nil {
+		return err
+	}
+	return audit.Record(ctx, q, audit.Entry{Action: "update", Entity: "business", EntityID: b.ID, Summary: "business profile"})
+}
+
+func (h *handlers) updateProfile(w http.ResponseWriter, r *http.Request) error {
+	var req ProfileInput
+	if err := httpjson.Decode(r, &req); err != nil {
+		return err
+	}
+	err := dbx.WithTx(r.Context(), h.d.Pool, func(tx pgx.Tx) error { return UpdateProfile(r.Context(), tx, req) })
 	if err != nil {
 		return err
 	}

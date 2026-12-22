@@ -68,6 +68,8 @@ export interface BusinessProfile {
   phone: string
   email: string
   logo_key: string
+  /** Short-lived link to the logo image, when there is one. */
+  logo_url?: string
   base_currency: string
   fiscal_year_start: number
   locale: string
@@ -275,6 +277,21 @@ export interface OpeningBalances {
   date: string | null
   entry_id?: string
   lines: JournalLine[]
+  /** Customer receivables and supplier payables kept as open invoices and bills. */
+  documents?: OpeningDocument[]
+}
+
+export interface OpeningDocument {
+  kind: 'invoice' | 'bill'
+  id: string
+  number: string
+  date: string
+  due_date: string
+  account_id: string
+  contact_id: string
+  contact_name: string
+  amount: string
+  balance: string
 }
 
 export interface YearClose {

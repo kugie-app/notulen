@@ -102,11 +102,23 @@ func parseBool(s string) (bool, error) {
 }
 
 var numericDate = regexp.MustCompile(`^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$`)
+var isoDate = regexp.MustCompile(`^\d{4}[-/]\d{1,2}[-/]\d{1,2}([ T].*)?$`)
 
 // dateOrder guesses whether numeric dates are day-first or month-first: a
-// first part above 12 means dmy, a second part above 12 means mdy. With no
+// first part above 12 means dmy, a second part above 12 means mdy. When every
+// date is year-first (ISO) it returns "ymd", which needs no guess. With no
 // evidence it returns def.
 func dateOrder(values []string, def string) string {
+	iso, seen := true, false
+	for _, v := range values {
+		if v = strings.TrimSpace(v); v != "" {
+			seen = true
+			iso = iso && isoDate.MatchString(v)
+		}
+	}
+	if seen && iso {
+		return "ymd"
+	}
 	for _, v := range values {
 		m := numericDate.FindStringSubmatch(strings.TrimSpace(v))
 		if m == nil {

@@ -2,6 +2,7 @@ package sales
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"time"
 
@@ -30,7 +31,8 @@ func init() {
 	app.RegisterMCPTool(app.MCPToolOf(read("ar_ageing",
 		"Accounts receivable ageing as of a date: open balance per customer in buckets current, 1-30, 31-60, 61-90 and over 90 days past due."), mcpAgeing))
 	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "create_invoice", Module: tenancy.ModSales, Action: tenancy.Create, Write: true,
-		Description: "Create and post a sales invoice. Lines take an item (id or code) or a description, qty, unit_price and optional tax codes (e.g. PPN12). " +
+		Description: "Create and post a sales invoice. Lines take an item (id or code) or a description, qty, unit_price, optional tax codes (e.g. PPN12) and optionally the account to credit (account_id or account_code; default the item's income account). " +
+			"number keeps a number from the previous system. For an opening receivable, prefer set_opening_balances with contact_id; or credit the opening balance equity account here with no tax. " +
 			"Transaction code, tax-inclusive prices and payment terms default from the customer; code 04 applies DPP nilai lain 11/12 automatically. Needs Notulen Pro."}, mcpCreateInvoice))
 	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "record_payment", Module: tenancy.ModSales, Action: tenancy.Create, Write: true,
 		Description: "Record a customer payment against one invoice, optionally with PPh withheld by the customer (kind PPH23, PPH4_2 or PPH22) and bank charges. " +
@@ -44,7 +46,8 @@ func init() {
 	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "create_customer_deposit", Module: tenancy.ModSales, Action: tenancy.Create, Write: true,
 		Description: "Record a customer down payment (uang muka penjualan): money received from a customer before invoicing, or client funds held. " +
 			"Debits the cash/bank account and credits the customer down payment liability (mapping sales_deposit) for that customer. " +
-			"Apply it to the customer's invoices later with apply_customer_deposit. Needs Notulen Pro."}, mcpCreateDeposit))
+			"Apply it to the customer's invoices later with apply_customer_deposit. All customers share that one liability account; the split per customer lives on the deposits. " +
+			"It needs money arriving in a bank account on a date: for funds already held at the opening date, use set_opening_balances on the liability account instead. Needs Notulen Pro."}, mcpCreateDeposit))
 	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "apply_customer_deposit", Module: tenancy.ModSales, Action: tenancy.Create, Write: true,
 		Description: "Apply a customer down payment (deposit) to a posted invoice of the same customer: debits the customer down payment liability " +
 			"and credits accounts receivable, reducing the invoice balance. amount defaults to the smaller of the invoice balance and the deposit's unused balance. Needs Notulen Pro."}, mcpApplyDeposit))
@@ -151,10 +154,13 @@ type mcpLineIn struct {
 	UnitPrice   string   `json:"unit_price" jsonschema:"Price per unit in IDR, decimal string"`
 	Discount    string   `json:"discount_percent,omitempty" jsonschema:"Line discount percent"`
 	TaxCodes    []string `json:"tax_codes,omitempty" jsonschema:"Tax codes from the tax master, e.g. PPN12; omit to use the item's default tax"`
+	AccountID   string   `json:"account_id,omitempty" jsonschema:"Account to credit instead of the item's income account (e.g. opening balance equity for an opening invoice)"`
+	AccountCode string   `json:"account_code,omitempty" jsonschema:"Account code instead of account_id, e.g. 4-1000"`
 }
 
 type mcpCreateIn struct {
 	CustomerID       string      `json:"customer_id" jsonschema:"Contact id of the customer"`
+	Number           string      `json:"number,omitempty" jsonschema:"Invoice number to keep (e.g. from the previous system); must be unused. Default: the next Notulen number"`
 	Date             string      `json:"date,omitempty" jsonschema:"Invoice date YYYY-MM-DD; default today"`
 	DueDate          string      `json:"due_date,omitempty" jsonschema:"Due date; default from the customer's payment terms"`
 	TransactionCode  string      `json:"transaction_code,omitempty" jsonschema:"Coretax code 01-10; default from the customer"`
@@ -191,40 +197,54 @@ func mcpCreateInvoice(ctx context.Context, d *app.Deps, in mcpCreateIn) (*Invoic
 	}
 	b := tenancy.From(ctx)
 	inv := &Invoice{Doc: Doc{Date: datex.Of(date), ContactID: cid, TransactionCode: in.TransactionCode, PricesIncludeTax: in.PricesIncludeTax,
-		Reference: in.Reference, Notes: in.Notes}, DueDate: datex.Date{Time: due}, Draft: in.Draft}
+		Reference: in.Reference, Notes: in.Notes, Number: in.Number}, DueDate: datex.Date{Time: due}, Draft: in.Draft}
 	err = dbx.WithTx(ctx, d.Pool, func(tx pgx.Tx) error {
 		for i, l := range in.Lines {
 			var line Line
-			if line.Qty, err = parseAmount("lines.qty", l.Qty); err != nil {
+			if line.Qty, err = parseAmount(lineField(i, "qty"), l.Qty); err != nil {
 				return err
 			}
-			if line.UnitPrice, err = parseAmount("lines.unit_price", l.UnitPrice); err != nil {
+			if line.UnitPrice, err = parseAmount(lineField(i, "unit_price"), l.UnitPrice); err != nil {
 				return err
 			}
-			if line.Discount.Percent, err = parseAmount("lines.discount_percent", l.Discount); err != nil {
+			if line.Discount.Percent, err = parseAmount(lineField(i, "discount_percent"), l.Discount); err != nil {
 				return err
 			}
 			line.Description = l.Description
-			if v, err := uuid.Parse(l.ItemID); err == nil {
-				line.ItemID = &v
-			} else if l.ItemCode != "" {
+			if l.ItemID != "" || l.ItemCode != "" {
 				var id uuid.UUID
-				if err := tx.QueryRow(ctx, `SELECT id FROM items WHERE business_id = $1 AND code = $2`, b.ID, l.ItemCode).Scan(&id); err != nil {
-					return httpjson.Invalid(map[string]string{"lines.item_code": "not_found"})
+				if err := tx.QueryRow(ctx, `SELECT id FROM items WHERE business_id = $1 AND (id::text = $2 OR ($2 = '' AND code = $3))`,
+					b.ID, l.ItemID, l.ItemCode).Scan(&id); err != nil {
+					f := "item_code"
+					if l.ItemID != "" {
+						f = "item_id"
+					}
+					return httpjson.Invalid(map[string]string{lineField(i, f): "not_found"})
 				}
 				line.ItemID = &id
+			}
+			if l.AccountID != "" || l.AccountCode != "" {
+				var id uuid.UUID
+				if err := tx.QueryRow(ctx, `SELECT id FROM accounts WHERE business_id = $1 AND NOT is_archived AND (id::text = $2 OR ($2 = '' AND code = $3))`,
+					b.ID, l.AccountID, l.AccountCode).Scan(&id); err != nil {
+					f := "account_code"
+					if l.AccountID != "" {
+						f = "account_id"
+					}
+					return httpjson.Invalid(map[string]string{lineField(i, f): "not_found"})
+				}
+				line.AccountID = &id
 			}
 			if l.TaxCodes != nil {
 				line.TaxIDs = []uuid.UUID{}
 				for _, code := range l.TaxCodes {
 					var id uuid.UUID
 					if err := tx.QueryRow(ctx, `SELECT id FROM taxes WHERE business_id = $1 AND code = $2`, b.ID, code).Scan(&id); err != nil {
-						return httpjson.Invalid(map[string]string{"lines.tax_codes": "not_found"})
+						return httpjson.Invalid(map[string]string{lineField(i, "tax_codes"): "not_found"})
 					}
 					line.TaxIDs = append(line.TaxIDs, id)
 				}
 			}
-			_ = i
 			inv.Lines = append(inv.Lines, line)
 		}
 		if err := SaveInvoice(ctx, tx, inv); err != nil {
@@ -475,3 +495,6 @@ func mcpVoidDeposit(ctx context.Context, d *app.Deps, in mcpDocRef) (*Deposit, e
 	}
 	return GetDeposit(ctx, d.Pool, id)
 }
+
+// lineField names a field of line i, as the HTTP handlers do: lines.0.qty.
+func lineField(i int, f string) string { return "lines." + strconv.Itoa(i) + "." + f }

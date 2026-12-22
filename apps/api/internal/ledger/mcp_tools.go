@@ -11,6 +11,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kugie-app/notulen/apps/api/internal/app"
+	"github.com/kugie-app/notulen/apps/api/internal/datex"
 	"github.com/kugie-app/notulen/apps/api/internal/db/sqlc"
 	"github.com/kugie-app/notulen/apps/api/internal/dbx"
 	"github.com/kugie-app/notulen/apps/api/internal/httpjson"
@@ -42,10 +43,12 @@ func init() {
 		Description: "Reverse a manual journal entry by posting its mirror image, dated like the original unless a date is given. Needs Notulen Pro."}, mcpReverseJournal))
 	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "create_account", Module: tenancy.ModLedger, Action: tenancy.Create, Write: true,
 		Description: "Add an account to the chart of accounts. code, name and category are required; the category cannot be changed later. Give a parent (id or code) to place it under a header account. Bank fields are for cash_bank accounts. Needs Notulen Pro."}, mcpCreateAccount))
+	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "create_accounts", Module: tenancy.ModLedger, Action: tenancy.Create, Write: true,
+		Description: "Add up to 200 accounts in one call, each with the same fields as create_account. A parent_code may name another account in the same call; parents are created first. All or nothing: if any account is invalid, none is created and the error names it (accounts.3.code). Needs Notulen Pro."}, mcpCreateAccounts))
 	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "update_account", Module: tenancy.ModLedger, Action: tenancy.Edit, Write: true,
 		Description: "Change an account found by id or code. Only the fields given change; every other field keeps its value. The category cannot change; use new_code to rename the code. Set is_archived true to archive the account (it can no longer be used in new entries; history is kept) or false to restore it. Needs Notulen Pro."}, mcpUpdateAccount))
 	app.RegisterMCPTool(app.MCPToolOf(app.MCPTool{Name: "set_opening_balances", Module: tenancy.ModLedger, Action: tenancy.Edit, Write: true,
-		Description: "Set the opening balances as of a date. This REPLACES the whole set: the previous opening balance entry (if any) is reversed and one new entry with exactly the lines given is posted, so include every account that has an opening balance, not just the changed ones. Each line has an account (id or code) and a debit or a credit; put contact_id on receivable and payable lines. Any debit/credit difference goes to Opening Balance Equity. The date must be after the lock date. Needs Notulen Pro."}, mcpSetOpeningBalances))
+		Description: "Set the opening balances as of a date. This REPLACES the whole set: the previous opening balance entry (if any) is reversed and one new entry with exactly the lines given is posted, so include every account that has an opening balance, not just the changed ones. Each line has an account (id or code) and a debit or a credit. Customer receivables and supplier payables: give one line per unpaid invoice or bill, with contact_id, and optionally number, date and due_date; each becomes an open opening invoice or bill (so ar_ageing and ap_ageing show it and record_payment can settle it) instead of a journal line. The earlier opening invoices and bills are part of the set: one given again unchanged (same contact, number, amount and dates) is kept as it is, one left out is voided (refused if it was already paid). The response lists them under documents. Any debit/credit difference goes to Opening Balance Equity. Year-to-date income and expenses put here all land on the opening date, so a monthly P&L for that year shows them in one month. The date must be after the lock date. Needs Notulen Pro."}, mcpSetOpeningBalances))
 }
 
 type mcpAsOf struct {
@@ -498,6 +501,60 @@ func mcpCreateAccount(ctx context.Context, d *app.Deps, in mcpCreateAccountIn) (
 	return a, err
 }
 
+type mcpCreateAccountsIn struct {
+	Accounts []mcpCreateAccountIn `json:"accounts" jsonschema:"1 to 200 accounts"`
+}
+
+func mcpCreateAccounts(ctx context.Context, d *app.Deps, in mcpCreateAccountsIn) (map[string]any, error) {
+	if len(in.Accounts) == 0 || len(in.Accounts) > 200 {
+		return nil, httpjson.Invalid(map[string]string{"accounts": "1_to_200"})
+	}
+	// Parents named in the batch go first; a cycle is left in input order
+	// and fails on the parent lookup.
+	inBatch := map[string]int{}
+	for i, a := range in.Accounts {
+		inBatch[strings.TrimSpace(a.Code)] = i
+	}
+	order, placed := make([]int, 0, len(in.Accounts)), map[int]bool{}
+	var place func(i int, depth int)
+	place = func(i, depth int) {
+		if placed[i] || depth > len(in.Accounts) {
+			return
+		}
+		if p := in.Accounts[i].ParentCode; p != nil {
+			if j, ok := inBatch[strings.TrimSpace(*p)]; ok && j != i {
+				place(j, depth+1)
+			}
+		}
+		if !placed[i] {
+			placed[i] = true
+			order = append(order, i)
+		}
+	}
+	for i := range in.Accounts {
+		place(i, 0)
+	}
+	out := make([]sqlc.Account, len(in.Accounts))
+	err := dbx.WithTx(ctx, d.Pool, func(tx pgx.Tx) error {
+		for _, i := range order {
+			x := in.Accounts[i]
+			req := AccountRequest{Code: x.Code, Category: strings.TrimSpace(x.Category)}
+			err := x.apply(ctx, tx, &req)
+			if err == nil {
+				out[i], err = CreateAccount(ctx, tx, req)
+			}
+			if err != nil {
+				return httpjson.Prefix(err, "accounts."+itoa(i)+".")
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"created": len(out), "accounts": out}, nil
+}
+
 type mcpUpdateAccountIn struct {
 	ID         string  `json:"id,omitempty" jsonschema:"Account id; or give code"`
 	Code       string  `json:"code,omitempty" jsonschema:"Current account code, to find the account"`
@@ -534,7 +591,10 @@ type mcpOpeningLine struct {
 	AccountCode string `json:"account_code,omitempty" jsonschema:"Account code, e.g. 1-1001"`
 	Debit       string `json:"debit,omitempty" jsonschema:"Debit balance as a decimal string"`
 	Credit      string `json:"credit,omitempty" jsonschema:"Credit balance as a decimal string"`
-	ContactID   string `json:"contact_id,omitempty" jsonschema:"Customer or supplier id, for receivable and payable lines"`
+	ContactID   string `json:"contact_id,omitempty" jsonschema:"Customer or supplier id. A debit on the customer's receivable account becomes an open opening invoice, a credit on the supplier's payable account an open opening bill: give one line per unpaid invoice or bill"`
+	Number      string `json:"number,omitempty" jsonschema:"For a receivable or payable line with contact_id: the invoice or bill number it had before"`
+	Date        string `json:"date,omitempty" jsonschema:"For a receivable or payable line with contact_id: the original invoice or bill date YYYY-MM-DD (default: the opening date)"`
+	DueDate     string `json:"due_date,omitempty" jsonschema:"For a receivable or payable line with contact_id: its due date YYYY-MM-DD (default from the contact's payment terms)"`
 }
 
 type mcpOpeningIn struct {
@@ -568,7 +628,17 @@ func mcpSetOpeningBalances(ctx context.Context, d *app.Deps, in mcpOpeningIn) (m
 			if err != nil {
 				return err
 			}
-			line := JournalLineReq{AccountID: a.ID, Debit: dr, Credit: cr}
+			line := JournalLineReq{AccountID: a.ID, Debit: dr, Credit: cr, Number: l.Number}
+			for _, dt := range []struct {
+				field, v string
+				to       *datex.Date
+			}{{"date", l.Date, &line.Date}, {"due_date", l.DueDate, &line.DueDate}} {
+				t, err := parseDate("lines."+itoa(i)+"."+dt.field, dt.v, time.Time{})
+				if err != nil {
+					return err
+				}
+				*dt.to = datex.Date{Time: t}
+			}
 			if v := strings.TrimSpace(l.ContactID); v != "" {
 				cid, err := uuid.Parse(v)
 				var ok bool
@@ -595,5 +665,9 @@ func mcpSetOpeningBalances(ctx context.Context, d *app.Deps, in mcpOpeningIn) (m
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"entry_id": id, "date": date.Format("2006-01-02"), "lines": lines}, nil
+	docs, err := OpeningDocuments(ctx, d.Pool)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"entry_id": id, "date": date.Format("2006-01-02"), "lines": lines, "documents": docs}, nil
 }

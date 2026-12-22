@@ -16,6 +16,8 @@ import (
 type Permission struct {
 	Key   string `json:"key"`
 	Write bool   `json:"write"`
+	// Free write permissions (the business profile) need no Pro plan.
+	Free bool `json:"free,omitempty"`
 }
 
 // Permissions in the order the consent screen lists them.
@@ -25,6 +27,7 @@ var Permissions = []Permission{
 	{Key: "write_documents", Write: true},
 	{Key: "write_payments", Write: true},
 	{Key: "write_books", Write: true},
+	{Key: "write_settings", Write: true, Free: true},
 }
 
 // toolPermission maps every MCP tool to the permission that unlocks it. A
@@ -56,6 +59,9 @@ var toolPermission = map[string]string{
 	"create_account": "write_books", "update_account": "write_books", "set_opening_balances": "write_books",
 	"create_bank_transfer": "write_books", "void_bank_transfer": "write_books",
 	"create_bank_transaction": "write_books", "void_bank_transaction": "write_books",
+	"create_contacts": "write_documents", "create_accounts": "write_books",
+
+	"update_business": "write_settings", "set_business_logo": "write_settings",
 }
 
 // alwaysAllowed tools need no permission: the agent must be able to tell
@@ -100,7 +106,7 @@ func permissionsFor(cfg *config.Config, b tenancy.Business) []PermissionState {
 		switch {
 		case !roleOK:
 			s.Reason = "role"
-		case p.Write && !pro:
+		case p.Write && !p.Free && !pro:
 			s.Reason = "pro"
 		default:
 			s.Available = true

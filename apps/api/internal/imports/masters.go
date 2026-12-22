@@ -350,7 +350,19 @@ func importContact(x *executor, r *Record, c *rc) (string, error) {
 			req.TaxIDType = t
 		}
 		req.TaxIDNumber, req.TaxpayerName, req.NITKU = c.str("tax_id_number"), c.str("taxpayer_name"), c.str("nitku")
-		if f := contacts.NormalizeTaxIdentity(&req.TaxIdentity, false); len(f) > 0 {
+		if v := c.str("country"); v != "" {
+			code, ok := contacts.CountryCode(v)
+			req.CountryCode, req.IsForeign = code, code != "IDN"
+			if !ok {
+				x.warn(r.ref("country"), "unknown_country", "country "+strconvQuote(v)+" not recognised; the contact is marked foreign with no country")
+			}
+		}
+		if v := c.str("is_foreign"); v != "" {
+			if f, err := parseBool(v); err == nil {
+				req.IsForeign = req.IsForeign || f
+			}
+		}
+		if f := contacts.NormalizeTaxIdentity(&req.TaxIdentity, req.IsForeign); len(f) > 0 {
 			for k, v := range f {
 				x.warn(r.ref(k), v, "tax identity "+k+" is invalid ("+v+"); left empty")
 			}
@@ -436,11 +448,12 @@ func importContact(x *executor, r *Record, c *rc) (string, error) {
 	if _, ok := x.done("contact_opening_ar", key); ok {
 		return status, nil
 	}
-	inv := &sales.Invoice{Doc: sales.Doc{ContactID: id, Date: datex.Of(date), Reference: ref, Notes: "Saldo awal piutang (impor)",
+	inv := &sales.Invoice{Doc: sales.Doc{ContactID: id, Date: datex.Of(date), Number: c.str("opening_number"), Reference: ref, Notes: "Saldo awal piutang (impor)",
 		Lines: []sales.Line{{Description: strings.TrimSpace("Saldo awal piutang " + ref), Qty: decimal.NewFromInt(1), UnitPrice: opening, AccountID: &obe, TaxIDs: []uuid.UUID{}}}},
 		DueDate: due}
 	f := false
 	inv.PricesIncludeTax = &f
+	x.freeInvoiceNumber(r, inv)
 	if err := sales.SaveInvoice(x.ctx, x.q, inv); err != nil {
 		return "", err
 	}

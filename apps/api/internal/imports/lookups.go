@@ -225,9 +225,13 @@ func (x *executor) salesInvoice(ref string) (uuid.UUID, bool) {
 		return id, true
 	}
 	var id uuid.UUID
-	err := x.q.QueryRow(x.ctx, `SELECT id FROM sales_invoices WHERE business_id = $1 AND state <> 'void' AND (number = $2 OR reference = $2)
-		ORDER BY (number = $2) DESC, created_at LIMIT 1`, x.biz.ID, ref).Scan(&id)
+	err := x.q.QueryRow(x.ctx, `SELECT id FROM sales_invoices WHERE business_id = $1 AND state <> 'void' AND (number = $2 OR reference = $2 OR reference LIKE $3)
+		ORDER BY (number = $2) DESC, created_at LIMIT 1`, x.biz.ID, ref, likeEscape(ref)+" %").Scan(&id)
 	return id, err == nil
+}
+
+func likeEscape(s string) string {
+	return strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(s)
 }
 
 // purchaseBill finds a bill by its number in the source file, its number

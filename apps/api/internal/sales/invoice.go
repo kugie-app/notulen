@@ -178,7 +178,7 @@ func SaveInvoice(ctx context.Context, q dbx.Querier, inv *Invoice) error {
 
 	action := "create"
 	if inv.ID == uuid.Nil {
-		n, err := numbering.Next(ctx, q, b.ID, "sales_invoice", inv.Date.Time)
+		n, err := invoiceNumber(ctx, q, b.ID, inv.Number, inv.Date.Time)
 		if err != nil {
 			return err
 		}
@@ -683,4 +683,39 @@ func (h *handlers) shareInvoice(w http.ResponseWriter, r *http.Request) error {
 	}
 	httpjson.OK(w, map[string]string{"public_url": h.publicURL(inv.shareToken), "token": inv.shareToken})
 	return nil
+}
+
+// invoiceNumber is the number of a new invoice: the one given (an import
+// keeping its source numbers, or an agent entering an opening invoice), or
+// the next in the sequence. A given number must be free; a sequence number
+// already used by a given one is skipped.
+func invoiceNumber(ctx context.Context, q dbx.Querier, biz uuid.UUID, given string, date time.Time) (string, error) {
+	taken := func(n string) (bool, error) {
+		var t bool
+		err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sales_invoices WHERE business_id = $1 AND number = $2)`, biz, n).Scan(&t)
+		return t, err
+	}
+	if given = strings.TrimSpace(given); given != "" {
+		if len(given) > 40 {
+			return "", httpjson.Invalid(map[string]string{"number": "too_long"})
+		}
+		t, err := taken(given)
+		if err != nil {
+			return "", err
+		}
+		if t {
+			return "", httpjson.Invalid(map[string]string{"number": "number_taken"})
+		}
+		return given, nil
+	}
+	for range 50 {
+		n, err := numbering.Next(ctx, q, biz, "sales_invoice", date)
+		if err != nil {
+			return "", err
+		}
+		if t, err := taken(n); err != nil || !t {
+			return n, err
+		}
+	}
+	return "", fmt.Errorf("sales: no free invoice number")
 }

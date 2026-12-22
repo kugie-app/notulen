@@ -172,6 +172,54 @@ func TestContactMCPTools(t *testing.T) {
 	if n != 6 {
 		t.Fatalf("audit rows %d", n)
 	}
+
+	// A foreign vendor: a country other than IDN makes it foreign, with no NPWP.
+	type foreignC struct {
+		IsForeign   bool   `json:"is_foreign"`
+		CountryCode string `json:"country_code"`
+		TaxIDType   string `json:"tax_id_type"`
+	}
+	var aws foreignC
+	must("create_contact", map[string]any{"name": "Amazon Web Services", "is_supplier": true, "country_code": "usa"}, &aws)
+	if !aws.IsForeign || aws.CountryCode != "USA" || aws.TaxIDType != "OTHER" {
+		t.Fatalf("foreign vendor %+v", aws)
+	}
+	var xai foreignC
+	must("create_contact", map[string]any{"name": "xAI", "is_supplier": true, "is_foreign": true}, &xai)
+	if !xai.IsForeign || xai.CountryCode != "" || xai.TaxIDType != "OTHER" {
+		t.Fatalf("foreign without country %+v", xai)
+	}
+	var local foreignC
+	must("create_contact", map[string]any{"name": "Toko Lokal", "is_customer": true}, &local)
+	if local.IsForeign || local.CountryCode != "IDN" || local.TaxIDType != "NPWP" {
+		t.Fatalf("domestic %+v", local)
+	}
+	if err := call("create_contact", map[string]any{"name": "Salah", "is_customer": true, "country_code": "U$"}, nil); !errors.As(err, &he) || he.Fields["country_code"] != "invalid_country" {
+		t.Fatalf("want invalid_country, got %v", err)
+	}
+
+	// Batch create: all or nothing, errors name the row.
+	var batch struct {
+		Created  int
+		Contacts []struct{ ID, Code, Name string }
+	}
+	must("create_contacts", map[string]any{"contacts": []map[string]any{
+		{"name": "Cloudflare", "is_supplier": true, "country_code": "USA"},
+		{"name": "Linear", "is_supplier": true, "country_code": "USA"},
+	}}, &batch)
+	if batch.Created != 2 || batch.Contacts[1].Name != "Linear" {
+		t.Fatalf("batch %+v", batch)
+	}
+	if err := call("create_contacts", map[string]any{"contacts": []map[string]any{
+		{"name": "Google", "is_supplier": true}, {"name": "Tanpa Jenis"},
+	}}, nil); !errors.As(err, &he) || he.Fields["contacts.1.is_customer"] != "contact_type_required" {
+		t.Fatalf("want contacts.1.is_customer, got %v", err)
+	}
+	var google int
+	_ = pool.QueryRow(context.Background(), `SELECT count(*) FROM contacts WHERE business_id = $1 AND name = 'Google'`, biz.ID).Scan(&google)
+	if google != 0 {
+		t.Fatal("batch was not all or nothing")
+	}
 }
 
 func mustUUID(t *testing.T, s string) uuid.UUID {

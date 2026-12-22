@@ -33,7 +33,7 @@ Requirements: Go 1.26+, Node 20+, pnpm 9, Docker.
 
 ```sh
 make bootstrap      # install deps, start Postgres, Electric, Mailpit, S3
-make dev            # migrate, then run API (:8080), worker and web app (:5173)
+make dev            # migrate, then run API (:8080), worker and web app (:5180)
 ```
 
 Mail sent in development shows up in Mailpit at http://localhost:8026.

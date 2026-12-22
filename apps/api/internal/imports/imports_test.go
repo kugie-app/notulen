@@ -391,7 +391,7 @@ func TestPresetA(t *testing.T) {
 		t.Fatalf("tax identity %q %q", npwp, txCode)
 	}
 	var ref, due string
-	_ = c.Deps.Pool.QueryRow(context.Background(), `SELECT reference, due_date::text FROM sales_invoices WHERE business_id = $1 AND reference = 'SI-001'`, c.BusinessID).Scan(&ref, &due)
+	_ = c.Deps.Pool.QueryRow(context.Background(), `SELECT number, due_date::text FROM sales_invoices WHERE business_id = $1 AND number = 'SI-001'`, c.BusinessID).Scan(&ref, &due)
 	if due != "2026-02-14" {
 		t.Fatalf("SI-001 due %q (month-first dates)", due)
 	}

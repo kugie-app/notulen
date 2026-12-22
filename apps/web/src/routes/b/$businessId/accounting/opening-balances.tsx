@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
-import { useLocale, useT } from '@notulen/i18n'
+import { formatDate, useLocale, useT } from '@notulen/i18n'
 import { Breadcrumb, Button, Card, DateInput, EmptyState, formatIDR, fromCents, MoneyInput, PageContent, PageHeading, PageSpinner, toCents, TopBar, TotalRow } from '@notulen/ui'
 import { AccountingTabs } from '../../../../components/AccountingTabs'
 import { api, biz } from '../../../../lib/api'
@@ -27,6 +27,17 @@ const balanceSheet: AccountCategory[] = [
   'long_term_liability',
   'equity',
 ]
+
+interface OpeningLineReq {
+  account_id: string
+  debit: string
+  credit: string
+  contact_id: string | null
+  description: string
+  number?: string
+  date?: string
+  due_date?: string
+}
 
 interface Amounts {
   debit: string
@@ -64,12 +75,17 @@ function OpeningBalancesPage() {
   )
   const obeIds = useMemo(() => new Set((opening.data?.lines ?? []).filter((l) => l.description === 'Ekuitas saldo awal').map((l) => l.account_id)), [opening.data])
 
+  const docs = opening.data?.documents ?? []
   let debit = 0n
   let credit = 0n
   for (const [id, v] of Object.entries(values)) {
     if (obeIds.has(id)) continue
     debit += toCents(v.debit) ?? 0n
     credit += toCents(v.credit) ?? 0n
+  }
+  for (const d of docs) {
+    if (d.kind === 'invoice') debit += toCents(d.amount) ?? 0n
+    else credit += toCents(d.amount) ?? 0n
   }
   const diff = debit - credit
 
@@ -79,7 +95,20 @@ function OpeningBalancesPage() {
         date,
         lines: Object.entries(values)
           .filter(([id, v]) => !obeIds.has(id) && ((toCents(v.debit) ?? 0n) !== 0n || (toCents(v.credit) ?? 0n) !== 0n))
-          .map(([account_id, v]) => ({ account_id, debit: v.debit || '0', credit: v.credit || '0', contact_id: null, description: '' })),
+          .map(([account_id, v]): OpeningLineReq => ({ account_id, debit: v.debit || '0', credit: v.credit || '0', contact_id: null, description: '' }))
+          // The opening invoices and bills go back unchanged, so the server keeps them.
+          .concat(
+            docs.map((d) => ({
+              account_id: d.account_id,
+              debit: d.kind === 'invoice' ? d.amount : '0',
+              credit: d.kind === 'bill' ? d.amount : '0',
+              contact_id: d.contact_id,
+              description: '',
+              number: d.number,
+              date: d.date,
+              due_date: d.due_date,
+            })),
+          ),
       }),
     invalidate: () => [['biz', businessId, 'ledger']],
     onSuccess: (data) => {
@@ -137,6 +166,24 @@ function OpeningBalancesPage() {
             </div>
           )}
         </Card>
+        {docs.length > 0 && (
+          <Card>
+            <div className="flex flex-col gap-1 border-b border-border px-5 py-3">
+              <p className="text-[14px] font-semibold text-ink">{t('opening.documents')}</p>
+              <p className="text-[12px] text-ink-dim">{t('opening.documents.help')}</p>
+            </div>
+            {docs.map((d) => (
+              <div key={d.id} className="flex items-center gap-4 border-b border-border px-5 py-2 text-[13px] last:border-b-0">
+                <span className="w-16 shrink-0 text-ink-faint">{t(d.kind === 'invoice' ? 'palette.type.invoice' : 'palette.type.bill')}</span>
+                <span className="w-40 shrink-0 truncate font-mono text-ink-dim">{d.number}</span>
+                <span className="min-w-0 flex-1 truncate text-ink">{d.contact_name}</span>
+                <span className="w-28 shrink-0 text-ink-dim">{formatDate(d.date, locale, 'short')}</span>
+                <span className="w-32 shrink-0 text-right text-ink-faint">{d.balance !== d.amount ? t('opening.documents.balance', { amount: formatIDR(d.balance, { symbol: false }) }) : ''}</span>
+                <span className="w-36 shrink-0 text-right font-mono text-ink">{formatIDR(d.amount)}</span>
+              </div>
+            ))}
+          </Card>
+        )}
       </PageContent>
     </>
   )

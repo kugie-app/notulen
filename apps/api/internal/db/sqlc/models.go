@@ -878,6 +878,7 @@ type PurchaseBill struct {
 	Memo                  string          `json:"memo"`
 	CreatedAt             time.Time       `json:"created_at"`
 	UpdatedAt             time.Time       `json:"updated_at"`
+	IsOpening             bool            `json:"is_opening"`
 }
 
 type PurchaseBillLine struct {
@@ -1163,6 +1164,7 @@ type SalesInvoice struct {
 	CreatedBy         *uuid.UUID      `json:"created_by"`
 	CreatedAt         time.Time       `json:"created_at"`
 	UpdatedAt         time.Time       `json:"updated_at"`
+	IsOpening         bool            `json:"is_opening"`
 }
 
 type SalesInvoiceCredit struct {

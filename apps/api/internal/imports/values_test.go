@@ -29,6 +29,12 @@ func TestParseDate(t *testing.T) {
 	if dateOrder([]string{"04/21/2026"}, "") != "mdy" || dateOrder([]string{"21/04/2026"}, "mdy") != "dmy" || dateOrder([]string{"01/02/2026"}, "") != "dmy" {
 		t.Error("dateOrder")
 	}
+	if dateOrder([]string{"2026-01-02", "2026-12-19", ""}, "dmy") != "ymd" || dateOrder([]string{"2026-01-02", "13/01/2026"}, "") != "dmy" {
+		t.Error("dateOrder iso")
+	}
+	if d, err := parseDate("2026-01-02", "ymd"); err != nil || d.Month() != 1 || d.Day() != 2 {
+		t.Errorf("iso date = %v %v", d, err)
+	}
 }
 
 func TestCellRefAndHeaders(t *testing.T) {

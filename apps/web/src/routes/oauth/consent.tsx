@@ -16,6 +16,7 @@ import { requireMe } from '../../lib/session'
 interface PermissionState {
   key: string
   write: boolean
+  free?: boolean
   available: boolean
   reason?: 'pro' | 'role'
 }
@@ -185,7 +186,7 @@ function PermissionRow({ label, state, checked, onChange }: { label: string; sta
         </svg>
       </HCheckbox>
       <HLabel className="flex-1 text-[13px] leading-4 text-ink">{label}</HLabel>
-      {state.write && <ProTag />}
+      {state.write && !state.free && <ProTag />}
       {state.reason === 'role' && <span className="text-[11px] text-ink-faint">{t('oauth.roleOnly')}</span>}
     </HField>
   )

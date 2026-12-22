@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -82,13 +83,33 @@ func TestMCPUploadPreviewCommitUndo(t *testing.T) {
 	if contacts() != 0 {
 		t.Fatal("preview created contacts")
 	}
-	imp = must("commit_import", map[string]any{"id": imp.ID}).(imports.Import)
-	if imp.Status != "committed" || contacts() != 2 {
+	res := must("commit_import", map[string]any{"id": imp.ID.String()}).(map[string]any)
+	imp = res["import"].(imports.Import)
+	if imp.Status != "committed" || contacts() != 2 || res["next"] != nil || imp.Summary.Entities["contact"].Created != 2 {
 		t.Fatalf("commit %s (%s), contacts %d", imp.Status, imp.Error, contacts())
 	}
 	imp = must("undo_import", map[string]any{"id": imp.ID}).(imports.Import)
 	if imp.Status != "undone" || contacts() != 0 {
 		t.Fatalf("undo %s, contacts %d", imp.Status, contacts())
+	}
+
+	// Foreign vendors from the country column, with no NPWP.
+	imp = must("upload_import", map[string]any{"preset": "preset_c", "files": []map[string]any{
+		{"name": "Vendors.csv", "content_base64": enc("Display Name,Contact Type,Billing Country\nAWS MCP,vendor,United States\nLokal MCP,vendor,Indonesia\nAntah MCP,vendor,Atlantis\n")},
+	}}).(imports.Import)
+	imp = must("commit_import", map[string]any{"id": imp.ID}).(map[string]any)["import"].(imports.Import)
+	if imp.Status != "committed" {
+		t.Fatalf("vendors %s %s", imp.Status, imp.Error)
+	}
+	for name, want := range map[string]string{"AWS MCP": "true USA OTHER", "Lokal MCP": "false IDN NPWP", "Antah MCP": "true  OTHER"} {
+		var foreign bool
+		var country, idType string
+		if err := pool.QueryRow(context.Background(), `SELECT is_foreign, country_code, tax_id_type FROM contacts WHERE business_id = $1 AND name = $2`, b.ID, name).Scan(&foreign, &country, &idType); err != nil {
+			t.Fatal(name, err)
+		}
+		if got := fmt.Sprintf("%v %s %s", foreign, country, idType); got != want {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
 	}
 
 	// Bad input.
