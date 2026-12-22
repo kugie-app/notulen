@@ -23,6 +23,10 @@ test('create a customer, an item and a unit from a new invoice', async ({ page }
   await expect(customer).toHaveValue('PT Pelanggan Baru')
 
   const item = page.getByPlaceholder(/Pilih barang/).first()
+  // The quantity box must stay in its column, clear of the item picker.
+  const itemBox = (await item.boundingBox())!
+  const qtyBox = (await page.getByLabel('Jumlah').boundingBox())!
+  expect(qtyBox.x).toBeGreaterThan(itemBox.x + itemBox.width)
   await item.click()
   await item.fill('Semen 50kg')
   await page.keyboard.press('Enter')

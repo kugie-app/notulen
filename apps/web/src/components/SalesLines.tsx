@@ -139,7 +139,7 @@ export function SalesLinesEditor({
         const r = apiIndex[i]! >= 0 ? results?.[apiIndex[i]!] : undefined
         const linked = Boolean(l.quote_line_id || l.order_line_id || l.delivery_line_id)
         return (
-          <div key={l.key} className={cx('grid min-w-fit items-start gap-2 border-b border-border px-4 py-2', grid)}>
+          <div key={l.key} className={cx('grid min-w-fit items-start gap-2 border-b border-border px-4 py-2 [&>*]:min-w-0', grid)}>
             <div className="flex min-w-0 flex-col gap-1">
               <ItemPicker
                 businessId={businessId}
@@ -161,7 +161,7 @@ export function SalesLinesEditor({
               />
             </div>
             <div className="flex flex-col items-end gap-0.5">
-              <QtyInput bare value={l.qty} disabled={disabled} aria-label={t('sales.line.qty')} error={err(i, 'qty')} onChange={(v) => set(i, { qty: v })} />
+              <QtyInput bare className="w-full" value={l.qty} disabled={disabled} aria-label={t('sales.line.qty')} error={err(i, 'qty')} onChange={(v) => set(i, { qty: v })} />
               {remaining?.has(l.key) && <p className="pr-2 text-[11px] text-ink-faint">{t('sales.line.remaining', { qty: remaining.get(l.key) ?? '' })}</p>}
               {err(i, 'qty') && <p className="pr-2 text-[11px] text-negative">{err(i, 'qty')}</p>}
             </div>
