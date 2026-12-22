@@ -59,6 +59,8 @@ type Invoice struct {
 	// Settlements are the payments, applied down payments, returns and
 	// pending claims on this invoice (GET /invoices/{id} only).
 	Settlements []Settlement `json:"settlements,omitempty"`
+	// Emails about the invoice (GET /invoices/{id} only).
+	Emails []InvoiceEmail `json:"emails,omitempty"`
 
 	shareToken string
 }
@@ -483,6 +485,9 @@ func (h *handlers) respondInvoice(w http.ResponseWriter, r *http.Request, id uui
 	}
 	x.PublicURL = h.publicURL(x.shareToken)
 	if x.Settlements, err = InvoiceSettlements(r.Context(), h.d.Pool, id); err != nil {
+		return err
+	}
+	if x.Emails, err = InvoiceEmails(r.Context(), h.d.Pool, id); err != nil {
 		return err
 	}
 	httpjson.Write(w, status, x)

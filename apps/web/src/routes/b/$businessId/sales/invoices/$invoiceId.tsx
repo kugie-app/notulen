@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
-import { formatDate, hasKey, useLocale, useT } from '@notulen/i18n'
+import { formatDate, hasKey, useLocale, useT, type Locale } from '@notulen/i18n'
 import { Badge, Breadcrumb, Button, buttonClasses, Card, DateInput, EmptyState, formatIDR, PageContent, PageSpinner, toCents, TextField, TopBar, useToast } from '@notulen/ui'
 import { AcceptClaimDialog, ApplyDepositDialog, SendInvoiceDialog } from '../../../../../components/SalesDialogs'
 import { SalesDocView, useDocDates } from '../../../../../components/SalesDocView'
@@ -14,6 +14,7 @@ import { useBusiness } from '../../../../../lib/queries'
 import {
   publicInvoiceUrl,
   salesKeys,
+  emailEvents,
   settlementEvents,
   useClaims,
   useInvoice,
@@ -72,6 +73,8 @@ function InvoicePage() {
 
   const posted = inv.state === 'posted'
   const draft = inv.state === 'draft'
+  // Sent at least once; a failed email doesn't count.
+  const sent = inv.emails?.some((e) => e.kind === 'invoice' && e.status !== 'failed') ?? Boolean(inv.last_sent_at)
   const open_ = posted && (toCents(inv.balance) ?? 0n) > 0n
 
   return (
@@ -102,7 +105,7 @@ function InvoicePage() {
             )}
             {draft && canEdit && <Button size="sm" label={t('sales.invoice.post')} loading={post.isPending} onClick={() => post.mutate()} />}
             {posted && <Button size="sm" variant="secondary" label={t('sales.share.copy')} loading={share.isPending} onClick={() => share.mutate()} />}
-            {posted && canEdit && inv.status !== 'paid' && <Button size="sm" label={t('sales.send.button')} onClick={() => setOpen('send')} />}
+            {posted && canEdit && inv.status !== 'paid' && <Button size="sm" variant={sent ? 'secondary' : 'primary'} label={t('sales.send.button')} onClick={() => setOpen('send')} />}
           </>
         }
       />
@@ -147,6 +150,16 @@ function InvoicePage() {
                 {draft && can(grants, 'sales', 'delete') && <Button size="sm" variant="ghost" label={t('common.delete')} onClick={() => setOpen('delete')} />}
               </div>
             </section>
+
+            {open_ && canEdit && !sent && !inv.first_viewed_at && (
+              <section className="flex flex-col items-start gap-3 rounded-[12px] border border-border bg-surface p-5">
+                <div className="flex flex-col gap-1">
+                  <p className="text-[14px] font-semibold text-ink">{t('sales.send.promptTitle')}</p>
+                  <p className="text-[13px] text-ink-dim">{t('sales.send.promptBody', { customer: inv.contact_name })}</p>
+                </div>
+                <Button size="sm" label={t('sales.send.button')} onClick={() => setOpen('send')} />
+              </section>
+            )}
 
             <InvoiceClaims businessId={businessId} invoice={inv} canEdit={canEdit} />
 
@@ -281,6 +294,13 @@ function fakturLabel(t: ReturnType<typeof useT>, status: string): string {
 
 type Event = SettlementEvent
 
+/** A plain date, or date and local time for a timestamp. */
+function eventDate(d: string, locale: Locale): string {
+  if (d.length <= 10) return formatDate(d, locale)
+  const at = new Date(d)
+  return `${formatDate(at, locale)} ${at.toLocaleTimeString(locale === 'id' ? 'id-ID' : 'en-GB', { hour: '2-digit', minute: '2-digit' })}`
+}
+
 /**
  * The invoice's history: issued, sent, opened, then the payments, deposits
  * used, returns and pending claims the API lists in invoice.settlements.
@@ -290,7 +310,7 @@ function InvoiceHistory({ businessId, invoice }: { businessId: string; invoice: 
   const posted = invoice.state !== 'draft'
   const events = useMemo(() => {
     const out: Event[] = [{ date: invoice.date, title: t(posted ? 'sales.history.issued' : 'sales.history.drafted'), done: true }]
-    if (invoice.last_sent_at) out.push({ date: invoice.last_sent_at, title: t('sales.history.sent'), done: true })
+    out.push(...emailEvents(invoice.emails, t))
     if (invoice.first_viewed_at) out.push({ date: invoice.first_viewed_at, title: t('sales.history.viewed'), done: true })
     out.push(...settlementEvents(invoice.settlements, t))
     if (invoice.status === 'paid') out.push({ date: '9999', title: t('sales.history.paid'), done: true })
@@ -306,8 +326,9 @@ function InvoiceHistory({ businessId, invoice }: { businessId: string; invoice: 
         <TimelineItem
           key={i}
           done={e.done}
+          failed={e.failed}
           title={e.title}
-          detail={[e.date !== '9999' ? formatDate(e.date.slice(0, 10), locale) : '', e.detail].filter(Boolean).join(' · ') || undefined}
+          detail={[e.date === '9999' ? '' : eventDate(e.date, locale), e.detail].filter(Boolean).join(' · ') || undefined}
           to={
             e.to && (
               <Link

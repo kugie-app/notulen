@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/kugie-app/notulen/apps/api/internal/money"
+	"github.com/kugie-app/notulen/apps/api/internal/sales"
 	"github.com/kugie-app/notulen/apps/api/internal/testutil/apitest"
 )
 
@@ -502,6 +503,35 @@ func TestSendInvoiceRespectsCap(t *testing.T) {
 	// Attaching a PDF needs storage.
 	if st, _ := f.c.Raw("POST", f.c.B("/sales/invoices/"+inv.ID+"/send"), map[string]any{"attach_pdf": true}); st != 503 {
 		t.Fatalf("attach without storage: %d", st)
+	}
+}
+
+func TestInvoiceListsItsEmails(t *testing.T) {
+	f := setup(t)
+	inv := f.invoice(map[string]any{"lines": []any{f.line("", "1", "1000")}})
+	other := f.invoice(map[string]any{"lines": []any{f.line("", "1", "1000")}})
+	get := func(id string) (emails []sales.InvoiceEmail) {
+		var got struct{ Emails []sales.InvoiceEmail }
+		f.c.Do("GET", f.c.B("/sales/invoices/"+id), nil, &got)
+		return got.Emails
+	}
+	if n := len(get(inv.ID)); n != 0 {
+		t.Fatalf("new invoice has %d emails", n)
+	}
+	f.c.Do("POST", f.c.B("/sales/invoices/"+inv.ID+"/send"), map[string]any{"to": []string{"a@example.test"}}, nil)
+	f.c.Do("POST", f.c.B("/sales/invoices/"+inv.ID+"/remind"), map[string]any{"to": []string{"b@example.test"}}, nil)
+	got := get(inv.ID)
+	if len(got) != 2 || got[0].Kind != "invoice" || got[0].To[0] != "a@example.test" || got[0].Status != "queued" || got[1].Kind != "reminder" || got[1].Automatic {
+		t.Fatalf("emails %+v", got)
+	}
+	if _, err := f.c.Deps.Pool.Exec(context.Background(), `UPDATE email_log SET status = 'failed', error = 'rejected' WHERE id = $1`, got[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if got = get(inv.ID); got[0].Status != "failed" || got[0].Error != "rejected" {
+		t.Fatalf("failed email %+v", got[0])
+	}
+	if n := len(get(other.ID)); n != 0 {
+		t.Fatalf("other invoice shows %d emails", n)
 	}
 }
 

@@ -37,6 +37,10 @@ export function SalesDocView({ businessId, doc, kind, dates }: { businessId: str
       dates={dates}
       business={{
         name: business?.name ?? '',
+        logo:
+          business?.logo_url && (settings?.show_logo ?? true) ? (
+            <img src={business.logo_url} alt="" className="h-[27px] max-w-[220px] self-start object-contain object-left" onError={(e) => (e.currentTarget.hidden = true)} />
+          ) : undefined,
         legalName: business?.legal_name || business?.name,
         lines: [[business?.address, business?.city].filter(Boolean).join(', '), business?.npwp ? `NPWP ${formatTaxNumber(business.npwp)}` : ''].filter(Boolean),
       }}

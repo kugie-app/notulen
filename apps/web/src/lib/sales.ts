@@ -97,6 +97,20 @@ export interface Invoice extends SalesDoc {
   last_sent_at: string | null
   /** Payments, applied down payments, returns and pending claims (GET /invoices/{id}). */
   settlements?: InvoiceSettlement[]
+  /** Emails about the invoice, oldest first (GET /invoices/{id}). */
+  emails?: InvoiceEmail[]
+}
+
+export interface InvoiceEmail {
+  id: string
+  kind: 'invoice' | 'reminder' | 'receipt'
+  to: string[] | null
+  status: 'queued' | 'sent' | 'failed'
+  error: string
+  created_at: string
+  sent_at: string | null
+  /** Sent by the reminder schedule */
+  automatic: boolean
 }
 
 /** One thing that paid (or may pay) an invoice. id is the document to open. */
@@ -113,13 +127,26 @@ export interface InvoiceSettlement {
   state: string
 }
 
-/** A history line built from a settlement. */
+/** A history line of an invoice. */
 export interface SettlementEvent {
   date: string
   title: string
   detail?: string
   to?: { kind: 'payment' | 'return' | 'deposit'; id: string }
   done: boolean
+  /** Something went wrong; shown in red */
+  failed?: boolean
+}
+
+/** History lines for the emails about an invoice. */
+export function emailEvents(emails: InvoiceEmail[] | undefined, t: TFunction): SettlementEvent[] {
+  return (emails ?? []).map((e) => ({
+    date: e.sent_at ?? e.created_at,
+    title: t(e.kind === 'reminder' ? (e.automatic ? 'sales.history.email.autoReminder' : 'sales.history.email.reminder') : e.kind === 'receipt' ? 'sales.history.email.receipt' : 'sales.history.sent'),
+    detail: [(e.to ?? []).join(', '), e.status === 'failed' ? t('sales.history.email.failed') : e.status === 'queued' ? t('sales.history.email.queued') : ''].filter(Boolean).join(' · '),
+    done: e.status === 'sent',
+    failed: e.status === 'failed',
+  }))
 }
 
 /** History lines for an invoice's settlements (void ones are kept and marked). */
@@ -498,16 +525,19 @@ function useList<T>(businessId: string, kind: string, path: string, f: ListFilte
   })
 }
 
-function useOne<T>(businessId: string, kind: string, path: string, docId: string | undefined) {
+function useOne<T>(businessId: string, kind: string, path: string, docId: string | undefined, refresh?: (data: T | undefined) => number | false) {
   return useQuery({
     queryKey: salesKeys.one(businessId, kind, docId ?? ''),
     queryFn: ({ signal }) => api.get<T>(biz(businessId, `${path}/${docId}`), undefined, signal),
     enabled: Boolean(docId),
+    refetchInterval: refresh && ((q) => refresh(q.state.data as T | undefined)),
   })
 }
 
 export const useInvoices = (b: string, f: ListFilter = {}, enabled = true) => useList<InvoiceRow>(b, 'invoices', '/sales/invoices', f, enabled)
-export const useInvoice = (b: string, id: string | undefined) => useOne<Invoice>(b, 'invoices', '/sales/invoices', id)
+/** An invoice. Refreshed while an email just queued is still being sent. */
+export const useInvoice = (b: string, id: string | undefined) =>
+  useOne<Invoice>(b, 'invoices', '/sales/invoices', id, (inv) => (inv?.emails?.some((e) => e.status === 'queued' && Date.now() - Date.parse(e.created_at) < 120_000) ? 3000 : false))
 export const useQuotes = (b: string, f: ListFilter = {}) => useList<DocRow>(b, 'quotes', '/sales/quotes', f)
 export const useQuote = (b: string, id: string | undefined) => useOne<Quote>(b, 'quotes', '/sales/quotes', id)
 export const useOrders = (b: string, f: ListFilter = {}) => useList<DocRow>(b, 'orders', '/sales/orders', f)
