@@ -2,9 +2,9 @@ name: Release Backend
 
 # Build the backend image OFF the Coolify host. On a version tag (v*), build the
 # single Go image (api + worker + migrate, one image / three roles selected by
-# KEYBI_PROCESS), push it to AWS ECR, then tell Coolify to pull :latest and redeploy
+# NOTULEN_PROCESS), push it to AWS ECR, then tell Coolify to pull :latest and redeploy
 # all three resources. Coolify no longer builds anything — it only pulls a finished
-# image, so merges to main stop spiking CPU on a t4g.medium that is also serving
+# image, so merges to main stop spiking CPU on a host that is also serving
 # production traffic. Immutable :vX.Y.Z tags stay in ECR as rollback targets.
 #
 # The Coolify handoff is NOT fire-and-forget. `POST /api/v1/deploy` returns 200 as
@@ -57,9 +57,10 @@ permissions:
   contents: read
 
 env:
-  # Coolify is reached over the Kugie tailnet, not the public internet (PRO-1542 / PRO-1551).
-  # The tailnet ACL lets tag:ci reach only this host on :8000. Not a secret.
-  COOLIFY_URL: http://kugie-coolify-control-plane.tail8d2fa1.ts.net:8000
+  # Coolify is reached over a private tailnet, not the public internet. The tailnet
+  # ACL lets tag:ci reach only this host on :8000. The name is a secret so that it
+  # is masked in public logs.
+  COOLIFY_URL: http://${{ secrets.COOLIFY_HOST }}:8000
   AWS_REGION: ap-southeast-3 # Jakarta
   ECR_REPOSITORY: notulen-api
   # Resolved once here so push-tag and manual-dispatch runs share one source of truth.
@@ -197,7 +198,7 @@ jobs:
           context: apps/api
           file: apps/api/Dockerfile
           push: true
-          platforms: linux/arm64 # kugie-prod-jakarta-1 is arm64 (Graviton t4g.medium)
+          platforms: linux/arm64 # the production host is arm64
           # Linked into the binaries via -ldflags; surfaced on GET /healthz. This is
           # the token the verify step below matches against.
           build-args: |
@@ -270,7 +271,7 @@ jobs:
     steps:
       # Join the tailnet as an ephemeral tag:ci node via GitHub OIDC: no stored
       # Tailscale secret. Client ID and audience are org-level variables.
-      - name: Join Kugie tailnet (tag:ci)
+      - name: Join tailnet (tag:ci)
         uses: tailscale/github-action@v4.4.0
         with:
           oauth-client-id: ${{ vars.TS_OIDC_CLIENT_ID }}
@@ -278,7 +279,7 @@ jobs:
           tags: tag:ci
           version: 1.104.7
           use-cache: 'true'
-          ping: kugie-coolify-control-plane.tail8d2fa1.ts.net
+          ping: ${{ secrets.COOLIFY_HOST }}
 
       # Coolify pulls :latest and redeploys. force=true forces a fresh pull of the
       # moving tag. All three resource UUIDs (api + worker) go in one

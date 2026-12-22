@@ -3,7 +3,7 @@
 Open-source accounting for Indonesian businesses. Double-entry books, PPN and PPh, and Coretax-ready exports, in Bahasa Indonesia and English.
 
 - **Free and open source** (AGPL-3.0): unlimited users, self-host it, or use the hosted cloud at [notulen.id](https://notulen.id).
-- **Notulen Pro** on the hosted cloud: white label (your domain, email from your domain, no Notulen branding) and more storage.
+- **Notulen Pro** on the hosted cloud: email from your own domain, no Notulen branding, write access for AI agents and more storage. Invoice pages on your own domain are coming soon.
 
 Notulen keeps the books and hands clean data to whoever files your tax. It produces Coretax-ready XML, e-Bupot data and tax reports; it does not file tax for you.
 
@@ -41,6 +41,10 @@ Mail sent in development shows up in Mailpit at http://localhost:8026.
 ## Self-hosting
 
 See [docs/self-hosting.md](docs/self-hosting.md). The stack is Postgres (with `wal_level=logical`), ElectricSQL, and one Docker image that runs the API, worker or migrations.
+
+## Contributing
+
+Bug reports and pull requests are welcome: start with [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately, as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
