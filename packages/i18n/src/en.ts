@@ -14,6 +14,7 @@ import { vatEn } from './modules/vat'
 import { dataioEn } from './modules/dataio'
 import { oauthEn } from './modules/oauth'
 import { paletteEn } from './modules/palette'
+import { createEn } from './modules/create'
 
 // English messages. Same keys as id.ts.
 
@@ -33,6 +34,7 @@ export const en: Record<keyof typeof idMessages, string> = {
   ...dataioEn,
   ...oauthEn,
   ...paletteEn,
+  ...createEn,
   "common.save": "Save",
   "common.cancel": "Cancel",
   "common.close": "Close",

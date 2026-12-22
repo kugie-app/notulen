@@ -33,7 +33,7 @@ function NewReturn() {
         <TopBar title={crumb} />
         <PageContent width="form">
           <p className="text-[13px] text-ink-dim">{t('purchases.return.intro')}</p>
-          <SupplierPicker businessId={businessId} value={supplier} onChange={setSupplier} />
+          <SupplierPicker canCreate={false} businessId={businessId} value={supplier} onChange={setSupplier} />
           {supplier && (
             <Select
               label={t('purchases.col.bill')}

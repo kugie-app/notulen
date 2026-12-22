@@ -7,12 +7,12 @@ import { BankCrumb, BankTabs, GiroBadge, useCashBankOptions, useCounterAccountOp
 import { ConfirmDialog } from '../../../../../components/bank/BankDialogs'
 import { api, biz } from '../../../../../lib/api'
 import { useGiros, type Giro, type GiroInput, type GiroStatus } from '../../../../../lib/bank'
-import { useContactOptions } from '../../../../../lib/contacts'
 import { today } from '../../../../../lib/dates'
 import { errorMessage } from '../../../../../lib/errors'
 import { can } from '../../../../../lib/grants'
 import { useSave } from '../../../../../lib/mutation'
 import { useBusiness } from '../../../../../lib/queries'
+import { ContactPicker } from '../../../../../components/create/ContactPicker'
 
 type StatusFilter = 'all' | GiroStatus
 const statuses: GiroStatus[] = ['held', 'cleared', 'bounced', 'void']
@@ -135,7 +135,6 @@ const ledgerKey = (businessId: string) => ['biz', businessId, 'ledger']
 
 function NewGiroDialog({ businessId, onClose }: { businessId: string; onClose: () => void }) {
   const t = useT()
-  const contacts = useContactOptions(businessId, 'customer')
   const counter = useCounterAccountOptions(businessId)
   const [v, setV] = useState<GiroInput>({ giro_number: '', bank_name: '', contact_id: null, amount: '', received_date: today(), due_date: today(), counter_account_id: null, memo: '' })
   const set = <K extends keyof GiroInput>(k: K, x: GiroInput[K]) => setV((o) => ({ ...o, [k]: x }))
@@ -164,7 +163,7 @@ function NewGiroDialog({ businessId, onClose }: { businessId: string; onClose: (
         <TextField label={t('bank.giro.number')} value={v.giro_number} onChange={(e) => set('giro_number', e.target.value)} error={save.fieldErrors.giro_number} />
         <TextField label={t('bank.giro.bank')} value={v.bank_name} onChange={(e) => set('bank_name', e.target.value)} error={save.fieldErrors.bank_name} />
       </div>
-      <Combobox label={t('bank.giro.from')} value={v.contact_id} onChange={(x) => set('contact_id', x)} options={contacts.options} error={save.fieldErrors.contact_id} />
+      <ContactPicker businessId={businessId} kind="customer" label={t('bank.giro.from')} value={v.contact_id} onChange={(x) => set('contact_id', x)} error={save.fieldErrors.contact_id} />
       <MoneyInput label={t('bank.amount')} value={v.amount} onChange={(x) => set('amount', x)} error={save.fieldErrors.amount} />
       <div className="grid grid-cols-2 gap-3">
         <DateInput label={t('bank.giro.received')} value={v.received_date} onChange={(x) => set('received_date', x)} error={save.fieldErrors.received_date} />

@@ -1,12 +1,13 @@
 import { useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { useT } from '@notulen/i18n'
-import { Button, Combobox, cx, DateInput, MoneyInput, PageContent, Select, Textarea, TextField, TopBar } from '@notulen/ui'
+import { Button, cx, DateInput, MoneyInput, PageContent, Select, Textarea, TextField, TopBar } from '@notulen/ui'
 import { api, biz } from '../../lib/api'
 import { today } from '../../lib/dates'
 import { useItemOptions, useUnits, useWarehouseOptions } from '../../lib/inventory'
 import { useSave } from '../../lib/mutation'
 import { purKeys, remainingQty, type Order, type Receipt } from '../../lib/purchases'
+import { ItemPicker } from '../create/ItemPicker'
 import { Notice } from '../AuthLayout'
 import { QtyInput } from '../InventoryLines'
 import { CrumbLink, PurchasesCrumb, SupplierPicker } from './common'
@@ -109,7 +110,7 @@ export function ReceiptForm({ businessId, order }: { businessId: string; order?:
               <div key={l.key} className={cx('flex flex-col border-b border-border px-4 py-1.5 last:border-b-0', err && 'bg-negative-tint/40')}>
                 <div className="flex items-center gap-3">
                   <div className="w-[260px] shrink-0">
-                    <Combobox compact value={l.item_id} onChange={(v) => set(i, { item_id: v, description: l.description || (v ? (items.byId.get(v)?.name ?? '') : ''), unit_cost: l.unit_cost || (v ? (items.byId.get(v)?.buy_price ?? '') : '') })} options={items.options} placeholder={t('purchases.line.pickItem')} disabled={Boolean(l.order_line_id)} />
+                    <ItemPicker businessId={businessId} use="purchase" stockedOnly value={l.item_id} onChange={(v, it) => set(i, { item_id: v, description: l.description || (it?.name ?? ''), unit_cost: l.unit_cost || (it?.buy_price ?? '') })} placeholder={t('purchases.line.pickItem')} disabled={Boolean(l.order_line_id)} />
                   </div>
                   <input
                     className="h-8 min-w-0 flex-1 rounded-[8px] border border-transparent bg-transparent px-2 text-[14px] text-ink outline-none hover:border-border focus:border-carbon"

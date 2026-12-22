@@ -9,7 +9,7 @@ import {
   ListboxOption,
   ListboxOptions,
 } from '@headlessui/react'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { useT } from '@notulen/i18n'
 import { cx } from '../lib/cx'
 import { Description, ErrorText, Field, fieldBoxClasses, Label } from './Field'
@@ -80,6 +80,14 @@ export function Select<V extends string = string>({
   )
 }
 
+/** A last row that creates what the list lacks. Return '' from label to hide it (e.g. until something is typed). */
+export interface ComboboxCreate {
+  label: (query: string) => string
+  onCreate: (query: string) => void
+}
+
+const CREATE = '__create__'
+
 /** Searchable select built on Headless UI Combobox. Filters on label and hint. */
 export function Combobox<V extends string = string>({
   value,
@@ -93,6 +101,7 @@ export function Combobox<V extends string = string>({
   className,
   renderOption,
   compact,
+  create,
 }: {
   value: V | null | undefined
   onChange: (v: V | null) => void
@@ -106,6 +115,7 @@ export function Combobox<V extends string = string>({
   renderOption?: (o: SelectOption<V>, state: { focus: boolean; selected: boolean }) => ReactNode
   /** No label row and a borderless box, for use inside table cells */
   compact?: boolean
+  create?: ComboboxCreate
 }) {
   const t = useT()
   const [query, setQuery] = useState('')
@@ -114,15 +124,32 @@ export function Combobox<V extends string = string>({
     if (!q) return options
     return options.filter((o) => o.label.toLowerCase().includes(q) || (o.hint ?? '').toLowerCase().includes(q))
   }, [options, query])
+  const createLabel = create?.label(query.trim())
+  const input = useRef<HTMLInputElement>(null)
+  // Set while focus comes back from onCreate's dialog, so the list stays closed.
+  const [quiet, setQuiet] = useState(false)
+  // onCreate usually opens a dialog. The list must be closed and unfocused
+  // first: refocusing opens it again, and while open it makes the rest of the
+  // page, the dialog included, inert.
+  const startCreate = () => {
+    const q = query.trim()
+    setTimeout(() => {
+      input.current?.blur()
+      setQuiet(true)
+      setTimeout(() => create?.onCreate(q))
+    }, 50)
+  }
   const byValue = useMemo(() => new Map(options.map((o) => [o.value, o])), [options])
   return (
     <Field className={className} disabled={disabled}>
       {label && <Label>{label}</Label>}
-      <HCombobox value={value ?? null} onChange={(v: V | null) => onChange(v)} onClose={() => setQuery('')} disabled={disabled} immediate>
+      <HCombobox value={value ?? null} onChange={(v: V | null) => (v === CREATE ? startCreate() : onChange(v))} onClose={() => setQuery('')} disabled={disabled} immediate={!quiet}>
         <div className={cx(fieldBoxClasses(Boolean(error)), compact && 'h-8 border-transparent bg-transparent px-2 hover:border-border')}>
           <ComboboxInput
+            ref={input}
+            onBlur={() => setQuiet(false)}
             className="min-w-0 flex-1 bg-transparent font-sans text-[14px] text-ink outline-none placeholder:text-ink-faint"
-            displayValue={(v: V | null) => (v ? (byValue.get(v)?.label ?? '') : '')}
+            displayValue={(v: V | null) => (v === null ? '' : (byValue.get(v)?.label ?? ''))}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={placeholder}
           />
@@ -148,6 +175,12 @@ export function Combobox<V extends string = string>({
                 }
               </ComboboxOption>
             ))
+          )}
+          {createLabel && (
+            <ComboboxOption value={CREATE} className={cx(optionRow, 'sticky -bottom-1.5 mt-1 rounded-none border-t border-border bg-surface font-medium')}>
+              <span aria-hidden>+</span>
+              <span className="min-w-0 flex-1 break-words">{createLabel}</span>
+            </ComboboxOption>
           )}
         </ComboboxOptions>
       </HCombobox>

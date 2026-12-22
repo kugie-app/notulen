@@ -4,13 +4,13 @@ import { useT } from '@notulen/i18n'
 import { Button, Combobox, DateInput, Dialog, formatIDR, MoneyInput, SegmentedControl, TextField } from '@notulen/ui'
 import { api, biz } from '../../lib/api'
 import { absAmount, bankKeys, isMoneyIn, type LineView, type ReconcileView, type Transfer, type TransferInput } from '../../lib/bank'
-import { useContactOptions } from '../../lib/contacts'
 import { today } from '../../lib/dates'
 import { errorMessage } from '../../lib/errors'
 import { useAccountOptions } from '../../lib/ledger'
 import { useSave } from '../../lib/mutation'
 import { Notice } from '../AuthLayout'
 import { useCashBankOptions, useCounterAccountOptions } from './BankCommon'
+import { ContactPicker } from '../create/ContactPicker'
 
 const ledgerKey = (businessId: string) => ['biz', businessId, 'ledger']
 
@@ -81,7 +81,6 @@ export function CreateFromLineDialog({ businessId, line, open, onClose, onDone }
   const t = useT()
   const counter = useCounterAccountOptions(businessId)
   const banks = useCashBankOptions(businessId)
-  const contacts = useContactOptions(businessId, 'all', open)
   const [f, setF] = useState<CreateForm>({ kind: 'transaction', account_id: null, contact_id: null, description: line.description })
   const save = useSave({
     mutationFn: (body: CreateForm, ctx) => api.post<LineView>(biz(businessId, `/bank-statement-lines/${line.id}/create`), body, ctx),
@@ -125,7 +124,7 @@ export function CreateFromLineDialog({ businessId, line, open, onClose, onDone }
             options={counter.options}
             error={save.fieldErrors.account_id}
           />
-          <Combobox label={t('bank.contact')} value={f.contact_id} onChange={(x) => setF((o) => ({ ...o, contact_id: x }))} options={contacts.options} placeholder={t('bank.optional')} />
+          <ContactPicker businessId={businessId} kind="all" label={t('bank.contact')} value={f.contact_id} onChange={(x) => setF((o) => ({ ...o, contact_id: x }))} placeholder={t('bank.optional')} />
         </>
       ) : (
         <Combobox

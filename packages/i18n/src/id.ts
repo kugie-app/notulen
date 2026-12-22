@@ -16,6 +16,7 @@ import { vatId } from './modules/vat'
 import { dataioId } from './modules/dataio'
 import { oauthId } from './modules/oauth'
 import { paletteId } from './modules/palette'
+import { createId } from './modules/create'
 
 export const id = {
   ...contactsId,
@@ -33,6 +34,7 @@ export const id = {
   ...dataioId,
   ...oauthId,
   ...paletteId,
+  ...createId,
   "common.save": "Simpan",
   "common.cancel": "Batal",
   "common.close": "Tutup",

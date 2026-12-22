@@ -391,7 +391,7 @@ export function StockDocForm({ businessId, kind, doc, onDone }: { businessId: st
       >
         <div className="overflow-x-auto">
           <div className="min-w-[760px]">
-            <StockLinesEditor mode={mode} lines={lines} onChange={setLines} items={items.options} itemsById={items.byId} units={units} errors={save.fieldErrors} bookQty={bookQty} />
+            <StockLinesEditor businessId={businessId} mode={mode} lines={lines} onChange={setLines} itemsById={items.byId} units={units} errors={save.fieldErrors} bookQty={bookQty} />
           </div>
         </div>
       </Card>

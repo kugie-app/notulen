@@ -21,10 +21,10 @@ import {
 import { api, biz } from '../../lib/api'
 import { errorMessage } from '../../lib/errors'
 import { calcRequest, linesSubtotal, PAYMENT_METHODS, usedLines, blankLine, type Attachment, type ExpenseForm, type LineForm } from '../../lib/expenses'
-import { useContactOptions } from '../../lib/contacts'
 import { useAccountOptions } from '../../lib/ledger'
 import { formatRate, isVAT, useTaxOptions, type CalcResult, type Tax } from '../../lib/tax'
 import type { AccountRow } from '../../lib/types'
+import { ContactPicker } from '../create/ContactPicker'
 
 const cashBank = (a: AccountRow) => a.category === 'cash_bank' || a.category === 'credit_card'
 const vatTax = (t: Tax) => isVAT(t.kind) && !t.is_withholding && !t.is_archived
@@ -71,17 +71,15 @@ export function ExpenseFields({
   dateError?: string
 }) {
   const t = useT()
-  const contacts = useContactOptions(businessId)
   const cash = useAccountOptions(businessId, cashBank)
   return (
     <div className="flex flex-col gap-6">
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-        <Combobox
+        <ContactPicker businessId={businessId} kind="all"
           className="lg:col-span-2"
           label={t('expenses.f.payee')}
           value={form.contact_id}
           onChange={(v) => set('contact_id', v)}
-          options={contacts.options}
           placeholder={t('expenses.f.payee.placeholder')}
           error={errors.contact_id}
         />

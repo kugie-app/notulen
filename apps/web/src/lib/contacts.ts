@@ -265,7 +265,8 @@ export function emptyContact(kind: ContactTab = 'customer'): ContactInput {
 
 /** The editable part of a stored contact, for PUT. */
 export function contactToInput(c: Contact): ContactInput {
-  const { id: _id, business_id: _b, created_at: _c, updated_at: _u, emails, phones, ...rest } = c
+  // A list row also carries balances, which PUT refuses as unknown fields.
+  const { id: _id, business_id: _b, created_at: _c, updated_at: _u, receivable: _r, payable: _p, last_activity_at: _l, emails, phones, ...rest } = c as Contact & Partial<ContactListRow>
   return { ...rest, emails: emails ?? [], phones: phones ?? [] }
 }
 

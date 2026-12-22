@@ -6,10 +6,10 @@ import { Notice } from '../../../../../components/AuthLayout'
 import { BankCrumb, useCashBankOptions, useCounterAccountOptions } from '../../../../../components/bank/BankCommon'
 import { api, biz } from '../../../../../lib/api'
 import { type TxInput, type TxKind, type TxView } from '../../../../../lib/bank'
-import { useContactOptions } from '../../../../../lib/contacts'
 import { today } from '../../../../../lib/dates'
 import { errorMessage } from '../../../../../lib/errors'
 import { useSave } from '../../../../../lib/mutation'
+import { ContactPicker } from '../../../../../components/create/ContactPicker'
 
 export const Route = createFileRoute('/b/$businessId/bank/transactions/new')({
   validateSearch: (s: Record<string, unknown>): { kind?: TxKind; account?: string } => ({
@@ -36,7 +36,6 @@ function NewTransaction() {
   const navigate = useNavigate()
   const banks = useCashBankOptions(businessId)
   const counter = useCounterAccountOptions(businessId)
-  const contacts = useContactOptions(businessId)
   const [kind, setKind] = useState<TxKind>(search.kind ?? 'spend')
   const [date, setDate] = useState(today())
   const [accountId, setAccountId] = useState<string | null>(search.account ?? null)
@@ -97,7 +96,7 @@ function NewTransaction() {
               error={save.fieldErrors.account_id}
             />
             <DateInput label={t('bank.date')} value={date} onChange={setDate} error={save.fieldErrors.date} />
-            <Combobox label={t('bank.contact')} value={contactId} onChange={setContactId} options={contacts.options} placeholder={t('bank.optional')} />
+            <ContactPicker businessId={businessId} kind="all" label={t('bank.contact')} value={contactId} onChange={setContactId} placeholder={t('bank.optional')} />
           </div>
           <TextField label={t('bank.memo')} value={memo} onChange={(e) => setMemo(e.target.value)} />
           <div className="overflow-hidden rounded-[10px] border border-border">

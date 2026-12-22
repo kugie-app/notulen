@@ -4,7 +4,6 @@ import { useLocale, useT } from '@notulen/i18n'
 import {
   Breadcrumb,
   Button,
-  Combobox,
   DateInput,
   ErrorText,
   MoneyInput,
@@ -35,6 +34,7 @@ import {
   type Quote,
 } from '../lib/sales'
 import { useTransactionCodes, type CalcDiscount } from '../lib/tax'
+import { ContactPicker } from './create/ContactPicker'
 import { QtyInput } from './InventoryLines'
 import { InvoiceStatusBadge, useCustomerOptions } from './SalesShared'
 import { SalesLinesEditor } from './SalesLines'
@@ -150,8 +150,7 @@ export function SalesDocEditor({ businessId, kind, doc, onSaved }: { businessId:
   )
   const codeInfo = codes.data?.codes.find((c) => c.code === d.transaction_code)
 
-  const pickCustomer = (id: string | null) => {
-    const c = id ? customers.byId.get(id) : undefined
+  const pickCustomer = (id: string | null, c?: Contact) => {
     if (!c) return set({ contact_id: id })
     set({
       contact_id: id,
@@ -250,10 +249,11 @@ export function SalesDocEditor({ businessId, kind, doc, onSaved }: { businessId:
         <div className="grid grid-cols-[minmax(0,1fr)_340px] gap-8 max-[1180px]:grid-cols-1">
           <div className="flex min-w-0 flex-col gap-6">
             <div className="grid grid-cols-[minmax(0,1.6fr)_1fr_1fr] gap-4 max-[900px]:grid-cols-1">
-              <Combobox
+              <ContactPicker
+                businessId={businessId}
+                kind="customer"
                 label={t('sales.field.customer')}
                 value={d.contact_id}
-                options={customers.options}
                 onChange={pickCustomer}
                 placeholder={t('sales.field.customerPlaceholder')}
                 error={fe.contact_id}

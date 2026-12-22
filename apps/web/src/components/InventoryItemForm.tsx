@@ -15,6 +15,7 @@ import { FieldRow } from './Settings'
 import { Notice } from './AuthLayout'
 import { CoretaxCodePicker } from './InventoryCoretaxPicker'
 import { QtyInput } from './InventoryLines'
+import { useCreateCategory, useCreateUnit } from './create/useCreate'
 
 interface UnitRow {
   key: string
@@ -106,6 +107,8 @@ export function InventoryItemForm({ businessId, item }: { businessId: string; it
   const { options: accounts } = useAccountOptions(businessId)
   const { options: inventoryAccounts } = useAccountOptions(businessId, isInventoryAccount)
   const editable = item ? can(grants, 'inventory', 'edit') : can(grants, 'inventory', 'create')
+  const createUnit = useCreateUnit(businessId)
+  const createCategory = useCreateCategory(businessId)
   const [confirmDelete, setConfirmDelete] = useState(false)
 
   const save = useSave({
@@ -157,7 +160,7 @@ export function InventoryItemForm({ businessId, item }: { businessId: string; it
               helper={t(`inventory.type.${f.type}.help`)}
               error={errs.type}
             />
-            <Combobox label={t('inventory.item.category')} value={f.category_id} onChange={(v) => set('category_id', v)} options={categories} placeholder={t('inventory.item.category.none')} error={errs.category_id} />
+            <Combobox label={t('inventory.item.category')} value={f.category_id} onChange={(v) => set('category_id', v)} options={categories} placeholder={t('inventory.item.category.none')} create={createCategory((id) => set('category_id', id))} error={errs.category_id} />
           </FieldRow>
           <Textarea label={t('inventory.item.description')} rows={2} value={f.description} onChange={(e) => set('description', e.target.value)} />
           <FieldRow>
@@ -167,7 +170,7 @@ export function InventoryItemForm({ businessId, item }: { businessId: string; it
         </Card>
 
         <Card title={t('inventory.item.section.units')} padded>
-          <Combobox label={t('inventory.item.baseUnit')} value={f.unit_id} onChange={(v) => set('unit_id', v)} options={unitOptions} placeholder={t('inventory.item.baseUnit.pick')} helper={t('inventory.item.baseUnit.help')} error={errs.unit_id} />
+          <Combobox label={t('inventory.item.baseUnit')} value={f.unit_id} onChange={(v) => set('unit_id', v)} options={unitOptions} placeholder={t('inventory.item.baseUnit.pick')} create={createUnit((id) => set('unit_id', id))} helper={t('inventory.item.baseUnit.help')} error={errs.unit_id} />
           {f.units.map((u, i) => (
             <div key={u.key} className="flex items-end gap-3">
               <Combobox className="flex-1" label={i === 0 ? t('inventory.item.altUnit') : undefined} value={u.unit_id} onChange={(v) => setUnit(i, { unit_id: v })} options={unitOptions.filter((o) => o.value !== f.unit_id)} error={errs[`units.${i}.unit_id`]} />
