@@ -6,6 +6,7 @@ import { api, biz } from '../../lib/api'
 import { today } from '../../lib/dates'
 import { useItemOptions, useUnits, useWarehouseOptions } from '../../lib/inventory'
 import { useSave } from '../../lib/mutation'
+import { useUnsaved } from '../../lib/unsaved'
 import { purKeys, remainingQty, type Order, type Receipt } from '../../lib/purchases'
 import { ItemPicker } from '../create/ItemPicker'
 import { Notice } from '../AuthLayout'
@@ -50,6 +51,7 @@ export function ReceiptForm({ businessId, order }: { businessId: string; order?:
   const [ref, setRef] = useState('')
   const [memo, setMemo] = useState('')
   const [lines, setLines] = useState<RLine[]>(() => (order ? fromOrder(order) : [blank()]))
+  const unsaved = useUnsaved([supplier, date, warehouse, ref, memo, lines])
   const used = lines.filter((l) => l.item_id && l.qty !== '' && Number(l.qty) > 0)
   const unitCode = new Map((units.data ?? []).map((u) => [u.id, u.code]))
   const set = (i: number, p: Partial<RLine>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...p } : l)))
@@ -71,12 +73,16 @@ export function ReceiptForm({ businessId, order }: { businessId: string; order?:
       ),
     invalidate: () => [purKeys.all(businessId), ['biz', businessId, 'ledger'], ['biz', businessId, 'inventory']],
     success: 'purchases.receipt.created',
-    onSuccess: (r) => void navigate({ to: '/b/$businessId/purchases/receipts/$receiptId', params: { businessId, receiptId: r.id } }),
+    onSuccess: (r) => {
+      unsaved.markSaved()
+      void navigate({ to: '/b/$businessId/purchases/receipts/$receiptId', params: { businessId, receiptId: r.id } })
+    },
   })
   const fe = save.fieldErrors
   const head = 'font-sans text-[12px] text-ink-faint'
   return (
     <>
+      {unsaved.dialog}
       <TopBar
         title={<PurchasesCrumb items={[<CrumbLink key="r" to="/b/$businessId/purchases/receipts" businessId={businessId} label={t('nav.purchases.receipts')} />, order ? t('purchases.receipt.fromOrder', { number: order.number }) : t('purchases.receipts.new')]} />}
         actions={

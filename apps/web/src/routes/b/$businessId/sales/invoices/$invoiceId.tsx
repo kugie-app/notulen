@@ -97,6 +97,11 @@ function InvoicePage() {
         }
         actions={
           <>
+            {can(grants, 'sales', 'create') && (
+              <Link to="/b/$businessId/sales/invoices/new" params={{ businessId }} search={{ copy: invoiceId }} className={buttonClasses({ variant: 'ghost', size: 'sm' })}>
+                {t('form.duplicate')}
+              </Link>
+            )}
             <PdfButton businessId={businessId} path={`/sales/invoices/${inv.id}/pdf`} name={inv.number} />
             {canEdit && inv.state !== 'void' && (
               <Link to="/b/$businessId/sales/invoices/$invoiceId/edit" params={{ businessId, invoiceId }} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>

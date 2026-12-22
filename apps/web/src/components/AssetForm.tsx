@@ -19,6 +19,7 @@ import {
 } from '../lib/assets'
 import { useAccountOptions } from '../lib/ledger'
 import { useSave } from '../lib/mutation'
+import { useUnsaved } from '../lib/unsaved'
 import { useMappings } from '../lib/queries'
 import type { AccountRow } from '../lib/types'
 import { ContactPicker } from './create/ContactPicker'
@@ -48,6 +49,7 @@ export function AssetForm({ businessId, initial, asset }: { businessId: string; 
   const { locale } = useLocale()
   const navigate = useNavigate()
   const [f, setF] = useState<Form>(initial)
+  const unsaved = useUnsaved(f)
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((x) => ({ ...x, [k]: v }))
 
   const categories = useAssetCategories(businessId)
@@ -98,7 +100,10 @@ export function AssetForm({ businessId, initial, asset }: { businessId: string; 
       credit_account_id: mode === 'opening' && (!x.credit_account_id || x.mode !== 'opening') ? openingEquity : mode === 'credit' && x.mode === 'opening' ? '' : x.credit_account_id,
     }))
 
-  const done = (a: Asset) => void navigate({ to: '/b/$businessId/assets/$assetId', params: { businessId, assetId: a.id } })
+  const done = (a: Asset) => {
+    unsaved.markSaved()
+    void navigate({ to: '/b/$businessId/assets/$assetId', params: { businessId, assetId: a.id } })
+  }
   const lockedCodes = ['depreciation_posted', 'asset_disposed']
   const create = useSave({
     mutationFn: (v: AssetInput, ctx) => api.post<Asset>(biz(businessId, '/assets'), v, ctx),
@@ -128,6 +133,7 @@ export function AssetForm({ businessId, initial, asset }: { businessId: string; 
   const depreciates = f.method !== 'none'
   return (
     <div className="flex flex-col gap-5">
+      {unsaved.dialog}
       {(lockedCode || fin) && (
         <div role="alert" className="rounded-[8px] bg-warning-tint px-4 py-3 text-[13px] leading-[19px] text-warning">
           {t(lockedCode === 'depreciation_posted' || (!lockedCode && asset?.status !== 'disposed') ? 'assets.locked.posted' : 'assets.locked.disposed')}{' '}

@@ -9,6 +9,7 @@ import { type TxInput, type TxKind, type TxView } from '../../../../../lib/bank'
 import { today } from '../../../../../lib/dates'
 import { errorMessage } from '../../../../../lib/errors'
 import { useSave } from '../../../../../lib/mutation'
+import { useUnsaved } from '../../../../../lib/unsaved'
 import { ContactPicker } from '../../../../../components/create/ContactPicker'
 
 export const Route = createFileRoute('/b/$businessId/bank/transactions/new')({
@@ -42,37 +43,50 @@ function NewTransaction() {
   const [contactId, setContactId] = useState<string | null>(null)
   const [memo, setMemo] = useState('')
   const [lines, setLines] = useState<Line[]>([blankLine()])
+  const unsaved = useUnsaved([kind, date, accountId, contactId, memo, lines])
   const setLine = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)))
   const total = sumAmounts(lines.map((l) => l.amount || '0'))
   const filled = lines.filter((l) => l.account_id && l.amount)
 
   const save = useSave({
-    mutationFn: (body: TxInput, ctx) => api.post<TxView>(biz(businessId, '/bank-transactions'), body, ctx),
+    mutationFn: ({ body }: { body: TxInput; another: boolean }, ctx) => api.post<TxView>(biz(businessId, '/bank-transactions'), body, ctx),
     invalidate: () => [['biz', businessId, 'ledger']],
     success: kind === 'receive' ? 'bank.tx.savedReceive' : 'bank.tx.savedSpend',
     quietCodes: ['period_locked'],
-    onSuccess: (tx) => void navigate({ to: '/b/$businessId/bank/transactions/$transactionId', params: { businessId, transactionId: tx.id } }),
+    onSuccess: (tx, v) => {
+      unsaved.markSaved()
+      if (!v.another) return void navigate({ to: '/b/$businessId/bank/transactions/$transactionId', params: { businessId, transactionId: tx.id } })
+      // Same account and date: usually the next row of the same statement.
+      setContactId(null)
+      setMemo('')
+      setLines([blankLine()])
+    },
   })
-  const submit = () =>
+  const submit = (another: boolean) =>
     save.mutate({
-      kind,
-      date,
-      account_id: accountId ?? '',
-      contact_id: contactId,
-      memo,
-      lines: filled.map((l) => ({ account_id: l.account_id ?? '', description: l.description, amount: l.amount })),
+      another,
+      body: {
+        kind,
+        date,
+        account_id: accountId ?? '',
+        contact_id: contactId,
+        memo,
+        lines: filled.map((l) => ({ account_id: l.account_id ?? '', description: l.description, amount: l.amount })),
+      },
     })
   const lineErr = Object.entries(save.fieldErrors).find(([k]) => k.startsWith('lines'))?.[1]
   const err = save.error && Object.keys(save.fieldErrors).length === 0 ? errorMessage(save.error, t) : null
 
   return (
     <>
+      {unsaved.dialog}
       <TopBar
         title={<BankCrumb businessId={businessId} items={[t(kind === 'receive' ? 'bank.tx.newReceive' : 'bank.tx.newSpend')]} />}
         actions={
           <>
             <Button size="sm" variant="ghost" label={t('common.cancel')} onClick={() => window.history.back()} />
-            <Button size="sm" label={t('common.save')} loading={save.isPending} disabled={!accountId || filled.length === 0} onClick={submit} />
+            <Button size="sm" variant="secondary" label={t('form.saveAnother')} disabled={save.isPending || !accountId || filled.length === 0} onClick={() => submit(true)} />
+            <Button size="sm" label={t('common.save')} loading={save.isPending} disabled={!accountId || filled.length === 0} onClick={() => submit(false)} />
           </>
         }
       />

@@ -5,6 +5,7 @@ import { api, biz } from '../lib/api'
 import { contactKeys, contactToInput, defaultNitku, emptyContact, type Contact, type ContactInput, type ContactTab, type TaxIdType } from '../lib/contacts'
 import { useAccountOptions } from '../lib/ledger'
 import { useSave } from '../lib/mutation'
+import { useConfirmClose } from '../lib/unsaved'
 import { useTransactionCodes } from '../lib/tax'
 import type { AccountRow } from '../lib/types'
 
@@ -104,6 +105,7 @@ export function ContactDrawer({
     if (!open) return
     setF(contact ? contactToInput(contact) : emptyContact(kind))
   }, [open, contact, kind])
+  const leave = useConfirmClose(f, open, onClose)
   const set = <K extends keyof ContactInput>(k: K, v: ContactInput[K]) => setF((x) => ({ ...x, [k]: v }))
 
   const codes = useTransactionCodes(businessId)
@@ -150,16 +152,17 @@ export function ContactDrawer({
   return (
     <Drawer
       open={open}
-      onClose={onClose}
+      onClose={leave.close}
       width={600}
       title={contact ? t('contacts.edit') : t('contacts.new')}
       footer={
         <>
-          <Button variant="ghost" label={t('common.cancel')} onClick={onClose} />
+          <Button variant="ghost" label={t('common.cancel')} onClick={leave.close} />
           <Button label={t('common.save')} loading={save.isPending} onClick={() => save.mutate(f)} />
         </>
       }
     >
+      {leave.dialog}
       <form
         className="flex flex-col gap-6"
         onSubmit={(e) => {

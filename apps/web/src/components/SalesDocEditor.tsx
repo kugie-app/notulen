@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useLocale, useT } from '@notulen/i18n'
 import {
@@ -17,6 +17,7 @@ import {
 import { api, biz } from '../lib/api'
 import { formatTaxNumber, type Contact } from '../lib/contacts'
 import { today } from '../lib/dates'
+import { copySalesLine, sameGap } from '../lib/copy'
 import { useWarehouseOptions } from '../lib/inventory'
 import { useSave } from '../lib/mutation'
 import { useBusiness } from '../lib/queries'
@@ -34,6 +35,7 @@ import {
   type Quote,
 } from '../lib/sales'
 import { useTransactionCodes, type CalcDiscount } from '../lib/tax'
+import { useUnsaved } from '../lib/unsaved'
 import { ContactPicker } from './create/ContactPicker'
 import { QtyInput } from './InventoryLines'
 import { InvoiceStatusBadge, useCustomerOptions } from './SalesShared'
@@ -114,6 +116,13 @@ function blank(termsDays: number): Draft {
   }
 }
 
+/** A new document with the same customer, lines and terms. Numbers, dates and links to other documents are not copied. */
+function copyOf(kind: PricedKind, d: AnyDoc): Draft {
+  const c = fromDoc(kind, d)
+  const date = today()
+  return { ...c, date, date2: sameGap(c.date, c.date2, date), reference: '', faktur_number: '', faktur_date: '', lines: c.lines.length ? c.lines.map(copySalesLine) : [newLine()] }
+}
+
 /** One line under the customer picker: tax id and address (Paper S2). */
 function customerLine(c: Contact | undefined): string {
   if (!c) return ''
@@ -127,12 +136,31 @@ function customerLine(c: Contact | undefined): string {
  * POST /tax/calculate on exactly what will be saved, so the figures match
  * what the server posts.
  */
-export function SalesDocEditor({ businessId, kind, doc, onSaved }: { businessId: string; kind: PricedKind; doc?: AnyDoc; onSaved: (id: string) => void }) {
+export function SalesDocEditor({
+  businessId,
+  kind,
+  doc,
+  copyFrom,
+  contactId,
+  onSaved,
+}: {
+  businessId: string
+  kind: PricedKind
+  /** The document to edit; none for a new one */
+  doc?: AnyDoc
+  /** Start a new document as a copy of this one */
+  copyFrom?: AnyDoc
+  /** Start a new document for this customer */
+  contactId?: string
+  onSaved: (id: string) => void
+}) {
   const t = useT()
   const { locale } = useLocale()
   const business = useBusiness(businessId).data
   const termsDays = Number(business?.invoice_settings?.terms_days ?? 30) || 0
-  const [d, setD] = useState<Draft>(() => (doc ? fromDoc(kind, doc) : blank(kind === 'invoice' ? termsDays : kind === 'quote' ? 14 : 7)))
+  const blankDays = kind === 'invoice' ? termsDays : kind === 'quote' ? 14 : 7
+  const [d, setD] = useState<Draft>(() => (doc ? fromDoc(kind, doc) : copyFrom ? copyOf(kind, copyFrom) : { ...blank(blankDays), contact_id: contactId ?? null }))
+  const unsaved = useUnsaved(d)
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }))
   const customers = useCustomerOptions(businessId)
   const contact = d.contact_id ? customers.byId.get(d.contact_id) : undefined
@@ -160,6 +188,15 @@ export function SalesDocEditor({ businessId, kind, doc, onSaved }: { businessId:
       ...(kind === 'invoice' ? { date2: addDays(d.date, c.payment_terms_days || termsDays) } : {}),
     })
   }
+
+  // A customer given by the page we came from gets the same defaults as one picked by hand.
+  const prefill = useRef(contactId)
+  const given = contactId ? customers.byId.get(contactId) : undefined
+  useEffect(() => {
+    if (!given || prefill.current !== given.id) return
+    prefill.current = undefined
+    if (d.contact_id === given.id) pickCustomer(given.id, given)
+  })
 
   const body = (draft: boolean) => {
     const base = {
@@ -192,7 +229,7 @@ export function SalesDocEditor({ businessId, kind, doc, onSaved }: { businessId:
   }
 
   const save = useSave({
-    mutationFn: async (v: { draft: boolean; post: boolean }, ctx) => {
+    mutationFn: async (v: { draft: boolean; post: boolean; another?: boolean }, ctx) => {
       const b = body(v.draft)
       const saved = doc
         ? await api.put<AnyDoc>(biz(businessId, `${paths[kind]}/${doc.id}`), b)
@@ -203,8 +240,12 @@ export function SalesDocEditor({ businessId, kind, doc, onSaved }: { businessId:
       return saved
     },
     invalidate: () => [salesKeys.all(businessId), ['biz', businessId, 'ledger']],
-    success: kind === 'invoice' ? 'sales.invoice.saved' : kind === 'quote' ? 'sales.quote.saved' : 'sales.order.saved',
-    onSuccess: (r) => onSaved(r.id),
+    success: (r, v) => (v.another ? t('form.savedNumber', { number: r.number }) : t(kind === 'invoice' ? 'sales.invoice.saved' : kind === 'quote' ? 'sales.quote.saved' : 'sales.order.saved')),
+    onSuccess: (r, v) => {
+      unsaved.markSaved()
+      if (!v.another) return onSaved(r.id)
+      setD((x) => ({ ...blank(blankDays), date: x.date, date2: addDays(x.date, blankDays), warehouse_id: x.warehouse_id }))
+    },
   })
   const fe = save.fieldErrors
 
@@ -215,6 +256,7 @@ export function SalesDocEditor({ businessId, kind, doc, onSaved }: { businessId:
 
   return (
     <>
+      {unsaved.dialog}
       <TopBar
         title={
           <div className="flex items-center gap-3">
@@ -233,6 +275,9 @@ export function SalesDocEditor({ businessId, kind, doc, onSaved }: { businessId:
         }
         actions={
           <>
+            {!doc && !copyFrom && !contactId && (
+              <Button variant="ghost" size="sm" label={t(kind === 'invoice' ? 'form.issueAnother' : 'form.saveAnother')} disabled={save.isPending} onClick={() => save.mutate({ draft: false, post: true, another: true })} />
+            )}
             {kind === 'invoice' && state !== 'posted' && (
               <Button variant="secondary" size="sm" label={t('sales.saveDraft')} loading={save.isPending} onClick={() => save.mutate({ draft: true, post: false })} />
             )}

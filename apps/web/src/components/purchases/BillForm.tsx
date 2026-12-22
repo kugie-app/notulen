@@ -5,6 +5,7 @@ import { Amount, Button, Checkbox, DateInput, PageContent, Select, Switch, Texta
 import { api, biz } from '../../lib/api'
 import { useContactOptions } from '../../lib/contacts'
 import { today as todayIso } from '../../lib/dates'
+import { copyPurchaseLine, sameGap } from '../../lib/copy'
 import { useWarehouseOptions } from '../../lib/inventory'
 import { useSave } from '../../lib/mutation'
 import { addDays, noDiscount, purKeys, receiptUnbilled, remainingQty, type Bill, type Discount, type Order, type Receipt } from '../../lib/purchases'
@@ -13,6 +14,7 @@ import { Notice } from '../AuthLayout'
 import { CrumbLink, FieldGroupTitle, PurchasesCrumb, StatusBadge, SupplierPicker, useTaxCalc } from './common'
 import { draftFromBillLine, LinesEditor, newDraftLine, toBillLineInput, toCalcLine, usedDraftLines, type DraftLine } from './LinesEditor'
 import { errorMessage } from '../../lib/errors'
+import { useUnsaved } from '../../lib/unsaved'
 
 interface SlipDraft {
   slip_number: string
@@ -81,6 +83,13 @@ function billToDraft(b: Bill, taxes: Map<string, Tax>): BillDraft {
   }
 }
 
+/** A new bill with the same supplier and lines. The supplier's numbers, the dates, slips and links to orders are not copied. */
+function copyOf(b: Bill, taxes: Map<string, Tax>): BillDraft {
+  const c = billToDraft(b, taxes)
+  const date = todayIso()
+  return { ...c, date, due_date: sameGap(c.date, c.due_date, date), supplier_invoice_number: '', tax_invoice_number: '', tax_invoice_date: '', order_id: null, slips: {}, lines: c.lines.map(copyPurchaseLine) }
+}
+
 /** Lines of a goods receipt that are not billed yet; price, discount and taxes from the order line when there is one. */
 function linesFromReceipt(r: Receipt, o: Order | undefined, taxes: Map<string, Tax>): DraftLine[] {
   const orderLines = new Map((o?.lines ?? []).map((l) => [l.id ?? '', l]))
@@ -146,9 +155,12 @@ export function BillForm({
   receipt,
   order,
   supplierId,
+  copyFrom,
 }: {
   businessId: string
   bill?: Bill
+  /** Start a new bill as a copy of this one */
+  copyFrom?: Bill
   receipt?: Receipt
   order?: Order
   supplierId?: string
@@ -166,12 +178,16 @@ export function BillForm({
     return base
   })
   const loaded = useRef(false)
+  const unsaved = useUnsaved(d, Boolean(taxesQ.data))
 
   // Fill the form once the bill (or its source document) and the tax list are in.
   useEffect(() => {
     if (loaded.current || !taxesQ.data) return
     if (bill) {
       setD(billToDraft(bill, taxes))
+      loaded.current = true
+    } else if (copyFrom) {
+      setD(copyOf(copyFrom, taxes))
       loaded.current = true
     } else if (receipt) {
       const lines = linesFromReceipt(receipt, order, taxes)
@@ -197,10 +213,10 @@ export function BillForm({
       }))
       loaded.current = true
     }
-  }, [bill, receipt, order, taxes, taxesQ.data])
+  }, [bill, copyFrom, receipt, order, taxes, taxesQ.data])
 
   // Supplier defaults (terms, tax code, inclusive prices) for new bills.
-  const lastSupplier = useRef<string | null>(bill?.supplier_id ?? null)
+  const lastSupplier = useRef<string | null>((bill ?? copyFrom)?.supplier_id ?? null)
   useEffect(() => {
     if (!d.supplier_id || d.supplier_id === lastSupplier.current) return
     const c = suppliers.byId.get(d.supplier_id)
@@ -230,8 +246,8 @@ export function BillForm({
   const pphIds = [...new Set(used.map((l) => l.pph).filter(Boolean))]
   const pphAmounts = new Map<string, TaxAmount>((r?.taxes ?? []).filter((x) => x.is_withholding).map((x) => [x.tax_id, x]))
 
-  const save = useSave<void, Bill>({
-    mutationFn: (_: void, ctx) => {
+  const save = useSave<{ another: boolean }, Bill>({
+    mutationFn: (_, ctx) => {
       const body = {
         supplier_id: d.supplier_id,
         supplier_invoice_number: d.supplier_invoice_number,
@@ -253,8 +269,13 @@ export function BillForm({
       return bill ? api.put<Bill>(biz(businessId, `/purchase-bills/${bill.id}`), body) : api.post<Bill>(biz(businessId, '/purchase-bills'), body, ctx)
     },
     invalidate: () => [purKeys.all(businessId), ['biz', businessId, 'ledger']],
-    success: bill ? 'purchases.bill.updated' : 'purchases.bill.created',
-    onSuccess: (b) => void navigate({ to: '/b/$businessId/purchases/bills/$billId', params: { businessId, billId: b.id } }),
+    success: (b, v) => (v.another ? t('form.savedNumber', { number: b.number }) : t(bill ? 'purchases.bill.updated' : 'purchases.bill.created')),
+    onSuccess: (b, v) => {
+      unsaved.markSaved()
+      if (!v.another) return void navigate({ to: '/b/$businessId/purchases/bills/$billId', params: { businessId, billId: b.id } })
+      lastSupplier.current = null
+      setD((x) => ({ ...blankBill(), date: x.date, due_date: addDays(x.date, 30), warehouse_id: x.warehouse_id }))
+    },
   })
   const fe = save.fieldErrors
   const masa = d.tax_invoice_date ? formatDate(d.tax_invoice_date, locale, 'monthYear') : formatDate(d.date, locale, 'monthYear')
@@ -263,6 +284,7 @@ export function BillForm({
 
   return (
     <>
+      {unsaved.dialog}
       <TopBar
         title={
           <PurchasesCrumb
@@ -278,14 +300,17 @@ export function BillForm({
         actions={
           <>
             <Button variant="ghost" size="sm" label={t('common.cancel')} onClick={() => window.history.back()} />
-            <Button size="sm" label={t('purchases.bill.save')} loading={save.isPending} disabled={!d.supplier_id || used.length === 0} onClick={() => save.mutate()} />
+            {!bill && !copyFrom && !receipt && !order && !supplierId && (
+              <Button variant="ghost" size="sm" label={t('form.saveAnother')} disabled={save.isPending || !d.supplier_id || used.length === 0} onClick={() => save.mutate({ another: true })} />
+            )}
+            <Button size="sm" label={t('purchases.bill.save')} loading={save.isPending} disabled={!d.supplier_id || used.length === 0} onClick={() => save.mutate({ another: false })} />
           </>
         }
       />
       <PageContent>
         <div className="flex gap-8 py-1 max-[1180px]:flex-col">
           <div className="flex min-w-0 grow flex-col gap-6">
-            <div className="flex gap-4 max-[1180px]:flex-wrap">
+            <div className="flex flex-wrap gap-4">
               <SupplierPicker businessId={businessId} className="min-w-[220px] grow-[2]" value={d.supplier_id} onChange={(v) => set({ supplier_id: v })} error={fe.supplier_id} disabled={Boolean(receipt || order) && !bill} />
               <TextField fieldClassName="min-w-[150px] grow" label={t('purchases.f.supplierInvoice')} value={d.supplier_invoice_number} onChange={(e) => set({ supplier_invoice_number: e.target.value })} error={fe.supplier_invoice_number} />
               <DateInput className="w-[160px] shrink-0" label={t('purchases.f.date')} value={d.date} onChange={(v) => set({ date: v, due_date: supplier && !bill ? addDays(v, supplier.payment_terms_days || 0) : d.due_date })} error={fe.date} />

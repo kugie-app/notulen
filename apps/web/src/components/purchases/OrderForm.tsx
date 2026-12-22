@@ -4,6 +4,7 @@ import { useLocale, useT } from '@notulen/i18n'
 import { Amount, Button, Checkbox, DateInput, PageContent, Select, Textarea, TextField, TopBar, TotalRow, toCents } from '@notulen/ui'
 import { api, biz } from '../../lib/api'
 import { useContactOptions } from '../../lib/contacts'
+import { copyPurchaseLine, sameGap } from '../../lib/copy'
 import { today } from '../../lib/dates'
 import { useWarehouseOptions } from '../../lib/inventory'
 import { useSave } from '../../lib/mutation'
@@ -13,6 +14,7 @@ import { Notice } from '../AuthLayout'
 import { CrumbLink, PurchasesCrumb, StatusBadge, SupplierPicker, useTaxCalc } from './common'
 import { draftFromOrderLine, LinesEditor, newDraftLine, toCalcLine, toOrderLineInput, usedDraftLines, type DraftLine } from './LinesEditor'
 import { errorMessage } from '../../lib/errors'
+import { useUnsaved } from '../../lib/unsaved'
 
 interface OrderDraft {
   supplier_id: string | null
@@ -27,7 +29,20 @@ interface OrderDraft {
 }
 
 /** Create or edit a purchase order: supplier, dates, lines and live totals. */
-export function OrderForm({ businessId, order }: { businessId: string; order?: Order }) {
+export function OrderForm({
+  businessId,
+  order,
+  copyFrom,
+  supplierId,
+}: {
+  businessId: string
+  order?: Order
+  /** Start a new order as a copy of this one */
+  copyFrom?: Order
+  /** Start a new order for this supplier */
+  supplierId?: string
+}) {
+  const source = order ?? copyFrom
   const t = useT()
   const { locale } = useLocale()
   const navigate = useNavigate()
@@ -36,23 +51,25 @@ export function OrderForm({ businessId, order }: { businessId: string; order?: O
   const suppliers = useContactOptions(businessId, 'supplier')
   const warehouses = useWarehouseOptions(businessId)
   const [d, setD] = useState<OrderDraft>(() => ({
-    supplier_id: order?.supplier_id ?? null,
+    supplier_id: source?.supplier_id ?? supplierId ?? null,
     date: order?.date.slice(0, 10) ?? today(),
-    expected_date: order?.expected_date?.slice(0, 10) ?? '',
+    expected_date: order ? (order.expected_date?.slice(0, 10) ?? '') : copyFrom ? sameGap(copyFrom.date.slice(0, 10), copyFrom.expected_date?.slice(0, 10) ?? '', today()) : '',
     supplier_ref: order?.supplier_ref ?? '',
-    warehouse_id: order?.warehouse_id ?? null,
-    prices_include_tax: Boolean(order?.prices_include_tax),
-    transaction_code: order?.transaction_code || '01',
-    memo: order?.memo ?? '',
+    warehouse_id: source?.warehouse_id ?? null,
+    prices_include_tax: Boolean(source?.prices_include_tax),
+    transaction_code: source?.transaction_code || '01',
+    memo: source?.memo ?? '',
     lines: [newDraftLine('item')],
   }))
-  const loaded = useRef(!order)
+  const unsaved = useUnsaved(d, Boolean(taxesQ.data))
+  const loaded = useRef(!source)
   useEffect(() => {
-    if (loaded.current || !order || !taxesQ.data) return
+    if (loaded.current || !source || !taxesQ.data) return
     loaded.current = true
-    setD((x) => ({ ...x, lines: order.lines.length ? order.lines.map((l) => draftFromOrderLine(l, taxes)) : x.lines }))
-  }, [order, taxes, taxesQ.data])
-  const lastSupplier = useRef<string | null>(order?.supplier_id ?? null)
+    const lines = source.lines.map((l) => draftFromOrderLine(l, taxes))
+    setD((x) => ({ ...x, lines: lines.length ? (order ? lines : lines.map(copyPurchaseLine)) : x.lines }))
+  }, [source, order, taxes, taxesQ.data])
+  const lastSupplier = useRef<string | null>(source?.supplier_id ?? null)
   useEffect(() => {
     if (!d.supplier_id || d.supplier_id === lastSupplier.current) return
     const c = suppliers.byId.get(d.supplier_id)
@@ -63,13 +80,13 @@ export function OrderForm({ businessId, order }: { businessId: string; order?: O
 
   const set = (p: Partial<OrderDraft>) => setD((x) => ({ ...x, ...p }))
   const used = usedDraftLines(d.lines)
-  const req: CalcRequest | null = used.length ? { date: d.date || today(), prices_include_tax: d.prices_include_tax, transaction_code: d.transaction_code, discount: order?.discount ?? noDiscount(), lines: used.map(toCalcLine) } : null
+  const req: CalcRequest | null = used.length ? { date: d.date || today(), prices_include_tax: d.prices_include_tax, transaction_code: d.transaction_code, discount: source?.discount ?? noDiscount(), lines: used.map(toCalcLine) } : null
   const calc = useTaxCalc(businessId, req)
   const r = calc.data
   const ppnTax = (r?.taxes ?? []).find((x) => x.kind === 'PPN')
 
-  const save = useSave<void, Order>({
-    mutationFn: (_: void, ctx) => {
+  const save = useSave<{ another: boolean }, Order>({
+    mutationFn: (_, ctx) => {
       const body = {
         supplier_id: d.supplier_id,
         date: d.date,
@@ -78,19 +95,25 @@ export function OrderForm({ businessId, order }: { businessId: string; order?: O
         warehouse_id: d.warehouse_id || warehouses.defaultId,
         prices_include_tax: d.prices_include_tax,
         transaction_code: d.transaction_code,
-        discount: order?.discount ?? noDiscount(),
+        discount: source?.discount ?? noDiscount(),
         memo: d.memo,
         lines: used.map(toOrderLineInput),
       }
       return order ? api.put<Order>(biz(businessId, `/purchase-orders/${order.id}`), body) : api.post<Order>(biz(businessId, '/purchase-orders'), body, ctx)
     },
     invalidate: () => [purKeys.all(businessId)],
-    success: order ? 'purchases.order.updated' : 'purchases.order.created',
-    onSuccess: (o) => void navigate({ to: '/b/$businessId/purchases/orders/$orderId', params: { businessId, orderId: o.id } }),
+    success: (o, v) => (v.another ? t('form.savedNumber', { number: o.number }) : t(order ? 'purchases.order.updated' : 'purchases.order.created')),
+    onSuccess: (o, v) => {
+      unsaved.markSaved()
+      if (!v.another) return void navigate({ to: '/b/$businessId/purchases/orders/$orderId', params: { businessId, orderId: o.id } })
+      lastSupplier.current = null
+      setD((x) => ({ supplier_id: null, date: x.date, expected_date: '', supplier_ref: '', warehouse_id: x.warehouse_id, prices_include_tax: false, transaction_code: '01', memo: '', lines: [newDraftLine('item')] }))
+    },
   })
   const fe = save.fieldErrors
   return (
     <>
+      {unsaved.dialog}
       <TopBar
         title={
           <PurchasesCrumb
@@ -106,7 +129,10 @@ export function OrderForm({ businessId, order }: { businessId: string; order?: O
         actions={
           <>
             <Button variant="ghost" size="sm" label={t('common.cancel')} onClick={() => window.history.back()} />
-            <Button size="sm" label={t('purchases.order.save')} loading={save.isPending} disabled={!d.supplier_id || used.length === 0} onClick={() => save.mutate()} />
+            {!source && !supplierId && (
+              <Button variant="ghost" size="sm" label={t('form.saveAnother')} disabled={save.isPending || !d.supplier_id || used.length === 0} onClick={() => save.mutate({ another: true })} />
+            )}
+            <Button size="sm" label={t('purchases.order.save')} loading={save.isPending} disabled={!d.supplier_id || used.length === 0} onClick={() => save.mutate({ another: false })} />
           </>
         }
       />

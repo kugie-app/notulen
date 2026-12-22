@@ -82,6 +82,11 @@ function OrderPage() {
         }
         actions={
           <>
+            {canCreate && (
+              <Link to="/b/$businessId/sales/orders/new" params={{ businessId }} search={{ copy: orderId }} className={buttonClasses({ variant: 'ghost', size: 'sm' })}>
+                {t('form.duplicate')}
+              </Link>
+            )}
             <PdfButton businessId={businessId} path={`/sales/orders/${order.id}/pdf`} name={order.number} />
             {canEdit && isOpen && (
               <Link to="/b/$businessId/sales/orders/$orderId/edit" params={{ businessId, orderId }} className={buttonClasses({ variant: 'secondary', size: 'sm' })}>

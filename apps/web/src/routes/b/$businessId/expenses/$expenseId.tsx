@@ -107,6 +107,11 @@ function ExpensePage() {
             {canEdit && can(grants, 'expenses', 'delete') && livePayments.length === 0 && (
               <Button variant="ghost" size="sm" className="!text-negative" label={t('expenses.void')} onClick={() => setOpen('void')} />
             )}
+            {can(grants, 'expenses', 'create') && (
+              <Link to="/b/$businessId/expenses/new" params={{ businessId }} search={{ copy: expenseId }} className={buttonClasses({ size: 'sm', variant: 'ghost' })}>
+                {t('form.duplicate')}
+              </Link>
+            )}
             {canEdit && livePayments.length === 0 && (
               <Link to="/b/$businessId/expenses/$expenseId/edit" params={{ businessId, expenseId }} className={buttonClasses({ size: 'sm', variant: e.pay_later && hasOwed ? 'secondary' : 'primary' })}>
                 {t('common.edit')}

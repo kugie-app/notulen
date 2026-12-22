@@ -32,6 +32,7 @@ import { rangeSearch, withMonthDefault } from '../../../../lib/dates'
 import { can } from '../../../../lib/grants'
 import { sourceKey } from '../../../../lib/ledger'
 import { useSave } from '../../../../lib/mutation'
+import { ContactCreateMenu } from '../../../../components/CreateMenu'
 import { useBusiness } from '../../../../lib/queries'
 
 export const Route = createFileRoute('/b/$businessId/contacts/$contactId')({
@@ -92,7 +93,8 @@ function ContactPage() {
             {can(grants, 'contacts', 'edit') && (
               <Button variant="secondary" size="sm" label={c.is_archived ? t('contacts.restore') : t('contacts.archive')} loading={archive.isPending} onClick={() => archive.mutate(c)} />
             )}
-            {can(grants, 'contacts', 'edit') && <Button size="sm" label={t('common.edit')} onClick={() => setEditing(true)} />}
+            {can(grants, 'contacts', 'edit') && <Button variant="secondary" size="sm" label={t('common.edit')} onClick={() => setEditing(true)} />}
+            <ContactCreateMenu businessId={businessId} contact={c} />
           </>
         }
       />

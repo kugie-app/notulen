@@ -49,6 +49,7 @@ import {
 } from '../lib/inventory'
 import { useAccountOptions } from '../lib/ledger'
 import { useSave } from '../lib/mutation'
+import { useUnsaved } from '../lib/unsaved'
 import { formatQty } from '../lib/qty'
 import { useBusiness } from '../lib/queries'
 import { Notice } from './AuthLayout'
@@ -289,6 +290,7 @@ export function StockDocForm({ businessId, kind, doc, onDone }: { businessId: st
   const { options: accounts } = useAccountOptions(businessId)
   const [h, setH] = useState<Header>(() => headerOf(kind, doc, wh.defaultId))
   const [lines, setLines] = useState<StockEditorLine[]>(() => linesOf(kind, doc))
+  const unsaved = useUnsaved([h, lines])
   // The default warehouse arrives after the first render on a cold cache.
   useEffect(() => {
     if (!doc && !h.warehouse_id && wh.defaultId) setH((x) => ({ ...x, warehouse_id: wh.defaultId }))
@@ -304,6 +306,7 @@ export function StockDocForm({ businessId, kind, doc, onDone }: { businessId: st
     success: kind === 'stock-counts' ? 'inventory.counts.saved' : 'inventory.doc.saved',
     quietCodes: ['period_locked', 'insufficient_stock', 'stock_already_used', 'not_in_transit'],
     onSuccess: (r) => {
+      unsaved.markSaved()
       if (onDone) onDone(r.id)
       else void open(kind, r.id)
     },
@@ -337,6 +340,7 @@ export function StockDocForm({ businessId, kind, doc, onDone }: { businessId: st
         if (!locked && used.length > 0) save.mutate()
       }}
     >
+      {unsaved.dialog}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
         <DateInput label={t('ledger.date')} value={h.date} onChange={(v) => set('date', v)} error={locked ? t('error.period_locked') : save.fieldErrors.date} required />
         <Select

@@ -5,6 +5,7 @@ import { Amount, Button, Card, Checkbox, DateInput, EmptyState, MoneyInput, Page
 import { api, biz } from '../../lib/api'
 import { today } from '../../lib/dates'
 import { useSave } from '../../lib/mutation'
+import { useUnsaved } from '../../lib/unsaved'
 import { allocationSummary, autoAllocate, isGiro, isOverdue, PAYMENT_METHODS, purKeys, sumMoney, usePurchaseList, type Payment, type PaymentMethod } from '../../lib/purchases'
 import { Notice } from '../AuthLayout'
 import { CrumbLink, PurchasesCrumb, SupplierPicker, usePayFromOptions } from './common'
@@ -41,6 +42,7 @@ export function PaymentForm({ businessId, supplierId, billId }: { businessId: st
   const [reference, setReference] = useState('')
   const [memo, setMemo] = useState('')
   const [alloc, setAlloc] = useState<Record<string, AllocDraft>>({})
+  const unsaved = useUnsaved([supplier, date, accountId, method, giroNumber, giroDue, amount, charges, reference, memo, alloc])
   const bills = usePurchaseList(businessId, 'purchase-bills', { supplier_id: supplier ?? undefined, unpaid: true }, Boolean(supplier))
   const rows = useMemo(() => [...(bills.data ?? [])].sort((a, b) => (a.due_date ?? '').localeCompare(b.due_date ?? '')), [bills.data])
   const account = accountId || payFrom.options[0]?.value || ''
@@ -98,12 +100,16 @@ export function PaymentForm({ businessId, supplierId, billId }: { businessId: st
       ),
     invalidate: () => [purKeys.all(businessId), ['biz', businessId, 'ledger']],
     success: 'purchases.pay.recorded',
-    onSuccess: (p) => void navigate({ to: '/b/$businessId/purchases/payments/$paymentId', params: { businessId, paymentId: p.id } }),
+    onSuccess: (p) => {
+      unsaved.markSaved()
+      void navigate({ to: '/b/$businessId/purchases/payments/$paymentId', params: { businessId, paymentId: p.id } })
+    },
   })
   const fe = save.fieldErrors
 
   return (
     <>
+      {unsaved.dialog}
       <TopBar
         title={<PurchasesCrumb items={[<CrumbLink key="p" to="/b/$businessId/purchases/payments" businessId={businessId} label={t('nav.purchases.payments')} />, t('purchases.payment.new')]} />}
         actions={

@@ -10,6 +10,7 @@ import { errorMessage } from '../../../../../lib/errors'
 import { useAccountOptions } from '../../../../../lib/ledger'
 import { useSave } from '../../../../../lib/mutation'
 import { useBusiness } from '../../../../../lib/queries'
+import { useUnsaved } from '../../../../../lib/unsaved'
 
 export const Route = createFileRoute('/b/$businessId/accounting/journals/new')({ component: NewJournal })
 
@@ -22,11 +23,12 @@ function NewJournal() {
   const [date, setDate] = useState(today())
   const [memo, setMemo] = useState('')
   const [lines, setLines] = useState<EditorLine[]>([newLine(), newLine()])
+  const unsaved = useUnsaved([date, memo, lines])
   const totals = lineTotals(lines)
   const locked = Boolean(lockDate && date <= lockDate)
 
   const save = useSave({
-    mutationFn: (_: void, ctx) =>
+    mutationFn: (_: { another: boolean }, ctx) =>
       api.post<{ id: string }>(
         biz(businessId, '/journals'),
         {
@@ -39,12 +41,18 @@ function NewJournal() {
     invalidate: () => [['biz', businessId, 'ledger']],
     success: 'journal.saved',
     quietCodes: ['period_locked'],
-    onSuccess: (r) => void navigate({ to: '/b/$businessId/accounting/journals/$journalId', params: { businessId, journalId: r.id } }),
+    onSuccess: (r, v) => {
+      unsaved.markSaved()
+      if (!v.another) return void navigate({ to: '/b/$businessId/accounting/journals/$journalId', params: { businessId, journalId: r.id } })
+      setMemo('')
+      setLines([newLine(), newLine()])
+    },
   })
   const serverError = isApiError(save.error) && (save.error.code === 'period_locked' || save.error.isInvalid) ? errorMessage(save.error, t) : null
 
   return (
     <>
+      {unsaved.dialog}
       <TopBar
         title={
           <Breadcrumb
@@ -63,7 +71,7 @@ function NewJournal() {
           className="flex flex-col gap-6"
           onSubmit={(e) => {
             e.preventDefault()
-            if (totals.balanced && !locked) save.mutate()
+            if (totals.balanced && !locked) save.mutate({ another: false })
           }}
         >
           <div className="flex gap-3">
@@ -78,6 +86,7 @@ function NewJournal() {
             <Link to="/b/$businessId/accounting/journals" params={{ businessId }} className={buttonClasses({ variant: 'ghost' })}>
               {t('common.cancel')}
             </Link>
+            <Button variant="secondary" label={t('form.saveAnother')} disabled={save.isPending || !totals.balanced || locked} onClick={() => save.mutate({ another: true })} />
             <Button type="submit" label={t('journal.post')} loading={save.isPending} disabled={!totals.balanced || locked} />
           </div>
         </form>

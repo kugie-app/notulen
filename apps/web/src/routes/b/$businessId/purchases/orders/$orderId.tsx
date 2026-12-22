@@ -70,6 +70,7 @@ function OrderPage() {
             {canEdit && o.status === 'closed' && (
               <ConfirmAction businessId={businessId} label={t('purchases.order.reopen')} title={t('purchases.order.reopen.title')} path={`/purchase-orders/${o.id}/reopen`} success="purchases.order.reopened" />
             )}
+            {canCreate && <Button variant="ghost" size="sm" label={t('form.duplicate')} onClick={() => void navigate({ to: '/b/$businessId/purchases/orders/new', params: { businessId }, search: { copy: o.id } })} />}
             <PdfButton businessId={businessId} path={`/purchase-orders/${o.id}/pdf`} fileName={o.number} />
             {canEdit && o.status !== 'void' && <EmailOrderButton businessId={businessId} orderId={o.id} defaultTo={emails} />}
             {canEdit && openish && <Button variant="secondary" size="sm" label={t('common.edit')} onClick={() => void navigate({ to: '/b/$businessId/purchases/orders/$orderId/edit', params: { businessId, orderId: o.id } })} />}

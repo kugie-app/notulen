@@ -10,6 +10,7 @@ import { useAccountOptions } from '../lib/ledger'
 import { useSave } from '../lib/mutation'
 import { useBusiness } from '../lib/queries'
 import { useTaxOptions } from '../lib/tax'
+import { useUnsaved } from '../lib/unsaved'
 import type { AccountRow } from '../lib/types'
 import { FieldRow } from './Settings'
 import { Notice } from './AuthLayout'
@@ -94,11 +95,12 @@ function toInput(f: Form): ItemInput {
 const isInventoryAccount = (a: AccountRow) => a.category === 'inventory'
 
 /** Create or edit an item. Type, base unit, stock tracking and costing lock once stock has moved (409 item_has_stock). */
-export function InventoryItemForm({ businessId, item }: { businessId: string; item: ItemView | null }) {
+export function InventoryItemForm({ businessId, item, copyFrom }: { businessId: string; item: ItemView | null; /** Start a new item as a copy of this one */ copyFrom?: ItemView }) {
   const t = useT()
   const navigate = useNavigate()
   const grants = useBusiness(businessId).data?.grants
-  const [f, setF] = useState<Form>(() => (item ? fromItem(item) : blank))
+  const [f, setF] = useState<Form>(() => (item ? fromItem(item) : copyFrom ? { ...fromItem(copyFrom), code: '', sku: '', barcode: '', is_archived: false } : blank))
+  const unsaved = useUnsaved(f)
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((x) => ({ ...x, [k]: v }))
   const units = useUnits(businessId).data ?? []
   const unitOptions = units.filter((u) => !u.is_archived || u.id === f.unit_id || f.units.some((r) => r.unit_id === u.id)).map((u) => ({ value: u.id, label: u.name, hint: u.code }))
@@ -112,13 +114,16 @@ export function InventoryItemForm({ businessId, item }: { businessId: string; it
   const [confirmDelete, setConfirmDelete] = useState(false)
 
   const save = useSave({
-    mutationFn: (v: Form, ctx) => (item ? api.put<ItemView>(biz(businessId, `/items/${item.id}`), toInput(v)) : api.post<ItemView>(biz(businessId, '/items'), toInput(v), ctx)),
-    optimistic: item ? { queryKey: () => invKeys.item(businessId, item.id), update: (old, v) => (old ? { ...(old as ItemView), ...toInput(v), units: (old as ItemView).units } : old) } : undefined,
+    mutationFn: ({ form: v }: { form: Form; another?: boolean }, ctx) => (item ? api.put<ItemView>(biz(businessId, `/items/${item.id}`), toInput(v)) : api.post<ItemView>(biz(businessId, '/items'), toInput(v), ctx)),
+    optimistic: item ? { queryKey: () => invKeys.item(businessId, item.id), update: (old, { form: v }) => (old ? { ...(old as ItemView), ...toInput(v), units: (old as ItemView).units } : old) } : undefined,
     invalidate: () => [invKeys.all(businessId)],
-    success: 'inventory.item.saved',
+    success: (r, v) => (v.another ? t('form.savedNumber', { number: r.name }) : t('inventory.item.saved')),
     quietCodes: ['item_has_stock', 'code_taken'],
-    onSuccess: (r) => {
-      if (!item) void navigate({ to: '/b/$businessId/inventory/items/$itemId', params: { businessId, itemId: r.id } })
+    onSuccess: (r, v) => {
+      unsaved.markSaved()
+      // The next item usually shares its type, category, unit and taxes with this one.
+      if (v.another) setF((x) => ({ ...x, code: '', name: '', description: '', units: [], sku: '', barcode: '', sell_price: '', buy_price: '', coretax_code: '', min_stock: '' }))
+      else if (!item) void navigate({ to: '/b/$businessId/inventory/items/$itemId', params: { businessId, itemId: r.id } })
     },
   })
   const remove = useSave({
@@ -142,9 +147,10 @@ export function InventoryItemForm({ businessId, item }: { businessId: string; it
       className="flex flex-col gap-6"
       onSubmit={(e) => {
         e.preventDefault()
-        save.mutate(f)
+        save.mutate({ form: f })
       }}
     >
+      {unsaved.dialog}
       <fieldset disabled={!editable} className="flex flex-col gap-6">
         <Card title={t('inventory.item.section.basic')} padded>
           <FieldRow>
@@ -257,6 +263,7 @@ export function InventoryItemForm({ businessId, item }: { businessId: string; it
       {conflict && <Notice tone="error">{conflict}</Notice>}
       <div className="flex items-center justify-end gap-2">
         {item && can(grants, 'inventory', 'delete') && <Button variant="ghost" className="mr-auto !text-negative" label={t('common.delete')} onClick={() => setConfirmDelete(true)} />}
+        {editable && !item && !copyFrom && <Button variant="secondary" label={t('form.saveAnother')} disabled={save.isPending} onClick={() => save.mutate({ form: f, another: true })} />}
         {editable && <Button type="submit" label={t('common.save')} loading={save.isPending} />}
       </div>
 
