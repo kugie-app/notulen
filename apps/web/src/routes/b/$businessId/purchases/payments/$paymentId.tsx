@@ -121,6 +121,11 @@ function PaymentPage() {
                     <TH align="right" className="w-36">
                       {t('purchases.alloc.discount')}
                     </TH>
+                    {toCents(p.withheld) ? (
+                      <TH align="right" className="w-44">
+                        {t('purchases.alloc.pph')}
+                      </TH>
+                    ) : null}
                   </tr>
                 </THead>
                 <TBody>
@@ -137,6 +142,16 @@ function PaymentPage() {
                       <TD align="right" mono>
                         {toCents(a.discount) ? <Amount value={a.discount} symbol={false} /> : '–'}
                       </TD>
+                      {toCents(p.withheld) ? (
+                        <TD align="right" mono>
+                          {toCents(a.withheld ?? '0') ? <Amount value={a.withheld ?? '0'} symbol={false} /> : '–'}
+                          {(a.withholdings ?? []).map((w) => (
+                            <span key={w.id ?? w.tax_id} className="block text-[12px] text-ink-faint" title={w.object_name}>
+                              {w.object_code}
+                            </span>
+                          ))}
+                        </TD>
+                      ) : null}
                     </TR>
                   ))}
                 </TBody>
@@ -146,6 +161,7 @@ function PaymentPage() {
           <div className="flex w-[340px] shrink-0 flex-col gap-[10px] rounded-lg bg-canvas p-5 max-[1180px]:w-full">
             <Row label={t('purchases.alloc.allocated')} value={p.allocated} />
             {toCents(p.discount) ? <Row label={t('purchases.alloc.discountTotal')} value={p.discount} /> : null}
+            {toCents(p.withheld) ? <Row label={t('purchases.alloc.pphTotal')} value={p.withheld} /> : null}
             {toCents(p.bank_charges) ? <Row label={t('purchases.pay.charges')} value={p.bank_charges} /> : null}
             {toCents(p.overpayment) ? (
               <div className="flex items-baseline justify-between gap-4 text-[13px]">

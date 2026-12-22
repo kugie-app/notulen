@@ -9,6 +9,8 @@ import { Notice } from '../AuthLayout'
 
 const formatLabel: Record<string, MessageKey> = {
   auto: 'bank.import.format.auto',
+  mandiri: 'bank.import.format.mandiri',
+  mandiri_kopra: 'bank.import.format.mandiriKopra',
   custom: 'bank.import.format.custom',
 }
 

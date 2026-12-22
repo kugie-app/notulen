@@ -308,6 +308,7 @@ type Contact struct {
 	IsArchived              bool            `json:"is_archived"`
 	CreatedAt               time.Time       `json:"created_at"`
 	UpdatedAt               time.Time       `json:"updated_at"`
+	RequiresInvoiceNumber   bool            `json:"requires_invoice_number"`
 }
 
 type DataExport struct {
@@ -1022,6 +1023,7 @@ type PurchasePayment struct {
 	Status          string          `json:"status"`
 	CreatedAt       time.Time       `json:"created_at"`
 	UpdatedAt       time.Time       `json:"updated_at"`
+	Withheld        decimal.Decimal `json:"withheld"`
 }
 
 type PurchasePaymentAllocation struct {
@@ -1031,6 +1033,7 @@ type PurchasePaymentAllocation struct {
 	BillID     uuid.UUID       `json:"bill_id"`
 	Amount     decimal.Decimal `json:"amount"`
 	Discount   decimal.Decimal `json:"discount"`
+	Withheld   decimal.Decimal `json:"withheld"`
 }
 
 type PurchaseReturn struct {
@@ -1085,6 +1088,7 @@ type PurchaseWithholding struct {
 	SlipDate   *time.Time      `json:"slip_date"`
 	CreatedAt  time.Time       `json:"created_at"`
 	UpdatedAt  time.Time       `json:"updated_at"`
+	PaymentID  *uuid.UUID      `json:"payment_id"`
 }
 
 type SalesDeposit struct {

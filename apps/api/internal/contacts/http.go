@@ -79,6 +79,9 @@ type Request struct {
 	APAccountID             *uuid.UUID `json:"ap_account_id"`
 	Notes                   string     `json:"notes"`
 	IsArchived              bool       `json:"is_archived"`
+	// RequiresInvoiceNumber: this supplier always issues an invoice, so its
+	// bills can't be saved without the number.
+	RequiresInvoiceNumber bool `json:"requires_invoice_number"`
 }
 
 func cleanList(in []string) []string {
@@ -207,7 +210,7 @@ func (req *Request) params(businessID uuid.UUID) sqlc.UpdateContactParams {
 		SalesTransactionCode: req.SalesTransactionCode, PurchaseTransactionType: req.PurchaseTransactionType,
 		PurchaseTransactionCode: req.PurchaseTransactionCode, PaymentTermsDays: req.PaymentTermsDays,
 		CreditLimit: money.Round2(req.CreditLimit), ArAccountID: req.ARAccountID, ApAccountID: req.APAccountID,
-		Notes: req.Notes, IsArchived: req.IsArchived,
+		Notes: req.Notes, IsArchived: req.IsArchived, RequiresInvoiceNumber: req.RequiresInvoiceNumber,
 	}
 }
 
@@ -271,6 +274,7 @@ func Create(ctx context.Context, q dbx.Querier, req Request) (sqlc.Contact, erro
 		SalesTransactionCode: p.SalesTransactionCode, PurchaseTransactionType: p.PurchaseTransactionType,
 		PurchaseTransactionCode: p.PurchaseTransactionCode, PaymentTermsDays: p.PaymentTermsDays,
 		CreditLimit: p.CreditLimit, ArAccountID: p.ArAccountID, ApAccountID: p.ApAccountID, Notes: p.Notes,
+		RequiresInvoiceNumber: p.RequiresInvoiceNumber,
 	})
 	if err != nil {
 		return c, codeTaken(err)
@@ -338,7 +342,7 @@ func RequestFrom(c sqlc.Contact) Request {
 		SalesTransactionCode: c.SalesTransactionCode, PurchaseTransactionType: c.PurchaseTransactionType,
 		PurchaseTransactionCode: c.PurchaseTransactionCode, PaymentTermsDays: c.PaymentTermsDays,
 		CreditLimit: c.CreditLimit, ARAccountID: c.ArAccountID, APAccountID: c.ApAccountID, Notes: c.Notes,
-		IsArchived: c.IsArchived, TaxIdentity: TaxIdentity{TaxIDType: c.TaxIDType, TaxIDNumber: c.TaxIDNumber, TaxpayerName: c.TaxpayerName, NITKU: c.Nitku},
+		IsArchived: c.IsArchived, RequiresInvoiceNumber: c.RequiresInvoiceNumber, TaxIdentity: TaxIdentity{TaxIDType: c.TaxIDType, TaxIDNumber: c.TaxIDNumber, TaxpayerName: c.TaxpayerName, NITKU: c.Nitku},
 	}
 }
 

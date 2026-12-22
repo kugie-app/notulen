@@ -2,6 +2,7 @@ package purchases
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -58,8 +59,10 @@ type BillLine struct {
 // Withholding is PPh withheld from the supplier on a bill, with our
 // withholding slip (bukti potong) number and date.
 type Withholding struct {
-	ID         uuid.UUID  `json:"id"`
-	BillID     uuid.UUID  `json:"bill_id"`
+	ID     uuid.UUID `json:"id"`
+	BillID uuid.UUID `json:"bill_id"`
+	// PaymentID is the payment that withheld it; nil when the bill did.
+	PaymentID  *uuid.UUID `json:"payment_id"`
 	TaxID      uuid.UUID  `json:"tax_id"`
 	Kind       string     `json:"kind"`
 	ObjectCode string     `json:"object_code"`
@@ -205,6 +208,10 @@ func SaveBill(ctx context.Context, q dbx.Querier, bill *Bill) error {
 		return err
 	}
 	bill.SupplierName = sup.Name
+	bill.SupplierInvoiceNumber = strings.TrimSpace(bill.SupplierInvoiceNumber)
+	if sup.RequiresInvoiceNumber && bill.SupplierInvoiceNumber == "" {
+		return httpjson.Invalid(map[string]string{"supplier_invoice_number": "supplier_invoice_required"})
+	}
 	if err := billDefaults(bill, supplierDefaults{sup.PricesIncludeTax, sup.PurchaseTransactionType, sup.PurchaseTransactionCode, sup.PaymentTermsDays}); err != nil {
 		return err
 	}
@@ -270,7 +277,7 @@ func SaveBill(ctx context.Context, q dbx.Querier, bill *Bill) error {
 			touchedOrders[o] = true
 		}
 		// Keep slip numbers entered earlier unless the request gives new ones.
-		rows, err := q.Query(ctx, `SELECT tax_id, slip_number, slip_date FROM purchase_withholdings WHERE bill_id = $1`, bill.ID)
+		rows, err := q.Query(ctx, `SELECT tax_id, slip_number, slip_date FROM purchase_withholdings WHERE bill_id = $1 AND payment_id IS NULL`, bill.ID)
 		if err != nil {
 			return err
 		}
@@ -290,7 +297,7 @@ func SaveBill(ctx context.Context, q dbx.Querier, bill *Bill) error {
 		}
 		rows.Close()
 		for _, s := range []string{`DELETE FROM purchase_bill_lines WHERE bill_id = $1`, `DELETE FROM purchase_bill_taxes WHERE bill_id = $1`,
-			`DELETE FROM purchase_withholdings WHERE bill_id = $1`} {
+			`DELETE FROM purchase_withholdings WHERE bill_id = $1 AND payment_id IS NULL`} {
 			if _, err := q.Exec(ctx, s, bill.ID); err != nil {
 				return err
 			}
@@ -610,6 +617,9 @@ func SaveBill(ctx context.Context, q dbx.Querier, bill *Bill) error {
 	lines = append(lines, ledger.Cr(ap, res.AmountDue, desc).WithContact(&bill.SupplierID))
 
 	// Taxes and withholding.
+	if err := checkPaymentWithholdings(ctx, q, bill.ID, res); err != nil {
+		return err
+	}
 	bill.Withholdings = []Withholding{}
 	for _, t := range res.Taxes {
 		if _, err := q.Exec(ctx, `INSERT INTO purchase_bill_taxes (bill_id, business_id, tax_id, code, kind, rate, is_withholding, base, other_base, amount)
@@ -712,7 +722,7 @@ func refreshBill(ctx context.Context, q dbx.Querier, id uuid.UUID) error {
 	var balance money.D
 	err := q.QueryRow(ctx, `
 		WITH s AS (
-			SELECT COALESCE((SELECT sum(a.amount + a.discount) FROM purchase_payment_allocations a JOIN purchase_payments p ON p.id = a.payment_id
+			SELECT COALESCE((SELECT sum(a.amount + a.discount + a.withheld) FROM purchase_payment_allocations a JOIN purchase_payments p ON p.id = a.payment_id
 				WHERE a.bill_id = $1 AND p.status <> 'void'), 0)
 			     + COALESCE((SELECT sum(amount) FROM purchase_deposit_applications WHERE bill_id = $1), 0) AS paid,
 			       COALESCE((SELECT sum(applied_to_bill) FROM purchase_returns WHERE bill_id = $1 AND status <> 'void'), 0) AS credited)
@@ -844,7 +854,7 @@ func GetBill(ctx context.Context, q dbx.Querier, id uuid.UUID) (Bill, error) {
 	if err := rows.Err(); err != nil {
 		return bill, err
 	}
-	ws, err := listWithholdings(ctx, q, `w.bill_id = $2`, id)
+	ws, err := listWithholdings(ctx, q, `w.bill_id = $2 AND w.payment_id IS NULL`, id)
 	if err != nil {
 		return bill, err
 	}
@@ -869,7 +879,7 @@ type WithholdingRow struct {
 
 func listWithholdings(ctx context.Context, q dbx.Querier, where string, args ...any) ([]WithholdingRow, error) {
 	rows, err := q.Query(ctx, `
-		SELECT w.id, w.bill_id, w.tax_id, w.kind, w.object_code, w.object_name, w.rate, w.base, w.amount, w.slip_number, w.slip_date,
+		SELECT w.id, w.bill_id, w.payment_id, w.tax_id, w.kind, w.object_code, w.object_name, w.rate, w.base, w.amount, w.slip_number, w.slip_date,
 			w.date, b.number, w.supplier_id, c.name, c.tax_id_number
 		FROM purchase_withholdings w JOIN purchase_bills b ON b.id = w.bill_id JOIN contacts c ON c.id = w.supplier_id
 		WHERE w.business_id = $1 AND b.status <> 'void' AND `+where+` ORDER BY w.date, b.number, w.kind`, append([]any{tenancy.From(ctx).ID}, args...)...)
@@ -881,7 +891,7 @@ func listWithholdings(ctx context.Context, q dbx.Querier, where string, args ...
 	for rows.Next() {
 		var w WithholdingRow
 		var slip *time.Time
-		if err := rows.Scan(&w.ID, &w.BillID, &w.TaxID, &w.Kind, &w.ObjectCode, &w.ObjectName, &w.Rate, &w.Base, &w.Amount, &w.SlipNumber, &slip,
+		if err := rows.Scan(&w.ID, &w.BillID, &w.PaymentID, &w.TaxID, &w.Kind, &w.ObjectCode, &w.ObjectName, &w.Rate, &w.Base, &w.Amount, &w.SlipNumber, &slip,
 			&w.Date.Time, &w.BillNumber, &w.SupplierID, &w.SupplierName, &w.SupplierNPWP); err != nil {
 			return nil, err
 		}

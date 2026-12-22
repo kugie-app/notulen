@@ -163,6 +163,7 @@ type mcpContactFields struct {
 	ARAccountID             *string   `json:"ar_account_id,omitempty" jsonschema:"Receivable account id overriding the default; empty string clears it"`
 	APAccountID             *string   `json:"ap_account_id,omitempty" jsonschema:"Payable account id overriding the default; empty string clears it"`
 	Notes                   *string   `json:"notes,omitempty"`
+	RequiresInvoiceNumber   *bool     `json:"requires_invoice_number,omitempty" jsonschema:"True if this supplier always issues an invoice: its bills then need supplier_invoice_number"`
 }
 
 // apply copies the given fields onto req.
@@ -251,6 +252,7 @@ func (f mcpContactFields) apply(req *Request) error {
 		return err
 	}
 	set(&req.Notes, f.Notes)
+	setB(&req.RequiresInvoiceNumber, f.RequiresInvoiceNumber)
 	return nil
 }
 

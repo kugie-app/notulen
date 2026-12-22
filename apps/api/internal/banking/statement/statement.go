@@ -85,12 +85,15 @@ var Profiles = map[string]Mapping{
 		Debit: "debet|debit", Credit: "kredit|credit", Balance: "saldo", DateFormat: "DD/MM/YY", DecimalSep: "."},
 	"mandiri": {Date: "date|tanggal|posting date", Description: "description|keterangan|remark", Reference: "reference no.|reference no|no. referensi",
 		Debit: "debit|debet", Credit: "credit|kredit", Balance: "balance|saldo", DateFormat: "DD/MM/YYYY", DecimalSep: ","},
+	// Mandiri's corporate channel: semicolons, "01 December 2026 12:58:33".
+	"mandiri_kopra": {Date: "postdate", Description: "remarks", Debit: "debit amount", Credit: "credit amount",
+		Balance: "close balance", DecimalSep: "."},
 	"bni": {Date: "post date|tanggal transaksi|tgl. transaksi", Description: "description|uraian|uraian transaksi", Reference: "journal no.|journal no|no. jurnal",
 		Amount: "amount|nominal", DC: "db/cr|d/k|tipe", Balance: "balance|saldo", DateFormat: "DD/MM/YYYY", DecimalSep: "."},
 }
 
 // Formats lists the accepted format names in detection order.
-var Formats = []string{"bca", "bri", "mandiri", "bni"}
+var Formats = []string{"bca", "bri", "mandiri", "mandiri_kopra", "bni"}
 
 // generic is used by "auto" when no bank profile matches.
 var generic = Mapping{
@@ -555,6 +558,9 @@ var idMonths = strings.NewReplacer(
 	"peb", "Feb", "mei", "May", "agu", "Aug", "agt", "Aug", "okt", "Oct", "nop", "Nov", "des", "Dec",
 )
 
+// timeRe matches a time after a date, and whatever follows it.
+var timeRe = regexp.MustCompile(`[T\s]\s*\d{1,2}:\d{2}.*$`)
+
 // Layout converts DD/MM/YYYY style tokens to a Go layout.
 func Layout(f string) string {
 	r := strings.NewReplacer("YYYY", "2006", "YY", "06", "MMM", "Jan", "MM", "01", "DD", "02", "M", "1", "D", "2")
@@ -563,6 +569,7 @@ func Layout(f string) string {
 
 var autoLayouts = []string{"02/01/2006", "2/1/2006", "02-01-2006", "2006-01-02", "02/01/06", "2/1/06", "02-01-06",
 	"02 Jan 2006", "2 Jan 2006", "02-Jan-2006", "02-Jan-06", "02 Jan 06", "2006/01/02", "02.01.2006",
+	"02 January 2006", "2 January 2006",
 	"02/01", "2/1", "02-01", "02 Jan", "2 Jan"}
 
 func hasYear(s, format string) bool {
@@ -587,8 +594,8 @@ func ParseDate(s, format string, year int, xlsx bool) (time.Time, error) {
 		}
 	}
 	// Drop a trailing time ("01/12/26 08:15:01", "2026-12-01T10:00:00").
-	if i := strings.IndexAny(s, "T "); i > 0 && strings.Contains(s[i:], ":") {
-		s = strings.TrimSpace(s[:i])
+	if i := timeRe.FindStringIndex(s); i != nil {
+		s = strings.TrimSpace(s[:i[0]])
 	}
 	s = idMonths.Replace(strings.ToLower(s))
 	s = titleMonth(s)

@@ -187,7 +187,7 @@ func APAgeing(ctx context.Context, q dbx.Querier, asOf time.Time, supplierID *uu
 		SELECT * FROM (
 			SELECT b.id, b.number, b.supplier_invoice_number, b.supplier_id, c.name, b.date, b.due_date,
 				b.amount_due
-				- COALESCE((SELECT sum(a.amount + a.discount) FROM purchase_payment_allocations a JOIN purchase_payments p ON p.id = a.payment_id
+				- COALESCE((SELECT sum(a.amount + a.discount + a.withheld) FROM purchase_payment_allocations a JOIN purchase_payments p ON p.id = a.payment_id
 					WHERE a.bill_id = b.id AND p.status <> 'void' AND p.date <= $2), 0)
 				- COALESCE((SELECT sum(amount) FROM purchase_deposit_applications WHERE bill_id = b.id AND date <= $2), 0)
 				- COALESCE((SELECT sum(applied_to_bill) FROM purchase_returns WHERE bill_id = b.id AND status <> 'void' AND date <= $2), 0) AS open

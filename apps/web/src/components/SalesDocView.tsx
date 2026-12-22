@@ -42,7 +42,7 @@ export function SalesDocView({ businessId, doc, kind, dates }: { businessId: str
       }}
       billTo={{
         name: inv?.buyer_name || doc.contact_name,
-        lines: [inv?.buyer_address ?? '', inv?.buyer_tax_id_number ? `${inv.buyer_tax_id_type} ${formatTaxNumber(inv.buyer_tax_id_number)}` : ''].filter(Boolean),
+        lines: [inv?.buyer_address ?? '', inv?.buyer_tax_id_number ? `${inv.buyer_tax_id_type} ${formatTaxNumber(inv.buyer_tax_id_number)}` : '', inv?.buyer_nitku ? `NITKU ${inv.buyer_nitku}` : ''].filter(Boolean),
       }}
       lines={(doc.lines ?? []).map((l) => ({
         key: l.id,

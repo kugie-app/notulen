@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { creditablePpn, differentUnit, receiptUnbilled } from './purchases'
 import { billSettlements } from '../components/purchases/BillDetail'
-import { addDays, allocationSummary, autoAllocate, billStats, isOverdue, matchesBillTab, remainingQty, statusView, sumMoney } from './purchases'
+import { addDays, allocationSummary, autoAllocate, pphAmount, billStats, isOverdue, matchesBillTab, remainingQty, statusView, sumMoney } from './purchases'
 
 describe('bill status', () => {
   const today = '2026-12-18'
@@ -67,6 +67,12 @@ describe('allocation', () => {
       unallocated: '-50.00',
     })
   })
+  it('rounds PPh down to a whole rupiah', () => {
+    expect(pphAmount('5000000.00', '2')).toBe('100000')
+    expect(pphAmount('1234567.89', '1.75')).toBe('21604')
+    expect(pphAmount('', '2')).toBe('0')
+    expect(pphAmount('100', '')).toBe('0')
+  })
   it('computes remaining quantities', () => {
     expect(remainingQty('10.0000', '2.5000')).toBe('7.5')
     expect(remainingQty('3', '5')).toBe('0')
@@ -97,9 +103,9 @@ describe('bill settlements', () => {
   it('drops void ones and sorts by date', () => {
     const got = billSettlements({
       settlements: [
-        { type: 'return', id: 'r', number: 'R-1', date: '2026-12-05', amount: '5', discount: '0', state: 'posted' },
-        { type: 'payment', id: 'p', number: 'P-1', date: '2026-12-01', amount: '10', discount: '1', state: 'posted' },
-        { type: 'deposit', id: 'd', number: 'D-1', date: '2026-12-02', amount: '3', discount: '0', state: 'void' },
+        { type: 'return', id: 'r', number: 'R-1', date: '2026-12-05', amount: '5', discount: '0', withheld: '0', state: 'posted' },
+        { type: 'payment', id: 'p', number: 'P-1', date: '2026-12-01', amount: '10', discount: '1', withheld: '0', state: 'posted' },
+        { type: 'deposit', id: 'd', number: 'D-1', date: '2026-12-02', amount: '3', discount: '0', withheld: '0', state: 'void' },
       ],
     })
     expect(got.map((s) => s.id)).toEqual(['p', 'r'])

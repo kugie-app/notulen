@@ -2,10 +2,12 @@ package jobs
 
 import (
 	"context"
+	"errors"
 
 	"github.com/riverqueue/river"
 
 	"github.com/kugie-app/notulen/apps/api/internal/email"
+	"github.com/kugie-app/notulen/apps/api/internal/integrations/infobip"
 )
 
 // SendEmailArgs delivers one email. Attachments are referenced by object key
@@ -61,6 +63,17 @@ func (w *SendEmailWorker) Work(ctx context.Context, job *river.Job[SendEmailArgs
 		msg.Attachments = append(msg.Attachments, email.Attachment{FileName: a.FileName, ContentType: a.ContentType, Content: b})
 	}
 	id, err := w.Mailer.SendID(ctx, msg)
+	var refused *infobip.RejectedError
+	if errors.As(err, &refused) {
+		// Final: another attempt would be refused again and would send twice
+		// to any recipient that was accepted.
+		if job.Args.EmailLogID != "" && w.Log != nil {
+			if lerr := w.Log.Failed(ctx, job.Args.EmailLogID, err.Error()); lerr != nil {
+				return errors.Join(river.JobCancel(err), lerr)
+			}
+		}
+		return river.JobCancel(err)
+	}
 	if job.Args.EmailLogID != "" && w.Log != nil {
 		if err != nil {
 			if job.Attempt >= job.MaxAttempts {

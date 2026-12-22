@@ -311,7 +311,8 @@ func oldKey(newKey string, ids map[string]string) string {
 
 // insertRows inserts rows (column -> JSON value) into table with
 // json_populate_recordset, so Postgres converts every type (numeric, date,
-// arrays, jsonb) exactly as it exported them.
+// arrays, jsonb) exactly as it exported them. Columns the export doesn't
+// have (added by a later release) are left out, so they get their default.
 func insertRows(ctx context.Context, tx pgx.Tx, table string, cols []string, rows []map[string]any) error {
 	if len(rows) == 0 {
 		return nil
@@ -320,7 +321,13 @@ func insertRows(ctx context.Context, tx pgx.Tx, table string, cols []string, row
 	if err != nil {
 		return err
 	}
-	list := identList(cols)
+	known := make([]string, 0, len(cols))
+	for _, c := range cols {
+		if _, ok := rows[0][c]; ok {
+			known = append(known, c)
+		}
+	}
+	list := identList(known)
 	sql := fmt.Sprintf("INSERT INTO %s (%s) SELECT %s FROM json_populate_recordset(NULL::%s, $1::json)", ident(table), list, list, ident(table))
 	if _, err := tx.Exec(ctx, sql, string(b)); err != nil {
 		return fmt.Errorf("backup: restore %s: %w", table, err)

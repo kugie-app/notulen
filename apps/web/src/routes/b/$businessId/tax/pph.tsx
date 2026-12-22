@@ -150,7 +150,7 @@ function WithholdingTable({ businessId, rows, filter, editable }: { businessId: 
     success: 'pph.slip.saved',
     onSuccess: () => setEditing(null),
   })
-  const canEditRow = (w: Withholding) => editable && (w.source_type === 'expense' ? can(grants, 'expenses', 'edit') : w.source_type === 'purchase_bill' && can(grants, 'purchases', 'edit'))
+  const canEditRow = (w: Withholding) => editable && (w.source_type === 'expense' ? can(grants, 'expenses', 'edit') : w.source_type !== 'sales_payment' && can(grants, 'purchases', 'edit'))
   const total = fromCents(rows.reduce((s, w) => s + (toCents(w.amount) ?? 0n), 0n))
   const missing = rows.filter((w) => !w.slip_number).length
 

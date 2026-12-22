@@ -244,6 +244,84 @@ func TestExportRestoreRoundTrip(t *testing.T) {
 	}
 }
 
+// An export made before a column existed restores with the column's default.
+func TestRestoreExportWithoutNewerColumns(t *testing.T) {
+	c := richBusiness(t)
+	ctx := context.Background()
+	store := newMem()
+	var exportID uuid.UUID
+	if err := c.Deps.Pool.QueryRow(ctx, `INSERT INTO data_exports (business_id) VALUES ($1) RETURNING id`, c.BusinessID).Scan(&exportID); err != nil {
+		t.Fatal(err)
+	}
+	if err := backup.RunExport(ctx, c.Deps, store, exportID); err != nil {
+		t.Fatal(err)
+	}
+	var key string
+	if err := c.Deps.Pool.QueryRow(ctx, `SELECT object_key FROM data_exports WHERE id = $1`, exportID).Scan(&key); err != nil {
+		t.Fatal(err)
+	}
+	data, err := store.Get(ctx, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var old bytes.Buffer
+	zw := zip.NewWriter(&old)
+	stripped := 0
+	for _, f := range src.File {
+		r, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := io.ReadAll(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f.Name == "data/contacts.json" {
+			var rows []map[string]json.RawMessage
+			if err := json.Unmarshal(b, &rows); err != nil {
+				t.Fatal(err)
+			}
+			for _, row := range rows {
+				if _, ok := row["requires_invoice_number"]; ok {
+					delete(row, "requires_invoice_number")
+					stripped++
+				}
+			}
+			if b, err = json.Marshal(rows); err != nil {
+				t.Fatal(err)
+			}
+		}
+		w, err := zw.Create(f.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write(b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if stripped == 0 {
+		t.Fatal("no contact had the column")
+	}
+	zr, err := zip.NewReader(bytes.NewReader(old.Bytes()), int64(old.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := backup.Restore(ctx, c.Deps.Pool, zr, backup.RestoreOptions{OwnerEmail: "old-" + uuid.NewString() + "@example.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, c.Deps.Pool, "contacts", res.BusinessID); n != stripped {
+		t.Fatalf("restored %d contacts, want %d", n, stripped)
+	}
+}
+
 func sortedMap(m map[string]string) []string {
 	out := make([]string, 0, len(m))
 	for k, v := range m {

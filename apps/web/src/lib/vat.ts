@@ -134,7 +134,7 @@ export interface Reconciliation {
   totals: { coretax_ppn: string; books_ppn: string }
 }
 
-export type WithholdingSource = 'purchase_bill' | 'expense' | 'sales_payment'
+export type WithholdingSource = 'purchase_bill' | 'purchase_payment' | 'expense' | 'sales_payment'
 
 export interface Withholding {
   id: string

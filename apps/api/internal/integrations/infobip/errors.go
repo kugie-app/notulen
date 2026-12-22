@@ -3,6 +3,7 @@ package infobip
 import (
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // ErrCircuitOpen is returned when the circuit breaker is open and we're
@@ -18,6 +19,34 @@ type APIError struct {
 
 func (e *APIError) Error() string {
 	return fmt.Sprintf("infobip: api returned %d: %s", e.Status, e.Body)
+}
+
+// RejectedError is returned when Infobip answered 2xx but refused one or more
+// recipients. Sending again won't help, and would send twice to the
+// recipients it did accept.
+type RejectedError struct{ Messages []MessageReceipt }
+
+func (e *RejectedError) Error() string {
+	parts := make([]string, len(e.Messages))
+	for i, m := range e.Messages {
+		parts[i] = fmt.Sprintf("%s: %s (%s)", m.To, m.Status.Name, m.Status.Description)
+	}
+	return "infobip: message rejected: " + strings.Join(parts, "; ")
+}
+
+// rejected returns a *RejectedError for the recipients resp refused, or nil.
+func rejected(resp *SendResponse) error {
+	var bad []MessageReceipt
+	for _, m := range resp.Messages {
+		switch m.Status.GroupID {
+		case groupUndeliverable, groupExpired, groupRejected:
+			bad = append(bad, m)
+		}
+	}
+	if len(bad) == 0 {
+		return nil
+	}
+	return &RejectedError{Messages: bad}
 }
 
 // IsRetryable reports whether a given error is worth retrying. We retry on
