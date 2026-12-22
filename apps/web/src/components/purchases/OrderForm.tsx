@@ -8,9 +8,11 @@ import { copyPurchaseLine, sameGap } from '../../lib/copy'
 import { today } from '../../lib/dates'
 import { useWarehouseOptions } from '../../lib/inventory'
 import { useSave } from '../../lib/mutation'
-import { noDiscount, purKeys, type Order } from '../../lib/purchases'
+import { noDiscount, purKeys, type Discount, type Order } from '../../lib/purchases'
 import { formatRate, useTaxes, type CalcRequest } from '../../lib/tax'
 import { Notice } from '../AuthLayout'
+import { DocDiscountField } from '../DocDiscountField'
+import { SaveButton } from '../SaveButton'
 import { CrumbLink, PurchasesCrumb, StatusBadge, SupplierPicker, useTaxCalc } from './common'
 import { draftFromOrderLine, LinesEditor, newDraftLine, toCalcLine, toOrderLineInput, usedDraftLines, type DraftLine } from './LinesEditor'
 import { errorMessage } from '../../lib/errors'
@@ -24,6 +26,7 @@ interface OrderDraft {
   warehouse_id: string | null
   prices_include_tax: boolean
   transaction_code: string
+  discount: Discount
   memo: string
   lines: DraftLine[]
 }
@@ -58,6 +61,7 @@ export function OrderForm({
     warehouse_id: source?.warehouse_id ?? null,
     prices_include_tax: Boolean(source?.prices_include_tax),
     transaction_code: source?.transaction_code || '01',
+    discount: source?.discount ?? noDiscount(),
     memo: source?.memo ?? '',
     lines: [newDraftLine('item')],
   }))
@@ -80,7 +84,7 @@ export function OrderForm({
 
   const set = (p: Partial<OrderDraft>) => setD((x) => ({ ...x, ...p }))
   const used = usedDraftLines(d.lines)
-  const req: CalcRequest | null = used.length ? { date: d.date || today(), prices_include_tax: d.prices_include_tax, transaction_code: d.transaction_code, discount: source?.discount ?? noDiscount(), lines: used.map(toCalcLine) } : null
+  const req: CalcRequest | null = used.length ? { date: d.date || today(), prices_include_tax: d.prices_include_tax, transaction_code: d.transaction_code, discount: d.discount, lines: used.map(toCalcLine) } : null
   const calc = useTaxCalc(businessId, req)
   const r = calc.data
   const ppnTax = (r?.taxes ?? []).find((x) => x.kind === 'PPN')
@@ -95,7 +99,7 @@ export function OrderForm({
         warehouse_id: d.warehouse_id || warehouses.defaultId,
         prices_include_tax: d.prices_include_tax,
         transaction_code: d.transaction_code,
-        discount: source?.discount ?? noDiscount(),
+        discount: d.discount,
         memo: d.memo,
         lines: used.map(toOrderLineInput),
       }
@@ -107,7 +111,7 @@ export function OrderForm({
       unsaved.markSaved()
       if (!v.another) return void navigate({ to: '/b/$businessId/purchases/orders/$orderId', params: { businessId, orderId: o.id } })
       lastSupplier.current = null
-      setD((x) => ({ supplier_id: null, date: x.date, expected_date: '', supplier_ref: '', warehouse_id: x.warehouse_id, prices_include_tax: false, transaction_code: '01', memo: '', lines: [newDraftLine('item')] }))
+      setD((x) => ({ supplier_id: null, date: x.date, expected_date: '', supplier_ref: '', warehouse_id: x.warehouse_id, prices_include_tax: false, transaction_code: '01', discount: noDiscount(), memo: '', lines: [newDraftLine('item')] }))
     },
   })
   const fe = save.fieldErrors
@@ -132,7 +136,7 @@ export function OrderForm({
             {!source && !supplierId && (
               <Button variant="ghost" size="sm" label={t('form.saveAnother')} disabled={save.isPending || !d.supplier_id || used.length === 0} onClick={() => save.mutate({ another: true })} />
             )}
-            <Button size="sm" label={t('purchases.order.save')} loading={save.isPending} disabled={!d.supplier_id || used.length === 0} onClick={() => save.mutate({ another: false })} />
+            <SaveButton size="sm" label={t('purchases.order.save')} loading={save.isPending} disabled={!d.supplier_id || used.length === 0} onClick={() => save.mutate({ another: false })} />
           </>
         }
       />
@@ -155,6 +159,8 @@ export function OrderForm({
           </div>
           <div className="flex w-[340px] shrink-0 flex-col gap-4 max-[1180px]:w-full">
             <div className="flex flex-col gap-[10px] rounded-lg bg-canvas p-5">
+              <DocDiscountField label={t('purchases.f.docDiscount')} value={d.discount} onChange={(discount) => set({ discount })} error={fe.discount} />
+              <div className="my-1 h-px bg-border" />
               {calc.isError && <p className="text-[12px] text-negative">{t('purchases.calc.failed')}</p>}
               <TotalRow label={t('purchases.tot.subtotal')} value={<Amount value={r?.subtotal ?? '0'} symbol={false} />} />
               {r && toCents(r.discount) ? <TotalRow label={t('purchases.tot.discount')} value={<Amount value={`-${r.discount}`} symbol={false} />} /> : null}

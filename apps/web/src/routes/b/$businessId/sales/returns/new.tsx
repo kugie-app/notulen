@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { useLocale, useT } from '@notulen/i18n'
-import { Breadcrumb, Button, Checkbox, Combobox, DateInput, EmptyState, formatIDR, PageContent, Select, Spinner, Textarea, TopBar } from '@notulen/ui'
+import { Breadcrumb, Checkbox, Combobox, DateInput, EmptyState, formatIDR, PageContent, Select, Spinner, Textarea, TopBar } from '@notulen/ui'
 import { QtyInput } from '../../../../../components/InventoryLines'
 import { useBankOptions } from '../../../../../components/SalesShared'
 import { api, biz } from '../../../../../lib/api'
@@ -10,6 +10,7 @@ import { useWarehouseOptions } from '../../../../../lib/inventory'
 import { useSave } from '../../../../../lib/mutation'
 import { formatQty } from '../../../../../lib/qty'
 import { salesKeys, useInvoice, useInvoices, type ReturnInput, type SalesReturn } from '../../../../../lib/sales'
+import { SaveButton } from '../../../../../components/SaveButton'
 
 export const Route = createFileRoute('/b/$businessId/sales/returns/new')({
   validateSearch: (s: Record<string, unknown>): { invoice_id?: string } => ({ invoice_id: typeof s.invoice_id === 'string' ? s.invoice_id : undefined }),
@@ -66,7 +67,7 @@ function NewReturn() {
           />
         }
         actions={
-          <Button
+          <SaveButton
             size="sm"
             label={t('common.save')}
             disabled={!invoiceId || items.length === 0}

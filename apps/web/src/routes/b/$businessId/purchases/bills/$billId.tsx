@@ -3,6 +3,7 @@ import { formatDate, useLocale, useT } from '@notulen/i18n'
 import { Amount, Button, EmptyState, LineItemRow, PageContent, PageSpinner, TopBar, TotalRow, toCents } from '@notulen/ui'
 import { BillSettlements, RecordPaymentPanel } from '../../../../../components/purchases/BillDetail'
 import { ConfirmAction, CrumbLink, PurchasesCrumb, StatusBadge } from '../../../../../components/purchases/common'
+import { AttachmentsCard } from '../../../../../components/SalesShared'
 import { useContactOptions } from '../../../../../lib/contacts'
 import { today } from '../../../../../lib/dates'
 import { can } from '../../../../../lib/grants'
@@ -155,6 +156,7 @@ function BillPage() {
                 )}
                 {b.memo && <p className="text-[13px] whitespace-pre-wrap text-ink-dim">{b.memo}</p>}
                 <BillSettlements businessId={businessId} bill={b} />
+                <AttachmentsCard businessId={businessId} entity="purchase_bill" entityId={b.id} canEdit={live && can(grants, 'purchases', 'edit')} />
               </div>
               <div className="flex w-[340px] shrink-0 flex-col gap-[10px] max-[1180px]:w-full">
                 <TotalRow label={t('purchases.tot.subtotal')} value={<Amount value={b.subtotal} symbol={false} />} />

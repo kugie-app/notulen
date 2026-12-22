@@ -13,6 +13,7 @@ import { useTaxes } from '../../lib/tax'
 import { useUnsaved } from '../../lib/unsaved'
 import { Notice } from '../AuthLayout'
 import { ExpenseFields, ExpenseTotals, ReceiptUploads, WithholdingSlips } from './ExpenseFields'
+import { SaveButton } from '../SaveButton'
 
 /** "Biaya / <page>" breadcrumb for the top bar. */
 export function ExpensesCrumb({ businessId, items }: { businessId: string; items: React.ReactNode[] }) {
@@ -116,7 +117,7 @@ export function ExpenseEditor({
             {!expense && !copyFrom && !contactId && (
               <Button variant="ghost" size="sm" label={t('form.saveAnother')} disabled={save.isPending || locked || usedLines(form.lines).length === 0} onClick={() => save.mutate({ another: true })} />
             )}
-            <Button type="submit" size="sm" label={t('expenses.save')} loading={save.isPending} disabled={locked || usedLines(form.lines).length === 0} />
+            <SaveButton type="submit" size="sm" label={t('expenses.save')} loading={save.isPending} disabled={locked || usedLines(form.lines).length === 0} />
           </>
         }
       />

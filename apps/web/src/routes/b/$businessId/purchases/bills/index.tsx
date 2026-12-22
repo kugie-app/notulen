@@ -1,9 +1,11 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { useEffect, useMemo, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { formatDate, useLocale, useT } from '@notulen/i18n'
-import { Amount, Button, DateRangePicker, EmptyState, InvoiceRow, InvoiceTableHeader, PageContent, PageSpinner, Tabs, TopBar, toCents } from '@notulen/ui'
+import { Amount, Button, DateRangePicker, EmptyState, InvoiceRow, InvoiceTableHeader, PageContent, PageSpinner, sumAmounts, Tabs, TopBar, toCents } from '@notulen/ui'
 import { ListToolbar, listSearch, type ListSearch } from '../../../../../components/purchases/DocList'
+import { RowCheck, RowControl, RowMenu, SelectionBar, type RowAction } from '../../../../../components/RowMenu'
 import { StatusBadge } from '../../../../../components/purchases/common'
+import { sameContact } from '../../../../../lib/bulk'
 import { monthRange, today, withMonthDefault } from '../../../../../lib/dates'
 import { can } from '../../../../../lib/grants'
 import { billStats, BILL_TABS, creditablePpn, isOverdue, isUnpaid, matchesBillTab, usePurchaseList, type BillTab, type DocRow } from '../../../../../lib/purchases'
@@ -54,6 +56,26 @@ function BillsPage() {
     void: datedRows.filter((r) => r.status === 'void').length,
   }
   const canCreate = can(grants, 'purchases', 'create')
+  const canEdit = can(grants, 'purchases', 'edit')
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set())
+  const picked = rows.filter((r) => ticked.has(r.id))
+  const tick = (ids: string[], on: boolean) =>
+    setTicked((x) => {
+      const next = new Set(x)
+      for (const id of ids) if (on) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  const pay = (list: DocRow[]) => void navigate({ to: '/b/$businessId/purchases/payments/new', params: { businessId }, search: { supplier_id: list[0]?.supplier_id, bill_ids: list.map((r) => r.id).join(',') } })
+  const rowActions = (r: DocRow): RowAction[] => [
+    ...(isUnpaid(r.status) && canCreate ? [{ label: t('purchases.pay.title'), go: () => pay([r]) }] : []),
+    ...(r.status !== 'void' && canEdit ? [{ label: t('common.edit'), go: () => void navigate({ to: '/b/$businessId/purchases/bills/$billId/edit', params: { businessId, billId: r.id } }) }] : []),
+    ...(canCreate ? [{ label: t('form.duplicate'), go: () => void navigate({ to: '/b/$businessId/purchases/bills/new', params: { businessId }, search: { copy: r.id } }) }] : []),
+    ...(r.status !== 'void' && canCreate ? [{ label: t('purchases.bill.return'), go: () => void navigate({ to: '/b/$businessId/purchases/returns/new', params: { businessId }, search: { bill_id: r.id } }) }] : []),
+  ]
+  const payable = picked.filter((r) => isUnpaid(r.status))
+  const mixed = payable.length > 0 && !sameContact(payable, (r) => r.supplier_id)
+  const amountOf = (r: DocRow) => (isUnpaid(r.status) ? (r.balance ?? r.total) : r.total)
   // "B" opens a new bill, like the shortcut on the button says.
   useEffect(() => {
     if (!canCreate) return
@@ -100,12 +122,28 @@ function BillsPage() {
             <EmptyState title={t('purchases.bill.empty')} description={t('purchases.bill.emptyBody')} />
           ) : (
             <div className="[&>div:first-child]:border-t-0">
-              <InvoiceTableHeader number={t('purchases.col.number')} customer={t('purchases.col.supplier')} due={t('purchases.col.due')} status={t('purchases.col.status')} amount={t('purchases.col.balance')} />
+              <InvoiceTableHeader
+                lead={canCreate && <RowCheck name={t('bulk.selectAll')} checked={picked.length === rows.length} onChange={(v) => tick(rows.map((r) => r.id), v)} />}
+                trail={<div className="w-7 shrink-0" />}
+                number={t('purchases.col.number')} customer={t('purchases.col.supplier')} due={t('purchases.col.due')} status={t('purchases.col.status')} amount={t('purchases.col.balance')} />
               {rows.map((r, i) => {
                 const late = isOverdue(r, now)
                 return (
                   <InvoiceRow
                     key={r.id}
+                    selected={ticked.has(r.id)}
+                    lead={
+                      canCreate && (
+                        <RowControl className="flex h-full items-center">
+                          <RowCheck name={t('bulk.select', { name: r.number })} checked={ticked.has(r.id)} onChange={(v) => tick([r.id], v)} />
+                        </RowControl>
+                      )
+                    }
+                    trail={
+                      <RowControl className="flex h-full w-7 shrink-0 items-center">
+                        <RowMenu name={r.number} actions={rowActions(r)} />
+                      </RowControl>
+                    }
                     number={r.number}
                     customer={
                       <span className="flex items-baseline gap-2">
@@ -116,7 +154,7 @@ function BillsPage() {
                     due={r.due_date ? formatDate(r.due_date, locale, 'short') : '–'}
                     overdue={late}
                     status={<StatusBadge status={r.status} overdue={late} />}
-                    amount={<Amount value={isUnpaid(r.status) ? (r.balance ?? r.total) : r.total} symbol={false} />}
+                    amount={<Amount value={amountOf(r)} symbol={false} />}
                     last={i === rows.length - 1}
                     onClick={() => void navigate({ to: '/b/$businessId/purchases/bills/$billId', params: { businessId, billId: r.id } })}
                   />
@@ -125,6 +163,12 @@ function BillsPage() {
             </div>
           )}
         </div>
+        <SelectionBar
+          count={picked.length}
+          total={<Amount value={sumAmounts(picked.map(amountOf))} />}
+          actions={payable.length && canCreate ? [{ label: t('bulk.pay', { n: payable.length }), go: () => pay(payable), disabled: mixed, note: mixed ? t('bulk.oneSupplier') : undefined }] : []}
+          onClear={() => setTicked(new Set())}
+        />
       </PageContent>
     </>
   )

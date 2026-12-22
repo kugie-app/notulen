@@ -4,6 +4,7 @@ import { useLocale, useT } from '@notulen/i18n'
 import { cx, Description, ErrorText, Field, Input, Label, MoneyInput } from '@notulen/ui'
 import type { Item, Unit } from '../lib/inventory'
 import { formatQty, parseQty, qtyDiff } from '../lib/qty'
+import { LINE, useNextLine } from '../lib/keys'
 
 /**
  * Quantity field. value and onChange use API decimal strings ("12.5");
@@ -125,8 +126,10 @@ export function StockLinesEditor({
   const unitCode = useMemo(() => new Map(units.map((u) => [u.id, u.code])), [units])
   const set = (i: number, patch: Partial<StockEditorLine>) => onChange(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)))
   const head = 'font-sans text-[12px] text-ink-faint'
+  const add = () => onChange([...lines, newStockLine()])
+  const onKeyDown = useNextLine(lines.length, disabled ? undefined : add)
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col" onKeyDown={onKeyDown}>
       <div className="flex h-8 items-center gap-3 border-y border-border bg-canvas px-4">
         <p className={cx(head, 'w-[260px] shrink-0')}>{t('inventory.line.item')}</p>
         {mode === 'adjustment' && <p className={cx(head, 'w-[104px] shrink-0')}>{t('inventory.line.direction')}</p>}
@@ -142,7 +145,7 @@ export function StockLinesEditor({
         const unit = item?.unit_id ? unitCode.get(item.unit_id) : undefined
         const err = errors?.[`lines.${i}.item_id`] ?? errors?.[`lines.${i}.qty`] ?? errors?.[`lines.${i}.counted_qty`] ?? errors?.[`lines.${i}.unit_cost`]
         return (
-          <div key={l.key} className={cx('flex flex-col border-b border-border px-4 py-1.5', err && 'bg-negative-tint/40')}>
+          <div key={l.key} {...LINE} className={cx('flex flex-col border-b border-border px-4 py-1.5', err && 'bg-negative-tint/40')}>
             <div className="flex items-start gap-3">
               <div className="w-[260px] shrink-0">
                 <ItemPicker businessId={businessId} use="stock" stockedOnly canCreate={mode !== 'transfer'} value={l.item_id} onChange={(v) => set(i, { item_id: v })} placeholder={t('inventory.line.pickItem')} disabled={disabled} />
@@ -199,7 +202,7 @@ export function StockLinesEditor({
       })}
       {!disabled && (
         <div className="px-4 pt-3">
-          <button type="button" className="h-8 text-[13px] font-medium text-ink hover:underline" onClick={() => onChange([...lines, newStockLine()])}>
+          <button type="button" className="h-8 text-[13px] font-medium text-ink hover:underline" onClick={add}>
             + {t('journal.addLine')}
           </button>
         </div>

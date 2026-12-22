@@ -4,6 +4,7 @@ import { Combobox, cx, formatIDR, fromCents, Input, MoneyInput, Select, toCents,
 import { ItemPicker } from './create/ItemPicker'
 import { QtyInput } from './InventoryLines'
 import { useItem, useUnits, type Item } from '../lib/inventory'
+import { LINE, useNextLine } from '../lib/keys'
 import { newLine, roughLineAmount, type EditorLine } from '../lib/sales'
 import { formatRate, useTaxes, useTaxGroups, type CalcLineResult, type Tax, type TaxGroup } from '../lib/tax'
 
@@ -108,6 +109,8 @@ export function SalesLinesEditor({
   const unitNames = useMemo(() => new Map((units.data ?? []).map((u) => [u.id, u.code || u.name])), [units.data])
   const tax = useTaxPickerOptions(businessId)
   const set = (i: number, patch: Partial<EditorLine>) => onChange(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)))
+  const add = () => onChange([...lines, newLine()])
+  const onKeyDown = useNextLine(lines.length, disabled ? undefined : add)
   // Map each editor row to its position among the lines sent to the server.
   let used = -1
   const apiIndex = lines.map((l) => (l.item_id || l.description.trim() ? ++used : -1))
@@ -128,7 +131,7 @@ export function SalesLinesEditor({
   const label = (text: string, right = false) => priced && <p className={cx('px-2 text-[11px] text-ink-faint @min-[960px]:hidden', right && 'text-right')}>{text}</p>
 
   return (
-    <div className="@container overflow-x-auto rounded-[10px] border border-border bg-surface">
+    <div onKeyDown={onKeyDown} className="@container overflow-x-auto rounded-[10px] border border-border bg-surface">
       <div className={cx('items-center gap-2 border-b border-border bg-canvas px-4 py-2 text-[12px] text-ink-faint', head)}>
         <p>{t('sales.line.item')}</p>
         <p className="text-right">{t('sales.line.qty')}</p>
@@ -147,7 +150,7 @@ export function SalesLinesEditor({
         const r = apiIndex[i]! >= 0 ? results?.[apiIndex[i]!] : undefined
         const linked = Boolean(l.quote_line_id || l.order_line_id || l.delivery_line_id)
         return (
-          <div key={l.key} className={cx('grid items-start gap-2 border-b border-border px-4 py-2 [&>*]:min-w-0', row)}>
+          <div key={l.key} {...LINE} className={cx('grid items-start gap-2 border-b border-border px-4 py-2 [&>*]:min-w-0', row)}>
             <div className={cx('flex min-w-0 flex-col gap-1', priced && 'col-span-full pr-8 @min-[960px]:col-span-1 @min-[960px]:pr-0')}>
               <ItemPicker
                 businessId={businessId}
@@ -225,7 +228,7 @@ export function SalesLinesEditor({
         )
       })}
       {!disabled && (
-        <button type="button" className="flex h-11 w-full items-center gap-2 px-5 text-left text-[14px] text-ink hover:bg-canvas" onClick={() => onChange([...lines, newLine()])}>
+        <button type="button" className="flex h-11 w-full items-center gap-2 px-5 text-left text-[14px] text-ink hover:bg-canvas" onClick={add}>
           + {t('sales.line.add')}
         </button>
       )}

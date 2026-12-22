@@ -1,6 +1,7 @@
 import { useT } from '@notulen/i18n'
 import { Combobox, cx, formatIDR, fromCents, MoneyInput, toCents, TotalRow } from '@notulen/ui'
 import type { SelectOption } from '@notulen/ui'
+import { LINE, useNextLine } from '../lib/keys'
 
 export interface EditorLine {
   key: string
@@ -48,8 +49,10 @@ export function JournalLinesEditor({
   const t = useT()
   const totals = lineTotals(lines)
   const set = (i: number, patch: Partial<EditorLine>) => onChange(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)))
+  const add = () => onChange([...lines, newLine()])
+  const onKeyDown = useNextLine(lines.length, add)
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col" onKeyDown={onKeyDown}>
       <div className="flex h-8 items-center gap-3 border-y border-border bg-canvas px-4 font-sans text-[12px] text-ink-faint">
         <p className="w-[280px] shrink-0">{t('journal.account')}</p>
         {showDescription && <p className="flex-1">{t('journal.lineDescription')}</p>}
@@ -60,7 +63,7 @@ export function JournalLinesEditor({
       {lines.map((l, i) => {
         const err = errors?.[`lines.${i}.account_id`]
         return (
-          <div key={l.key} className={cx('flex items-start gap-3 border-b border-border px-4 py-1.5', err && 'bg-negative-tint/40')}>
+          <div key={l.key} {...LINE} className={cx('flex items-start gap-3 border-b border-border px-4 py-1.5', err && 'bg-negative-tint/40')}>
             <div className="w-[280px] shrink-0">
               <Combobox compact value={l.account_id} onChange={(v) => set(i, { account_id: v })} options={accounts} placeholder={t('journal.pickAccount')} error={err} />
             </div>
@@ -90,7 +93,7 @@ export function JournalLinesEditor({
         )
       })}
       <div className="flex items-start justify-between gap-6 px-4 pt-3">
-        <button type="button" className="h-8 text-[13px] font-medium text-ink hover:underline" onClick={() => onChange([...lines, newLine()])}>
+        <button type="button" className="h-8 text-[13px] font-medium text-ink hover:underline" onClick={add}>
           + {t('journal.addLine')}
         </button>
         <div className="flex w-[360px] flex-col gap-2">

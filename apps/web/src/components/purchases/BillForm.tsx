@@ -1,16 +1,20 @@
 import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { formatDate, useLocale, useT } from '@notulen/i18n'
-import { Amount, Button, Checkbox, DateInput, PageContent, Select, Switch, Textarea, TextField, TopBar, TotalRow, toCents } from '@notulen/ui'
+import { Amount, Button, Checkbox, DateInput, PageContent, Select, Switch, Textarea, TextField, TopBar, TotalRow, toCents, useToast } from '@notulen/ui'
 import { api, biz } from '../../lib/api'
 import { useContactOptions } from '../../lib/contacts'
 import { today as todayIso } from '../../lib/dates'
 import { copyPurchaseLine, sameGap } from '../../lib/copy'
 import { useWarehouseOptions } from '../../lib/inventory'
 import { useSave } from '../../lib/mutation'
-import { addDays, noDiscount, purKeys, receiptUnbilled, remainingQty, type Bill, type Discount, type Order, type Receipt } from '../../lib/purchases'
+import { addDays, noDiscount, orderDiscountFor, partOfDiscount, purKeys, receiptUnbilled, remainingQty, type Bill, type Discount, type Order, type OrderPart, type Receipt } from '../../lib/purchases'
 import { formatRate, useTaxes, type CalcRequest, type Tax, type TaxAmount } from '../../lib/tax'
 import { Notice } from '../AuthLayout'
+import { DocDiscountField } from '../DocDiscountField'
+import { PendingFiles, uploadFiles } from '../PendingFiles'
+import { SaveButton } from '../SaveButton'
+import { AttachmentsCard } from '../SalesShared'
 import { CrumbLink, FieldGroupTitle, PurchasesCrumb, StatusBadge, SupplierPicker, useTaxCalc } from './common'
 import { draftFromBillLine, LinesEditor, newDraftLine, toBillLineInput, toCalcLine, usedDraftLines, type DraftLine } from './LinesEditor'
 import { errorMessage } from '../../lib/errors'
@@ -90,6 +94,20 @@ function copyOf(b: Bill, taxes: Map<string, Tax>): BillDraft {
   return { ...c, date, due_date: sameGap(c.date, c.due_date, date), supplier_invoice_number: '', tax_invoice_number: '', tax_invoice_date: '', order_id: null, slips: {}, lines: c.lines.map(copyPurchaseLine) }
 }
 
+/** What a bill for this receipt takes of its order's lines. Base units, because a receipt can be in another unit. */
+function receiptParts(r: Receipt, o: Order): OrderPart[] {
+  const byId = new Map(o.lines.map((l) => [l.id ?? '', l]))
+  return r.lines.flatMap((l) => {
+    const line = l.order_line_id ? byId.get(l.order_line_id) : undefined
+    if (!line) return []
+    const base = l.base_qty_unbilled != null && line.base_qty != null
+    return [{ line, part: base ? remainingQty(l.base_qty_unbilled ?? '0', '0') : receiptUnbilled(l), whole: base ? (line.base_qty ?? '0') : line.qty }]
+  })
+}
+
+/** What a bill for the rest of an order takes of its lines. */
+const orderParts = (o: Order): OrderPart[] => o.lines.map((line) => ({ line, part: remainingQty(line.qty, line.qty_billed), whole: line.qty }))
+
 /** Lines of a goods receipt that are not billed yet; price, discount and taxes from the order line when there is one. */
 function linesFromReceipt(r: Receipt, o: Order | undefined, taxes: Map<string, Tax>): DraftLine[] {
   const orderLines = new Map((o?.lines ?? []).map((l) => [l.id ?? '', l]))
@@ -97,7 +115,7 @@ function linesFromReceipt(r: Receipt, o: Order | undefined, taxes: Map<string, T
     .filter((l) => l.id)
     .map((l): DraftLine => {
       const ol = l.order_line_id ? orderLines.get(l.order_line_id) : undefined
-      const fromOrder = ol ? draftFromBillLine({ ...ol, line_type: 'item', asset_category_id: null, asset_name: '', order_line_id: null, receipt_line_id: null }, taxes) : newDraftLine('item')
+      const fromOrder = ol ? draftFromBillLine({ ...ol, line_type: 'item', asset_category_id: null, asset_name: '', order_line_id: null, receipt_line_id: null, discount: partOfDiscount(ol.discount, receiptUnbilled(l), ol.qty) }, taxes) : newDraftLine('item')
       return {
         ...fromOrder,
         key: crypto.randomUUID(),
@@ -134,7 +152,7 @@ function linesFromOrder(o: Order, taxes: Map<string, Tax>): DraftLine[] {
           qty: remainingQty(l.qty, l.qty_billed),
           unit_id: l.unit_id,
           unit_price: l.unit_price,
-          discount: l.discount,
+          discount: partOfDiscount(l.discount, remainingQty(l.qty, l.qty_billed), l.qty),
           tax_ids: l.tax_ids,
           tax_group_id: l.tax_group_id,
         },
@@ -178,7 +196,9 @@ export function BillForm({
     return base
   })
   const loaded = useRef(false)
-  const unsaved = useUnsaved(d, Boolean(taxesQ.data))
+  const [files, setFiles] = useState<File[]>([])
+  const toast = useToast()
+  const unsaved = useUnsaved([d, files.map((f) => f.name)], Boolean(taxesQ.data))
 
   // Fill the form once the bill (or its source document) and the tax list are in.
   useEffect(() => {
@@ -198,6 +218,7 @@ export function BillForm({
         warehouse_id: receipt.warehouse_id,
         prices_include_tax: order ? Boolean(order.prices_include_tax) : x.prices_include_tax,
         transaction_code: order?.transaction_code || x.transaction_code,
+        discount: order ? orderDiscountFor(order.discount, order.lines, receiptParts(receipt, order)) : x.discount,
         lines: lines.length ? lines : x.lines,
       }))
       loaded.current = true
@@ -209,6 +230,7 @@ export function BillForm({
         warehouse_id: order.warehouse_id,
         prices_include_tax: Boolean(order.prices_include_tax),
         transaction_code: order.transaction_code || x.transaction_code,
+        discount: orderDiscountFor(order.discount, order.lines, orderParts(order)),
         lines: linesFromOrder(order, taxes).length ? linesFromOrder(order, taxes) : x.lines,
       }))
       loaded.current = true
@@ -247,7 +269,7 @@ export function BillForm({
   const pphAmounts = new Map<string, TaxAmount>((r?.taxes ?? []).filter((x) => x.is_withholding).map((x) => [x.tax_id, x]))
 
   const save = useSave<{ another: boolean }, Bill>({
-    mutationFn: (_, ctx) => {
+    mutationFn: async (_, ctx) => {
       const body = {
         supplier_id: d.supplier_id,
         supplier_invoice_number: d.supplier_invoice_number,
@@ -266,7 +288,10 @@ export function BillForm({
         lines: used.map(toBillLineInput),
         withholdings: pphIds.map((id) => ({ tax_id: id, slip_number: d.slips[id]?.slip_number ?? '', slip_date: d.slips[id]?.slip_date || null })),
       }
-      return bill ? api.put<Bill>(biz(businessId, `/purchase-bills/${bill.id}`), body) : api.post<Bill>(biz(businessId, '/purchase-bills'), body, ctx)
+      if (bill) return api.put<Bill>(biz(businessId, `/purchase-bills/${bill.id}`), body)
+      const saved = await api.post<Bill>(biz(businessId, '/purchase-bills'), body, ctx)
+      await uploadFiles(businessId, 'purchase_bill', saved.id, files, toast, t)
+      return saved
     },
     invalidate: () => [purKeys.all(businessId), ['biz', businessId, 'ledger']],
     success: (b, v) => (v.another ? t('form.savedNumber', { number: b.number }) : t(bill ? 'purchases.bill.updated' : 'purchases.bill.created')),
@@ -274,6 +299,7 @@ export function BillForm({
       unsaved.markSaved()
       if (!v.another) return void navigate({ to: '/b/$businessId/purchases/bills/$billId', params: { businessId, billId: b.id } })
       lastSupplier.current = null
+      setFiles([])
       setD((x) => ({ ...blankBill(), date: x.date, due_date: addDays(x.date, 30), warehouse_id: x.warehouse_id }))
     },
   })
@@ -303,7 +329,7 @@ export function BillForm({
             {!bill && !copyFrom && !receipt && !order && !supplierId && (
               <Button variant="ghost" size="sm" label={t('form.saveAnother')} disabled={save.isPending || !d.supplier_id || used.length === 0} onClick={() => save.mutate({ another: true })} />
             )}
-            <Button size="sm" label={t('purchases.bill.save')} loading={save.isPending} disabled={!d.supplier_id || used.length === 0} onClick={() => save.mutate({ another: false })} />
+            <SaveButton size="sm" label={t('purchases.bill.save')} loading={save.isPending} disabled={!d.supplier_id || used.length === 0} onClick={() => save.mutate({ another: false })} />
           </>
         }
       />
@@ -361,6 +387,7 @@ export function BillForm({
               <Checkbox className="mt-7" checked={d.prices_include_tax} onChange={(v) => set({ prices_include_tax: v })} label={t('purchases.f.pricesIncludeTax')} />
             </div>
             <Textarea label={t('purchases.f.memo')} value={d.memo} onChange={(e) => set({ memo: e.target.value })} rows={2} />
+            {bill ? <AttachmentsCard businessId={businessId} entity="purchase_bill" entityId={bill.id} canEdit /> : <PendingFiles files={files} onChange={setFiles} />}
           </div>
 
           <div className="flex w-[340px] shrink-0 flex-col gap-4 max-[1180px]:w-full">
@@ -388,6 +415,8 @@ export function BillForm({
               </div>
             </div>
             <div className="flex flex-col gap-[10px] rounded-lg bg-canvas p-5">
+              <DocDiscountField label={t('purchases.f.docDiscount')} value={d.discount} onChange={(discount) => set({ discount })} error={fe.discount} />
+              <div className="my-1 h-px bg-border" />
               {calc.isError && <p className="text-[12px] text-negative">{t('purchases.calc.failed')}</p>}
               <TotalRow label={t('purchases.tot.subtotal')} value={<Amount value={r?.subtotal ?? '0'} symbol={false} />} />
               {nonZero(r?.discount) && <TotalRow label={t('purchases.tot.discount')} value={<Amount value={`-${r?.discount ?? '0'}`} symbol={false} />} />}

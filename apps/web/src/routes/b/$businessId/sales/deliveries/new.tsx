@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { useT } from '@notulen/i18n'
-import { Breadcrumb, Button, DateInput, PageContent, Select, Textarea, TextField, TopBar } from '@notulen/ui'
+import { Breadcrumb, DateInput, PageContent, Select, Textarea, TextField, TopBar } from '@notulen/ui'
 import { SalesLinesEditor } from '../../../../../components/SalesLines'
 import { api, biz } from '../../../../../lib/api'
 import { today } from '../../../../../lib/dates'
@@ -12,6 +12,7 @@ import { useCustomerOptions } from '../../../../../components/SalesShared'
 import { linesForApi, newLine, salesKeys, type Delivery, type EditorLine } from '../../../../../lib/sales'
 import type { Contact } from '../../../../../lib/contacts'
 import { ContactPicker } from '../../../../../components/create/ContactPicker'
+import { SaveButton } from '../../../../../components/SaveButton'
 
 export const Route = createFileRoute('/b/$businessId/sales/deliveries/new')({
   validateSearch: (s: Record<string, unknown>): { contact_id?: string } => ({ contact_id: typeof s.contact_id === 'string' && s.contact_id ? s.contact_id : undefined }),
@@ -86,7 +87,7 @@ function NewDelivery() {
             ]}
           />
         }
-        actions={<Button size="sm" label={t('common.save')} loading={save.isPending} onClick={() => save.mutate()} />}
+        actions={<SaveButton size="sm" label={t('common.save')} loading={save.isPending} onClick={() => save.mutate()} />}
       />
       <PageContent>
         <div className="grid grid-cols-3 gap-4 max-[900px]:grid-cols-1">

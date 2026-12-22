@@ -11,6 +11,7 @@ import { useAccountOptions } from '../../../../../lib/ledger'
 import { useSave } from '../../../../../lib/mutation'
 import { useBusiness } from '../../../../../lib/queries'
 import { useUnsaved } from '../../../../../lib/unsaved'
+import { SaveButton } from '../../../../../components/SaveButton'
 
 export const Route = createFileRoute('/b/$businessId/accounting/journals/new')({ component: NewJournal })
 
@@ -87,7 +88,7 @@ function NewJournal() {
               {t('common.cancel')}
             </Link>
             <Button variant="secondary" label={t('form.saveAnother')} disabled={save.isPending || !totals.balanced || locked} onClick={() => save.mutate({ another: true })} />
-            <Button type="submit" label={t('journal.post')} loading={save.isPending} disabled={!totals.balanced || locked} />
+            <SaveButton type="submit" label={t('journal.post')} loading={save.isPending} disabled={!totals.balanced || locked} />
           </div>
         </form>
       </PageContent>

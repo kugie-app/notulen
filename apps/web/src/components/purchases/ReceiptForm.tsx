@@ -13,6 +13,8 @@ import { Notice } from '../AuthLayout'
 import { QtyInput } from '../InventoryLines'
 import { CrumbLink, PurchasesCrumb, SupplierPicker } from './common'
 import { errorMessage } from '../../lib/errors'
+import { LINE, useNextLine } from '../../lib/keys'
+import { SaveButton } from '../SaveButton'
 
 interface RLine {
   key: string
@@ -80,6 +82,8 @@ export function ReceiptForm({ businessId, order }: { businessId: string; order?:
   })
   const fe = save.fieldErrors
   const head = 'font-sans text-[12px] text-ink-faint'
+  const add = () => setLines((ls) => [...ls, blank()])
+  const onKeyDown = useNextLine(lines.length, order ? undefined : add)
   return (
     <>
       {unsaved.dialog}
@@ -88,7 +92,7 @@ export function ReceiptForm({ businessId, order }: { businessId: string; order?:
         actions={
           <>
             <Button variant="ghost" size="sm" label={t('common.cancel')} onClick={() => window.history.back()} />
-            <Button size="sm" label={t('purchases.receipt.save')} loading={save.isPending} disabled={!supplier || used.length === 0} onClick={() => save.mutate()} />
+            <SaveButton size="sm" label={t('purchases.receipt.save')} loading={save.isPending} disabled={!supplier || used.length === 0} onClick={() => save.mutate()} />
           </>
         }
       />
@@ -99,7 +103,7 @@ export function ReceiptForm({ businessId, order }: { businessId: string; order?:
           <Select className="w-[220px]" label={t('purchases.f.warehouse')} value={warehouse || warehouses.defaultId || ''} onChange={setWarehouse} options={warehouses.options} error={fe.warehouse_id} />
           <TextField fieldClassName="min-w-[160px] flex-1" label={t('purchases.f.deliveryNote')} value={ref} onChange={(e) => setRef(e.target.value)} />
         </div>
-        <div className="flex flex-col rounded-[10px] border border-border">
+        <div onKeyDown={onKeyDown} className="flex flex-col rounded-[10px] border border-border">
           <div className="flex h-[34px] items-center gap-3 rounded-t-[10px] border-b border-border bg-canvas px-4">
             <p className={cx(head, 'w-[260px] shrink-0')}>{t('purchases.line.item')}</p>
             <p className={cx(head, 'min-w-0 flex-1')}>{t('purchases.line.description')}</p>
@@ -113,7 +117,7 @@ export function ReceiptForm({ businessId, order }: { businessId: string; order?:
             const err = n >= 0 ? (fe[`lines.${n}.qty`] ?? fe[`lines.${n}.item_id`] ?? fe[`lines.${n}.order_line_id`] ?? fe[`lines.${n}.unit_cost`]) : undefined
             const unit = l.unit_id ? unitCode.get(l.unit_id) : l.item_id ? unitCode.get(items.byId.get(l.item_id)?.unit_id ?? '') : undefined
             return (
-              <div key={l.key} className={cx('flex flex-col border-b border-border px-4 py-1.5 last:border-b-0', err && 'bg-negative-tint/40')}>
+              <div key={l.key} {...LINE} className={cx('flex flex-col border-b border-border px-4 py-1.5 last:border-b-0', err && 'bg-negative-tint/40')}>
                 <div className="flex items-center gap-3">
                   <div className="w-[260px] shrink-0">
                     <ItemPicker businessId={businessId} use="purchase" stockedOnly value={l.item_id} onChange={(v, it) => set(i, { item_id: v, description: l.description || (it?.name ?? ''), unit_cost: l.unit_cost || (it?.buy_price ?? '') })} placeholder={t('purchases.line.pickItem')} disabled={Boolean(l.order_line_id)} />
@@ -143,7 +147,7 @@ export function ReceiptForm({ businessId, order }: { businessId: string; order?:
           })}
           {!order && (
             <div className="px-4 py-2">
-              <button type="button" className="h-8 text-[13px] font-medium text-ink hover:underline" onClick={() => setLines((ls) => [...ls, blank()])}>
+              <button type="button" className="h-8 text-[13px] font-medium text-ink hover:underline" onClick={add}>
                 + {t('purchases.line.add')}
               </button>
             </div>

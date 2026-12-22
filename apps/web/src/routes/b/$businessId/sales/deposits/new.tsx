@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { useT } from '@notulen/i18n'
-import { Breadcrumb, Button, Combobox, DateInput, MoneyInput, PageContent, Textarea, TopBar } from '@notulen/ui'
+import { Breadcrumb, Combobox, DateInput, MoneyInput, PageContent, Textarea, TopBar } from '@notulen/ui'
 import { useBankOptions } from '../../../../../components/SalesShared'
 import { api, biz } from '../../../../../lib/api'
 import { today } from '../../../../../lib/dates'
@@ -9,6 +9,7 @@ import { useSave } from '../../../../../lib/mutation'
 import { useUnsaved } from '../../../../../lib/unsaved'
 import { salesKeys, type Deposit } from '../../../../../lib/sales'
 import { ContactPicker } from '../../../../../components/create/ContactPicker'
+import { SaveButton } from '../../../../../components/SaveButton'
 
 export const Route = createFileRoute('/b/$businessId/sales/deposits/new')({
   validateSearch: (s: Record<string, unknown>): { contact_id?: string } => ({ contact_id: typeof s.contact_id === 'string' && s.contact_id ? s.contact_id : undefined }),
@@ -50,7 +51,7 @@ function NewDeposit() {
             ]}
           />
         }
-        actions={<Button size="sm" label={t('common.save')} loading={save.isPending} onClick={() => save.mutate()} />}
+        actions={<SaveButton size="sm" label={t('common.save')} loading={save.isPending} onClick={() => save.mutate()} />}
       />
       <PageContent width="form">
         <p className="text-[13px] leading-5 text-ink-dim">{t('sales.deposit.newHelp')}</p>

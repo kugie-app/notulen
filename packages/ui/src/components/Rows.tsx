@@ -9,21 +9,26 @@ function initials(name: string): string {
 }
 
 /** Paper InvoiceTableHeader. Column widths match InvoiceRow. */
-export function InvoiceTableHeader({ number, customer, due, status, amount }: { number: ReactNode; customer: ReactNode; due: ReactNode; status: ReactNode; amount: ReactNode }) {
+export function InvoiceTableHeader({ lead, number, customer, due, status, amount, trail }: { lead?: ReactNode; number: ReactNode; customer: ReactNode; due: ReactNode; status: ReactNode; amount: ReactNode; trail?: ReactNode }) {
   const cell = 'font-sans text-[12px] text-ink-faint'
   return (
     <div className="flex h-8 items-center gap-4 border-y border-border bg-canvas px-5">
+      {lead}
       <p className={cx(cell, 'w-[160px] shrink-0')}>{number}</p>
       <p className={cx(cell, 'min-w-0 flex-1')}>{customer}</p>
       <p className={cx(cell, 'w-[100px] shrink-0')}>{due}</p>
       <p className={cx(cell, 'w-[120px] shrink-0')}>{status}</p>
       <p className={cx(cell, 'w-[130px] shrink-0 text-right')}>{amount}</p>
+      {trail}
     </div>
   )
 }
 
-/** Paper InvoiceRow. */
+/** Paper InvoiceRow. lead and trail hold a checkbox and a menu; give the header the same widths. */
 export function InvoiceRow({
+  lead,
+  trail,
+  selected = false,
   number,
   customer,
   due,
@@ -33,6 +38,9 @@ export function InvoiceRow({
   last = false,
   onClick,
 }: {
+  lead?: ReactNode
+  trail?: ReactNode
+  selected?: boolean
   number: ReactNode
   customer: ReactNode
   due: ReactNode
@@ -45,13 +53,15 @@ export function InvoiceRow({
   return (
     <div
       onClick={onClick}
-      className={cx('flex h-[42px] items-center gap-4 bg-surface px-5 font-sans', !last && 'border-b border-border', onClick && 'cursor-pointer hover:bg-canvas')}
+      className={cx('flex h-[42px] items-center gap-4 px-5 font-sans', selected ? 'bg-carbon-tint' : 'bg-surface', !last && 'border-b border-border', onClick && 'cursor-pointer', onClick && !selected && 'hover:bg-canvas')}
     >
+      {lead}
       <p className="w-[160px] shrink-0 truncate font-mono text-[13px] whitespace-nowrap text-ink-dim">{number}</p>
       <p className="min-w-0 flex-1 truncate text-[14px] text-ink">{customer}</p>
       <p className={cx('w-[100px] shrink-0 text-[13px]', overdue ? 'text-negative' : 'text-ink-dim')}>{due}</p>
       <div className="flex w-[120px] shrink-0">{status}</div>
       <p className="w-[130px] shrink-0 text-right font-mono text-[13px] font-medium text-ink">{amount}</p>
+      {trail}
     </div>
   )
 }

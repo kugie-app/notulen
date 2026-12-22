@@ -9,6 +9,7 @@ import { today } from '../../../../../lib/dates'
 import { useSave } from '../../../../../lib/mutation'
 import { purKeys, type Deposit } from '../../../../../lib/purchases'
 import { errorMessage } from '../../../../../lib/errors'
+import { SaveButton } from '../../../../../components/SaveButton'
 
 export const Route = createFileRoute('/b/$businessId/purchases/deposits/new')({
   validateSearch: (s: Record<string, unknown>): { supplier_id?: string } => ({ supplier_id: typeof s.supplier_id === 'string' && s.supplier_id ? s.supplier_id : undefined }),
@@ -41,7 +42,7 @@ function NewDeposit() {
         actions={
           <>
             <Button variant="ghost" size="sm" label={t('common.cancel')} onClick={() => window.history.back()} />
-            <Button size="sm" label={t('purchases.deposit.save')} loading={save.isPending} disabled={!supplier || !account || !toCents(amount)} onClick={() => save.mutate()} />
+            <SaveButton size="sm" label={t('purchases.deposit.save')} loading={save.isPending} disabled={!supplier || !account || !toCents(amount)} onClick={() => save.mutate()} />
           </>
         }
       />

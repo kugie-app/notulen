@@ -10,6 +10,7 @@ import { noDiscount } from '../../lib/purchases'
 import type { CalcLine, CalcLineResult, Tax } from '../../lib/tax'
 import { useTaxOptions } from '../../lib/tax'
 import { QtyInput } from '../InventoryLines'
+import { LINE, useNextLine } from '../../lib/keys'
 
 /** One line being edited on a purchase order or bill. */
 export interface DraftLine {
@@ -207,6 +208,8 @@ export function LinesEditor({
   const pph = useTaxOptions(businessId, pphFilter)
   const unitCode = useMemo(() => new Map((units.data ?? []).map((u) => [u.id, u.code])), [units.data])
   const catOptions: SelectOption[] = useMemo(() => (cats.data ?? []).filter((c) => !c.is_archived).map((c) => ({ value: c.id, label: c.name })), [cats.data])
+  const add = () => onChange([...lines, newDraftLine(lines.at(-1)?.line_type ?? 'item')])
+  const onKeyDown = useNextLine(lines.length, disabled ? undefined : add)
   const none: SelectOption = { value: '', label: t('purchases.line.noTax') }
 
   const used = usedDraftLines(lines)
@@ -232,7 +235,7 @@ export function LinesEditor({
   const types: BillLineType[] = mode === 'bill' ? ['item', 'account', 'asset'] : ['item', 'account']
 
   return (
-    <div className="@container flex flex-col rounded-[10px] border border-border bg-surface">
+    <div onKeyDown={onKeyDown} className="@container flex flex-col rounded-[10px] border border-border bg-surface">
       <div className="hidden h-[34px] items-center gap-3 rounded-t-[10px] border-b border-border bg-canvas px-4 @min-[760px]:flex">
         <div className="w-3 shrink-0" />
         <p className={cx(head, 'min-w-0 flex-1')}>{t('purchases.line.what')}</p>
@@ -258,7 +261,7 @@ export function LinesEditor({
         const unit = l.unit_id ? unitCode.get(l.unit_id) : l.item_id ? unitCode.get(items.byId.get(l.item_id)?.unit_id ?? '') : undefined
         const fromSource = Boolean(l.receipt_line_id || l.order_line_id)
         return (
-          <div key={l.key} className={cx('flex flex-col gap-1 border-b border-border px-4 py-2', err && 'bg-negative-tint/40')}>
+          <div key={l.key} {...LINE} className={cx('flex flex-col gap-1 border-b border-border px-4 py-2', err && 'bg-negative-tint/40')}>
             <div className="flex flex-wrap items-start gap-x-3 gap-y-1 @min-[760px]:flex-nowrap">
               <div className="mt-3 flex w-3 shrink-0 flex-col gap-0.5 opacity-50" aria-hidden>
                 <div className="h-[1.5px] bg-ink-faint" />
@@ -364,7 +367,7 @@ export function LinesEditor({
       })}
       {!disabled && (
         <div className="flex gap-4 px-4 py-2">
-          <button type="button" className="h-8 text-[13px] font-medium text-ink hover:underline" onClick={() => onChange([...lines, newDraftLine(lines.at(-1)?.line_type ?? 'item')])}>
+          <button type="button" className="h-8 text-[13px] font-medium text-ink hover:underline" onClick={add}>
             + {t('purchases.line.add')}
           </button>
         </div>

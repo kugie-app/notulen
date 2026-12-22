@@ -3,7 +3,6 @@ import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { formatDate, useLocale, useT } from '@notulen/i18n'
 import {
   Breadcrumb,
-  Button,
   Checkbox,
   Combobox,
   DateInput,
@@ -28,11 +27,14 @@ import { useSave } from '../../../../../lib/mutation'
 import { useUnsaved } from '../../../../../lib/unsaved'
 import { PAYMENT_METHODS, pphBaseLeft, salesKeys, useInvoice, useInvoices, withholdingAmount, type InvoiceRow, type Payment, type PaymentInput, type PaymentMethod } from '../../../../../lib/sales'
 import { formatRate, useTaxes } from '../../../../../lib/tax'
+import { SaveButton } from '../../../../../components/SaveButton'
+import { splitIds } from '../../../../../lib/bulk'
 
 export const Route = createFileRoute('/b/$businessId/sales/payments/new')({
-  validateSearch: (s: Record<string, unknown>): { contact_id?: string; invoice_id?: string } => ({
+  validateSearch: (s: Record<string, unknown>): { contact_id?: string; invoice_id?: string; invoice_ids?: string } => ({
     contact_id: typeof s.contact_id === 'string' ? s.contact_id : undefined,
     invoice_id: typeof s.invoice_id === 'string' ? s.invoice_id : undefined,
+    invoice_ids: typeof s.invoice_ids === 'string' ? s.invoice_ids : undefined,
   }),
   component: NewPayment,
 })
@@ -85,12 +87,13 @@ function NewPayment() {
     [invoices.data],
   )
 
-  // Preselect the invoice the screen was opened from.
+  // Preselect the invoices the screen was opened from.
+  const from = search.invoice_ids ?? search.invoice_id
   useEffect(() => {
-    if (!search.invoice_id) return
-    const inv = open.find((i) => i.id === search.invoice_id)
-    if (inv) setRows((r) => (r[inv.id] ? r : { ...r, [inv.id]: { pay: true, amount: inv.balance, wh: noWh } }))
-  }, [open, search.invoice_id])
+    const ids = splitIds(from)
+    const picked = open.filter((i) => ids.includes(i.id))
+    if (picked.length) setRows((r) => ({ ...Object.fromEntries(picked.map((i) => [i.id, { pay: true, amount: i.balance, wh: noWh }])), ...r }))
+  }, [open, from])
 
   const row = (id: string): Row => rows[id] ?? { pay: false, amount: '', wh: noWh }
   const setRow = (id: string, patch: Partial<Row>) => setRows((r) => ({ ...r, [id]: { ...row(id), ...patch } }))
@@ -147,7 +150,7 @@ function NewPayment() {
             ]}
           />
         }
-        actions={<Button size="sm" label={t('sales.payment.save')} loading={save.isPending} disabled={chosen.length === 0 && !received} onClick={submit} />}
+        actions={<SaveButton size="sm" label={t('sales.payment.save')} loading={save.isPending} disabled={chosen.length === 0 && !received} onClick={submit} />}
       />
       <PageContent>
         <div className="grid grid-cols-[minmax(0,1fr)_320px] gap-8 max-[1180px]:grid-cols-1">

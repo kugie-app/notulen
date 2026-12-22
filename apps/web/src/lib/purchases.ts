@@ -625,3 +625,48 @@ export function differentUnit(l: Pick<ReceiptLine, 'qty' | 'base_qty'>): boolean
 
 /** A blank money string from the API ("0", "0.00") reads as empty in forms. */
 export const blankZero = (v: string | null | undefined) => (c(v) === 0n ? '' : (v ?? ''))
+
+/** An API decimal ("12.5") in units of 0.0001. */
+function units(v: string | null | undefined): bigint {
+  const m = /^(-)?(\d+)(?:\.(\d+))?$/.exec((v ?? '').trim())
+  if (!m) return 0n
+  const n = BigInt(m[2] ?? '0') * 10000n + BigInt(((m[3] ?? '') + '0000').slice(0, 4))
+  return m[1] ? -n : n
+}
+
+const isSet = (v: string | null | undefined) => units(v) !== 0n
+
+/** Rounds a / b to the nearest whole number, halves up. Both positive. */
+const div = (a: bigint, b: bigint) => (b === 0n ? 0n : (2n * a + b) / (2n * b))
+
+/** A line discount for part of the line: a percent stays, an amount goes by quantity. */
+export function partOfDiscount(d: Discount | null | undefined, part: string, whole: string): Discount {
+  if (!d || isSet(d.percent) || !isSet(d.amount)) return d ?? noDiscount()
+  return { percent: '0', amount: fromCents(div((toCents(d.amount) ?? 0n) * units(part), units(whole))) }
+}
+
+/** How much of an order line goes on the bill, in one unit. */
+export interface OrderPart {
+  line: Pick<OrderLine, 'qty' | 'unit_price' | 'discount'>
+  part: string
+  whole: string
+}
+
+/**
+ * The order's discount for a bill of some of its lines: a percent stays, an
+ * amount is shared by the value of what is billed now. Several bills for one
+ * order together get the whole amount.
+ */
+export function orderDiscountFor(d: Discount | null | undefined, lines: OrderPart['line'][], parts: OrderPart[]): Discount {
+  if (!d || isSet(d.percent) || !isSet(d.amount)) return d ?? noDiscount()
+  // Value after the line discount, in units of 0.00000001.
+  const net = (l: OrderPart['line']) => {
+    const gross = units(l.qty) * units(l.unit_price)
+    const pct = units(l.discount?.percent)
+    return pct !== 0n ? gross - (gross * pct) / 1000000n : gross - units(l.discount?.amount) * 10000n
+  }
+  const all = lines.reduce((n, l) => n + net(l), 0n)
+  const now = parts.reduce((n, p) => (units(p.whole) > 0n ? n + (net(p.line) * units(p.part)) / units(p.whole) : n), 0n)
+  if (all <= 0n || now <= 0n) return noDiscount()
+  return { percent: '0', amount: fromCents(div((toCents(d.amount) ?? 0n) * (now < all ? now : all), all)) }
+}

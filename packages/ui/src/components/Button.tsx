@@ -56,7 +56,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     <button ref={ref} type={type} disabled={off} className={cx(buttonClasses({ variant: v, size, fullWidth }), off && 'cursor-default', className)} {...rest}>
       {loading ? <Spinner size={size === 'md' ? 14 : 12} /> : icon}
       <span>{children ?? label}</span>
-      {shortcut !== '' && <span className="font-mono text-[11px] opacity-60">{shortcut}</span>}
+      {shortcut !== '' && <span aria-hidden className="font-mono text-[11px] opacity-60">{shortcut}</span>}
     </button>
   )
 })

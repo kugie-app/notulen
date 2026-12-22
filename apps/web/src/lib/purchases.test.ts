@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { creditablePpn, differentUnit, receiptUnbilled } from './purchases'
 import { billSettlements } from '../components/purchases/BillDetail'
-import { addDays, allocationSummary, autoAllocate, pphAmount, billStats, isOverdue, matchesBillTab, remainingQty, statusView, sumMoney } from './purchases'
+import { orderDiscountFor, partOfDiscount, addDays, allocationSummary, autoAllocate, pphAmount, billStats, isOverdue, matchesBillTab, remainingQty, statusView, sumMoney } from './purchases'
 
 describe('bill status', () => {
   const today = '2026-12-18'
@@ -110,5 +110,33 @@ describe('bill settlements', () => {
     })
     expect(got.map((s) => s.id)).toEqual(['p', 'r'])
     expect(billSettlements({})).toEqual([])
+  })
+})
+
+describe('order discount on a bill', () => {
+  const none = { percent: '0', amount: '0' }
+  const a = { qty: '10', unit_price: '100000', discount: none }
+  const b = { qty: '4', unit_price: '250000', discount: { percent: '50', amount: '0' } }
+  const rp = (amount: string) => ({ percent: '0', amount })
+  it('keeps a percent', () => {
+    expect(orderDiscountFor({ percent: '10', amount: '0' }, [a], [{ line: a, part: '1', whole: '10' }])).toEqual({ percent: '10', amount: '0' })
+  })
+  it('keeps the whole amount when everything is billed', () => {
+    expect(orderDiscountFor(rp('150000'), [a, b], [{ line: a, part: '10', whole: '10' }, { line: b, part: '4', whole: '4' }])).toEqual(rp('150000.00'))
+  })
+  it('shares an amount by value, and the parts add up', () => {
+    // a is worth 1.000.000 and b 500.000 after its own discount.
+    expect(orderDiscountFor(rp('150000'), [a, b], [{ line: a, part: '4', whole: '10' }])).toEqual(rp('40000.00'))
+    expect(orderDiscountFor(rp('150000'), [a, b], [{ line: a, part: '6', whole: '10' }, { line: b, part: '4', whole: '4' }])).toEqual(rp('110000.00'))
+  })
+  it('gives nothing for nothing', () => {
+    expect(orderDiscountFor(rp('150000'), [a], [])).toEqual(none)
+    expect(orderDiscountFor(none, [a], [{ line: a, part: '10', whole: '10' }])).toEqual(none)
+    expect(orderDiscountFor(undefined, [], [])).toEqual(none)
+  })
+  it('shares a line amount by quantity', () => {
+    expect(partOfDiscount(rp('30000'), '4', '10')).toEqual(rp('12000.00'))
+    expect(partOfDiscount({ percent: '5', amount: '0' }, '4', '10')).toEqual({ percent: '5', amount: '0' })
+    expect(partOfDiscount(null, '4', '10')).toEqual(none)
   })
 })
