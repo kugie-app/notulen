@@ -125,6 +125,8 @@ jobs:
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
+          # The logs are public, and the registry address contains the account number.
+          mask-aws-account-id: true
 
       - name: Login to Amazon ECR
         id: ecr
