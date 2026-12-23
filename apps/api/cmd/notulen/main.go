@@ -1,7 +1,7 @@
 // Command notulen runs one of the processes from the same image, picked by
 // NOTULEN_PROCESS or the first argument: api (HTTP server), worker (River
-// background jobs), migrate (database migrations, then exit) or
-// restore-business (recreate a business from a data export, then exit):
+// background jobs), migrate (database migrations, then exit), backup (store a
+// platform backup now, then exit) or restore-business (recreate a business from a data export, then exit):
 //
 //	notulen restore-business --file export.zip --into "PT Baru" --owner owner@example.com
 package main
@@ -90,9 +90,9 @@ func run(ctx context.Context, process string, cfg *config.Config, log *slog.Logg
 		return nil
 	case "restore-business":
 		return restoreBusiness(ctx, cfg, pool, log, os.Args[2:])
-	case "api", "worker":
+	case "api", "worker", "backup":
 	default:
-		return fmt.Errorf("unknown process %q (want api, worker, migrate or restore-business)", process)
+		return fmt.Errorf("unknown process %q (want api, worker, migrate, backup or restore-business)", process)
 	}
 
 	d := &app.Deps{Pool: pool, Log: log, Cfg: cfg}
@@ -103,6 +103,13 @@ func run(ctx context.Context, process string, cfg *config.Config, log *slog.Logg
 		} else {
 			d.Files = files
 		}
+	}
+
+	if process == "backup" {
+		if d.Files == nil {
+			return errors.New("backup: object storage is not configured or not reachable")
+		}
+		return backup.RunPlatformBackup(ctx, d, d.Files, time.Now())
 	}
 
 	if process == "worker" {
@@ -120,6 +127,7 @@ func run(ctx context.Context, process string, cfg *config.Config, log *slog.Logg
 		if err := c.Start(ctx); err != nil {
 			return err
 		}
+		go c.RunDaily(ctx, pool, log)
 		log.Info("worker started")
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

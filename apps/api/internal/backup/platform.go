@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 
 	"github.com/kugie-app/notulen/apps/api/internal/app"
@@ -64,12 +65,31 @@ func Retain(backups []Backup, daily, weekly int) (keep, drop []Backup) {
 	return keep, drop
 }
 
+// StaleAfter is how old the newest backup may be before /readyz reports it.
+const StaleAfter = 26 * time.Hour
+
+// Status is "ok", "stale" when the newest stored backup is older than
+// StaleAfter, or "none".
+func Status(ctx context.Context, pool *pgxpool.Pool, now time.Time) (string, error) {
+	var last *time.Time
+	if err := pool.QueryRow(ctx, `SELECT max(taken_at) FROM platform_backups WHERE deleted_at IS NULL`).Scan(&last); err != nil {
+		return "", err
+	}
+	switch {
+	case last == nil:
+		return "none", nil
+	case now.Sub(*last) > StaleAfter:
+		return "stale", nil
+	}
+	return "ok", nil
+}
+
 // PlatformBackupArgs runs the nightly pg_dump.
 type PlatformBackupArgs struct{}
 
 func (PlatformBackupArgs) Kind() string { return "platform_backup" }
 func (PlatformBackupArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{Queue: "heavy", MaxAttempts: 3, UniqueOpts: river.UniqueOpts{ByPeriod: 12 * time.Hour}}
+	return river.InsertOpts{Queue: "heavy", MaxAttempts: 8}
 }
 
 // PlatformBackupWorker runs PlatformBackupArgs.

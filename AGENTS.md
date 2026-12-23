@@ -19,7 +19,7 @@ Local: `make up` (Postgres :5441 with logical replication, Electric :3010, Mailp
   - `app.Register(app.Module{Name, Mount, Public})`. `Mount(r, d)` receives a chi router already under `/api/v1/businesses/{businessId}`, behind session auth and tenancy.
   - `app.OnBusinessCreated("name", fn)` seeds defaults when a business is created (runs inside the sign-up transaction).
   - `app.SyncTable("table")` + `shapes.TableModule["table"] = tenancy.ModX` exposes a table to the browser through the Electric proxy. **Only tables with a `business_id` column.**
-  - `app.OnWorker(func(d *app.Deps){ jobs.Register(&MyWorker{...}) })` for River workers; `jobs.RegisterPeriodic` for schedules.
+  - `app.OnWorker(func(d *app.Deps){ jobs.Register(&MyWorker{...}) })` for River workers; `jobs.RegisterDaily` for a job at a time of day (it survives restarts and catches up), `jobs.RegisterPeriodic` for a short interval.
   - Add the package to `internal/modules/modules.go` (blank import).
 - **Handlers** are `httpjson.Handler(func(w, r) error)`. Return `*httpjson.Error` values (`httpjson.Invalid(map[field]code)`, `Conflict`, `ErrNotFound`, `ErrForbidden`) for client errors; anything else becomes a logged 500. Error codes are snake_case and double as i18n keys in the web app.
 - **Tenancy**: `tenancy.From(ctx)` gives the business, user, role and grants. Guard routes with `tenancy.Require(tenancy.ModSales, tenancy.Create)`. Every query filters on `business_id`. Never trust an ID from the request without scoping it to the business.

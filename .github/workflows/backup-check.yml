@@ -1,0 +1,21 @@
+# Fails, and so emails, when production has no database backup from the last
+# 26 hours. The backup runs at 02:00 WIB; this runs at 08:23 WIB.
+name: Backup check
+
+on:
+  schedule:
+    - cron: "23 1 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  backup:
+    if: github.repository == 'kugie-app/notulen'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          state="$(curl -fsS --retry 5 --retry-all-errors --max-time 20 https://api.notulen.id/readyz | jq -r '.checks.backup // "missing"')"
+          echo "Backup: $state"
+          [ "$state" = ok ] || { echo "::error::The nightly database backup is $state. Check the notulen-worker logs for platform_backup."; exit 1; }

@@ -69,8 +69,9 @@ func init() {
 	plans.SetPayingClients(PayingClients)
 	app.OnWorker(func(d *app.Deps) {
 		jobs.Register(&ReminderWorker{d: d})
+		// Customers get these: in the morning, and never late at night.
+		jobs.RegisterDaily(jobs.Daily{Hour: 8, Within: 12 * time.Hour, Args: func() river.JobArgs { return ReminderArgs{} }})
 	})
-	jobs.RegisterPeriodic(24*time.Hour, func() river.JobArgs { return ReminderArgs{} })
 }
 
 type handlers struct{ d *app.Deps }

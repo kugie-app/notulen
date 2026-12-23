@@ -14,12 +14,15 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/kugie-app/notulen/apps/api/internal/backup"
 	"github.com/kugie-app/notulen/apps/api/internal/buildinfo"
 )
 
 // Routes returns an http.Handler that mounts the health endpoints under "/".
 // pool may be nil during early bring-up, in which case /readyz reports the DB
 // as "unconfigured" rather than failing.
+// The state of the nightly backup is reported too, but never fails the check.
 func Routes(pool *pgxpool.Pool) http.Handler {
 	r := chi.NewRouter()
 	r.Get("/healthz", liveness)
@@ -55,6 +58,12 @@ func readiness(pool *pgxpool.Pool) http.HandlerFunc {
 			return
 		}
 		checks["postgres"] = "ok"
+		// Informative only: an old backup is no reason to stop serving.
+		if s, err := backup.Status(ctx, pool, time.Now()); err != nil {
+			checks["backup"] = "unknown"
+		} else {
+			checks["backup"] = s
+		}
 
 		writeJSON(w, http.StatusOK, map[string]any{
 			"status": "ready",
