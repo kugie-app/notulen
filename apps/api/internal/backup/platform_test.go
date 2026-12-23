@@ -109,3 +109,20 @@ func TestPlatformBackupWithPgDump(t *testing.T) {
 		t.Fatalf("dump %s: %d bytes, %v", key, len(b), err)
 	}
 }
+
+func TestBackupStatus(t *testing.T) {
+	c := apitest.New(t)
+	ctx := context.Background()
+	// Far in the future, so other tests' backups are all old.
+	now := time.Now().AddDate(50, 0, 0)
+	key := "status-test/" + uuid.NewString()
+	t.Cleanup(func() { _, _ = c.Deps.Pool.Exec(ctx, `DELETE FROM platform_backups WHERE object_key = $1`, key) })
+	if _, err := c.Deps.Pool.Exec(ctx, `INSERT INTO platform_backups (object_key, size_bytes, taken_at) VALUES ($1, 1, $2)`, key, now); err != nil {
+		t.Fatal(err)
+	}
+	for age, want := range map[time.Duration]string{25 * time.Hour: "ok", 27 * time.Hour: "stale"} {
+		if got, err := backup.Status(ctx, c.Deps.Pool, now.Add(age)); err != nil || got != want {
+			t.Errorf("after %s: %s, want %s (%v)", age, got, want, err)
+		}
+	}
+}

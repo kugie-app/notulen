@@ -14,3 +14,18 @@ Releasing: push a `v*` tag. `.github/workflows/release-backend.yml` builds for a
 Frontend: `apps/web` is a static SPA on Cloudflare Workers (`apps/web/wrangler.jsonc`), connected to GitHub from the Cloudflare dashboard. Build env: `VITE_API_URL=https://api.notulen.id`. Route `app.notulen.id`.
 
 Environment the API reads: see `apps/api/internal/config/config.go` and `.env.example`. Production secrets live only in Coolify.
+
+## Backups
+
+With `BACKUP_ENABLED=true` on the worker, the whole database is dumped to object storage every night at 02:00 WIB, under `BACKUP_PREFIX` (default `platform-backups/YYYY/MM/DD/`). A run missed while the worker was down happens when it is back. The newest backup of each of the last 14 days and 8 weeks is kept.
+
+- **Check:** `GET /readyz` reports `checks.backup` as `ok`, `stale` (older than 26 hours) or `none`. The "Backup check" workflow fails when production is not `ok`.
+- **Back up now:** `notulen backup`, with the worker's environment.
+- **Restore:** download a dump and restore it into an empty database, then point the API and worker at it:
+
+  ```sh
+  createdb notulen_restored
+  pg_restore --no-owner --no-privileges --exit-on-error --dbname=notulen_restored notulen-....dump
+  ```
+
+Attachments are not in the dump. They stay in the same bucket.

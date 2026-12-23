@@ -36,7 +36,7 @@ func init() {
 		jobs.Register(&ExportWorker{D: d})
 		jobs.Register(&PlatformBackupWorker{D: d})
 		if d.Cfg.BackupEnabled {
-			jobs.RegisterPeriodic(24*time.Hour, func() river.JobArgs { return PlatformBackupArgs{} })
+			jobs.RegisterDaily(jobs.Daily{Hour: 2, Within: 24 * time.Hour, Args: func() river.JobArgs { return PlatformBackupArgs{} }})
 		}
 	})
 }

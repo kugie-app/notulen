@@ -31,14 +31,16 @@ var registry = river.NewWorkers()
 // Register adds a worker. Call before NewWorker.
 func Register[T river.JobArgs](w river.Worker[T]) { river.AddWorker(registry, w) }
 
-// Periodic jobs registered by modules (nightly backups, reminders, recurring invoices).
+// Periodic jobs registered by modules.
 var periodic []*river.PeriodicJob
 
-// RegisterPeriodic schedules args on interval.
+// RegisterPeriodic runs args when the worker starts and then on interval. The
+// job must be safe to run again at any time. Use RegisterDaily for a job that
+// belongs to a time of day.
 func RegisterPeriodic(interval time.Duration, args func() river.JobArgs) {
 	periodic = append(periodic, river.NewPeriodicJob(river.PeriodicInterval(interval),
 		func() (river.JobArgs, *river.InsertOpts) { return args(), nil },
-		&river.PeriodicJobOpts{RunOnStart: false}))
+		&river.PeriodicJobOpts{RunOnStart: true}))
 }
 
 // Migrate applies River's own schema.

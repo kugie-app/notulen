@@ -31,7 +31,7 @@ func init() {
 	}
 	app.OnWorker(func(d *app.Deps) {
 		jobs.Register(&ExpiryWorker{D: d})
-		jobs.RegisterPeriodic(24*time.Hour, func() river.JobArgs { return ExpiryArgs{} })
+		jobs.RegisterDaily(jobs.Daily{Minute: 10, Within: 24 * time.Hour, Args: func() river.JobArgs { return ExpiryArgs{} }})
 	})
 }
 
