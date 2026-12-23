@@ -104,7 +104,8 @@ jobs:
     name: all-green
     if: always()
     needs: [backend, web, e2e]
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    # Only compares results, so it must not wait for a Blacksmith machine.
+    runs-on: ubuntu-latest
     steps:
       - run: |
           [ "${{ needs.backend.result }}" = "success" ] && [ "${{ needs.web.result }}" = "success" ] && [ "${{ needs.e2e.result }}" = "success" ]
