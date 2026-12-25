@@ -589,6 +589,10 @@ func (h *handlers) upload(w http.ResponseWriter, r *http.Request) error {
 		return httpjson.BadRequest("bad_upload", "send the file as multipart field 'file' (max 25 MB)")
 	}
 	defer file.Close()
+	entity := r.FormValue("entity")
+	if err := checkAttach(b, entity); err != nil {
+		return err
+	}
 	q := sqlc.New(h.d.Pool)
 	biz, err := q.GetBusiness(r.Context(), b.ID)
 	if err != nil {
@@ -597,7 +601,6 @@ func (h *handlers) upload(w http.ResponseWriter, r *http.Request) error {
 	if biz.StorageUsedBytes+hdr.Size > plans.For(h.d.Cfg, b).StorageBytes {
 		return httpjson.NewError(http.StatusPaymentRequired, "storage_full", "storage is full for this plan")
 	}
-	entity := r.FormValue("entity")
 	var entityID *uuid.UUID
 	if v, err := uuid.Parse(r.FormValue("entity_id")); err == nil {
 		entityID = &v
@@ -632,6 +635,9 @@ func (h *handlers) upload(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (h *handlers) listAttachments(w http.ResponseWriter, r *http.Request) error {
+	if err := requireAttachmentView(r); err != nil {
+		return err
+	}
 	id, err := uuid.Parse(r.URL.Query().Get("entity_id"))
 	if err != nil {
 		return httpjson.Invalid(map[string]string{"entity_id": "required"})
@@ -646,11 +652,17 @@ func (h *handlers) listAttachments(w http.ResponseWriter, r *http.Request) error
 
 func (h *handlers) download(w http.ResponseWriter, r *http.Request) error {
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil || h.d.Files == nil {
+	if err != nil {
 		return httpjson.ErrNotFound
 	}
 	att, err := sqlc.New(h.d.Pool).GetAttachment(r.Context(), sqlc.GetAttachmentParams{BusinessID: tenancy.From(r.Context()).ID, ID: id})
 	if err != nil {
+		return httpjson.ErrNotFound
+	}
+	if err := tenancy.Check(r.Context(), attachmentModule(att.Entity), tenancy.View); err != nil {
+		return err
+	}
+	if h.d.Files == nil {
 		return httpjson.ErrNotFound
 	}
 	url, err := h.d.Files.PresignGet(r.Context(), att.ObjectKey, att.FileName, 10*time.Minute)
@@ -673,6 +685,9 @@ func (h *handlers) deleteAttachment(w http.ResponseWriter, r *http.Request) erro
 		att, err = q.DeleteAttachment(r.Context(), sqlc.DeleteAttachmentParams{BusinessID: b.ID, ID: id})
 		if err != nil {
 			return httpjson.ErrNotFound
+		}
+		if err := checkDetach(b, att); err != nil {
+			return err // rolls the delete back
 		}
 		_, err = q.AddStorageUsed(r.Context(), sqlc.AddStorageUsedParams{ID: b.ID, StorageUsedBytes: -att.SizeBytes})
 		return err

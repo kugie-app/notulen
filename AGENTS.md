@@ -23,6 +23,7 @@ Local: `make up` (Postgres :5441 with logical replication, Electric :3010, Mailp
   - Add the package to `internal/modules/modules.go` (blank import).
 - **Handlers** are `httpjson.Handler(func(w, r) error)`. Return `*httpjson.Error` values (`httpjson.Invalid(map[field]code)`, `Conflict`, `ErrNotFound`, `ErrForbidden`) for client errors; anything else becomes a logged 500. Error codes are snake_case and double as i18n keys in the web app.
 - **Tenancy**: `tenancy.From(ctx)` gives the business, user, role and grants. Guard routes with `tenancy.Require(tenancy.ModSales, tenancy.Create)`. Every query filters on `business_id`. Never trust an ID from the request without scoping it to the business.
+- **Attachments**: files go through `/attachments` with an `entity`, guarded by that entity's module in `attachmentModules` (`internal/businesses/attachments.go`). Add a new entity there first; unknown ones are refused.
 - **Lock date**: any create/edit/void of a dated document calls `tenancy.CheckLockDate(ctx, date)` first.
 - **Audit**: every create/update/delete/post/void calls `audit.Record(ctx, tx, audit.Entry{...})` inside the same transaction.
 - **Transactions**: `dbx.WithTx(ctx, pool, func(tx pgx.Tx) error {...})`. Services take `dbx.Querier` so they compose inside one transaction.

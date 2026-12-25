@@ -444,8 +444,8 @@ func Save(ctx context.Context, q dbx.Querier, id *uuid.UUID, in Input) (View, er
 		return View{}, err
 	}
 	if len(in.AttachmentIDs) > 0 {
-		if _, err := q.Exec(ctx, `UPDATE attachments SET entity = 'expense', entity_id = $3
-			WHERE business_id = $1 AND id = ANY($2) AND (entity_id IS NULL OR entity_id = $3)`, b.ID, in.AttachmentIDs, e.ID); err != nil {
+		if _, err := q.Exec(ctx, `UPDATE attachments SET entity_id = $3
+			WHERE business_id = $1 AND id = ANY($2) AND entity = 'expense' AND (entity_id IS NULL OR entity_id = $3)`, b.ID, in.AttachmentIDs, e.ID); err != nil {
 			return View{}, err
 		}
 	}
