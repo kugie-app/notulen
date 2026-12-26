@@ -1,18 +1,19 @@
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react'
-import { createFileRoute, Link, Outlet, redirect, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, Link, Outlet, redirect, useLocation, useNavigate } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { useLocale, useT } from '@notulen/i18n'
 import { AppSidebar, Button, Dialog, NavIcon, NavItem, NavSection, ProNudge, SearchButton, WorkspaceHeader } from '@notulen/ui'
 import { CommandPalette, isMac, usePaletteShortcut } from '../../../components/CommandPalette'
 import { BusinessFields, emptyBusiness, type NewBusiness } from '../../../components/BusinessFields'
-import { navGroups } from '../../../nav'
+import { navFor } from '../../../nav'
 import { useActions } from '../../../lib/actions'
 import { api, isApiError } from '../../../lib/api'
-import { can } from '../../../lib/grants'
+import { can, onlyReimbursements } from '../../../lib/grants'
 import { useLedgerSyncInvalidation } from '../../../lib/ledger'
 import { useSave } from '../../../lib/mutation'
 import { businessQuery, qk, useBusiness, useMe } from '../../../lib/queries'
+import { useReimbursementCounts } from '../../../lib/reimbursements'
 import { rememberBusiness, requireMe, signOut } from '../../../lib/session'
 
 export const Route = createFileRoute('/b/$businessId')({
@@ -40,7 +41,14 @@ function Shell() {
   const business = useBusiness(businessId).data
   const { locale, setLocale } = useLocale()
   const grants = business?.grants
+  const own = onlyReimbursements(grants)
   const openActions = useActions(businessId).data?.length
+  const counts = useReimbursementCounts(businessId, can(grants, 'reimbursements')).data
+  const countOf = { actions: openActions, approvals: counts?.approvals, reimbursements: (counts?.returned ?? 0) + (counts?.payable ?? 0) }
+  // On phones the sidebar is behind a menu button; it closes when the page changes.
+  const [menu, setMenu] = useState(false)
+  const path = useLocation({ select: (l) => l.pathname })
+  useEffect(() => setMenu(false), [path])
   const [palette, setPalette] = usePaletteShortcut()
 
   // The account's saved language wins when it loads (it is changed in Pengaturan → Akun saya).
@@ -54,8 +62,18 @@ function Shell() {
   }, [me?.user.locale, locale, setLocale])
 
   return (
-    <div className="flex h-screen overflow-hidden bg-surface">
+    <div className="flex h-dvh flex-col overflow-hidden bg-surface md:flex-row">
+      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border bg-canvas px-4 font-sans md:hidden">
+        <button type="button" aria-label={t('nav.menu')} aria-expanded={menu} onClick={() => setMenu(true)} className="-ml-2 flex size-9 items-center justify-center rounded-[6px] hover:bg-raised">
+          <svg width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden>
+            <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
+        </button>
+        <p className="min-w-0 flex-1 truncate text-[14px] font-semibold text-ink">{business?.name}</p>
+      </header>
+      {menu && <div className="fixed inset-0 z-30 bg-ink/30 md:hidden" onClick={() => setMenu(false)} />}
       <AppSidebar
+        className={menu ? 'max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-40 max-md:w-[280px]' : 'max-md:hidden'}
         workspace={<BusinessSwitcher businessId={businessId} />}
         search={<SearchButton label={t('nav.search')} shortcut={isMac ? '⌘K' : 'Ctrl K'} onClick={() => setPalette(true)} />}
         proNudge={
@@ -78,25 +96,23 @@ function Shell() {
             </Link>
           ) : (
             <Link to="/b/$businessId/settings/me" params={{ businessId }} className="block">
-              {({ isActive }) => <NavItem label={t('nav.settings')} active={isActive} icon={<NavIcon name="pengaturan" active={isActive} />} />}
+              {({ isActive }) => <NavItem label={t(own ? 'nav.profile' : 'nav.settings')} active={isActive} icon={<NavIcon name="pengaturan" active={isActive} />} />}
             </Link>
           )
         }
       >
-        {navGroups.map((g, gi) => {
-          const items = g.items.filter((it) => !it.module || can(grants, it.module))
-          if (items.length === 0) return null
+        {navFor(grants, counts?.approver ?? false).map((g, gi) => {
           return (
             <div key={gi} className="flex flex-col gap-px">
               {g.label && <NavSection>{t(g.label)}</NavSection>}
-              {items.map((it) => (
+              {g.items.map((it) => (
                 <Link key={it.to} to={it.to} params={{ businessId }} activeOptions={{ exact: it.exact }} className="block">
                   {({ isActive }) => (
                     <NavItem
                       label={t(it.label)}
                       active={isActive}
                       icon={<NavIcon name={it.icon} active={isActive} />}
-                      count={it.count === 'actions' && openActions ? String(openActions) : undefined}
+                      count={it.count && countOf[it.count] ? String(countOf[it.count]) : undefined}
                     />
                   )}
                 </Link>

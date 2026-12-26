@@ -12,7 +12,7 @@ import type { Action, Grants, Invite, Member, Module, Role } from '../../../../l
 
 export const Route = createFileRoute('/b/$businessId/settings/users')({ component: UsersPage })
 
-const ROLES: Role[] = ['owner', 'admin', 'accountant', 'staff', 'viewer']
+const ROLES: Role[] = ['owner', 'admin', 'accountant', 'staff', 'viewer', 'employee']
 const ACTIONS: Action[] = ['view', 'create', 'edit', 'delete']
 
 /** Paper G2 users list, plus invites and a per-member permissions matrix. */

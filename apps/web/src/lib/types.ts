@@ -5,6 +5,7 @@ export type Module =
   | 'sales'
   | 'purchases'
   | 'expenses'
+  | 'reimbursements'
   | 'bank'
   | 'contacts'
   | 'inventory'
@@ -18,7 +19,7 @@ export type Module =
   | 'backups'
 export type Action = 'view' | 'create' | 'edit' | 'delete'
 export type Grants = Partial<Record<Module, Action[]>>
-export type Role = 'owner' | 'admin' | 'accountant' | 'staff' | 'viewer'
+export type Role = 'owner' | 'admin' | 'accountant' | 'staff' | 'viewer' | 'employee'
 
 export interface User {
   id: string

@@ -18,6 +18,7 @@ import { oauthId } from './modules/oauth'
 import { paletteId } from './modules/palette'
 import { createId } from './modules/create'
 import { formId } from './modules/form'
+import { reimbursementsId } from './modules/reimbursements'
 
 export const id = {
   ...contactsId,
@@ -37,6 +38,7 @@ export const id = {
   ...paletteId,
   ...createId,
   ...formId,
+  ...reimbursementsId,
   "common.save": "Simpan",
   "common.cancel": "Batal",
   "common.close": "Tutup",

@@ -27,6 +27,14 @@ const groups: Array<{ title: MessageKey; items: Item[] }> = [
     ],
   },
   {
+    title: 'settings.group.spending',
+    items: [
+      { key: 'approvals', to: '/b/$businessId/settings/approvals', label: 'settings.approvals', module: 'settings' },
+      { key: 'departments', to: '/b/$businessId/settings/departments', label: 'settings.departments', module: 'settings' },
+      { key: 'categories', to: '/b/$businessId/settings/categories', label: 'settings.categories', module: 'settings' },
+    ],
+  },
+  {
     title: 'settings.group.accounting',
     items: [{ key: 'account-mapping', to: '/b/$businessId/settings/account-mapping', label: 'settings.mapping', module: 'ledger' }],
   },
@@ -64,8 +72,9 @@ function SettingsLayout() {
   return (
     <>
       <TopBar title={t('nav.settings')} />
-      <div className="flex flex-1">
+      <div className="flex flex-1 flex-col md:flex-row">
         <SettingsNav
+          className={visible.length > 1 ? undefined : 'hidden md:flex'}
           groups={visible}
           current={current}
           renderItem={(it, row) => (

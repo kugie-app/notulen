@@ -4,7 +4,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { translate, useLocale, useT, type Locale, type MessageKey } from '@notulen/i18n'
 import { formatIDR, Spinner } from '@notulen/ui'
-import { navGroups } from '../nav'
+import { navFor } from '../nav'
 import { api, biz } from '../lib/api'
 import { can } from '../lib/grants'
 import { useSave } from '../lib/mutation'
@@ -65,6 +65,9 @@ const settingsPages: Array<{ to: To; label: MessageKey; module?: Module; words?:
   { to: '/b/$businessId/settings/users', label: 'settings.users', module: 'users', words: 'team tim invite undang role peran' },
   { to: '/b/$businessId/settings/plan', label: 'settings.plan', module: 'settings', words: 'pro billing paket langganan' },
   { to: '/b/$businessId/settings/email', label: 'settings.emailLog', module: 'settings' },
+  { to: '/b/$businessId/settings/approvals', label: 'settings.approvals', module: 'settings', words: 'approval limit batas persetujuan' },
+  { to: '/b/$businessId/settings/departments', label: 'settings.departments', module: 'settings', words: 'divisi kepala head team' },
+  { to: '/b/$businessId/settings/categories', label: 'settings.categories', module: 'settings', words: 'biaya expense reimburse' },
   { to: '/b/$businessId/settings/account-mapping', label: 'settings.mapping', module: 'ledger' },
   { to: '/b/$businessId/settings/import', label: 'settings.import', module: 'imports', words: 'migrate migrasi csv excel' },
   { to: '/b/$businessId/settings/backup', label: 'settings.backup', module: 'backups', words: 'export ekspor' },
@@ -89,6 +92,7 @@ const creates: Array<{ to: To; label: MessageKey; module: Module; search?: Recor
   { to: '/b/$businessId/purchases/returns/new', label: 'palette.new.purchaseReturn', module: 'purchases' },
   { to: '/b/$businessId/purchases/exchanges/new', label: 'palette.new.exchange', module: 'purchases' },
   { to: '/b/$businessId/expenses/new', label: 'palette.new.expense', module: 'expenses' },
+  { to: '/b/$businessId/reimbursements/edit', label: 'palette.new.reimbursement', module: 'reimbursements' },
   { to: '/b/$businessId/bank/transactions/new', label: 'palette.new.bankTransaction', module: 'bank' },
   { to: '/b/$businessId/accounting/journals/new', label: 'palette.new.journal', module: 'ledger' },
   { to: '/b/$businessId/inventory/items/new', label: 'palette.new.item', module: 'inventory' },
@@ -215,9 +219,8 @@ function Palette({ businessId, query, setQuery, onClose }: { businessId: string;
   const commands = useMemo<Command[]>(() => {
     const out: Command[] = []
     const allowed = (m?: Module) => !m || can(grants, m)
-    for (const g of navGroups) {
+    for (const g of navFor(grants)) {
       for (const it of g.items) {
-        if (!allowed(it.module)) continue
         out.push({ key: `nav:${it.to}`, group: 'goto', label: t(it.label), hint: g.label ? t(g.label) : undefined, words: `${both(it.label)} ${g.label ? both(g.label) : ''}`, run: () => go(it.to) })
       }
     }

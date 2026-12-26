@@ -36,3 +36,37 @@ export function useNextLine(count: number, add?: () => void) {
     add()
   }
 }
+
+/** Whether a key press belongs to a text field or an open dialog rather than the page. */
+export function isTyping(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null
+  return Boolean(el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.closest?.('[role="dialog"],[role="listbox"],[role="menu"]')))
+}
+
+/**
+ * Page shortcuts: { j: down, ' ': toggle, 'mod+enter': send }. Plain keys are
+ * ignored while typing, in dialogs, and on a focused button for Enter and
+ * Space; "mod+" ones (⌘ or Ctrl) work in fields too.
+ */
+export function useKeys(map: Record<string, (() => void) | undefined>, enabled = true) {
+  const ref = useRef(map)
+  useEffect(() => {
+    ref.current = map
+  })
+  useEffect(() => {
+    if (!enabled) return
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.altKey || (e.repeat && e.key === 'Enter') || document.querySelector('[role="dialog"]')) return
+      const mod = e.metaKey || e.ctrlKey
+      const key = e.key.toLowerCase()
+      if (!mod && isTyping(e.target)) return
+      if (!mod && (key === 'enter' || key === ' ') && (e.target as HTMLElement | null)?.closest?.('button,a')) return
+      const fn = ref.current[mod ? `mod+${key}` : key]
+      if (!fn) return
+      e.preventDefault()
+      fn()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [enabled])
+}

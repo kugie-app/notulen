@@ -141,7 +141,7 @@ func scanRow(row interface{ Scan(...any) error }) (Row, error) {
 func canPay(b tenancy.Business) bool { return b.Can(tenancy.ModExpenses, tenancy.Create) }
 
 // ListFilter picks a list. Scope is mine (default), approvals (waiting for
-// the caller), or all (needs view on expenses).
+// the caller), decided (by the caller), or all (needs view on expenses).
 type ListFilter struct {
 	Scope  string
 	Status string
@@ -163,6 +163,9 @@ func List(ctx context.Context, q dbx.Querier, f ListFilter) ([]Row, error) {
 	case "approvals":
 		sql += ` AND r.status = 'waiting' AND EXISTS (SELECT 1 FROM approval_waiting w WHERE w.business_id = $1 AND w.entity = 'reimbursement' AND w.entity_id = r.id AND w.user_id = $3)`
 		order = ` ORDER BY r.submitted_at, r.id`
+	case "decided":
+		sql += ` AND EXISTS (SELECT 1 FROM approval_steps s WHERE s.business_id = $1 AND s.entity = 'reimbursement' AND s.entity_id = r.id AND s.decided_by = $3)`
+		order = ` ORDER BY r.updated_at DESC, r.id`
 	case "all":
 		if !b.Can(tenancy.ModExpenses, tenancy.View) {
 			return nil, httpjson.ErrForbidden

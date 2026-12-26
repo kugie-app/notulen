@@ -40,6 +40,7 @@ func Mount(r chi.Router, d *app.Deps) {
 	r.With(create).Method("POST", "/reimbursements", httpjson.Handler(h.save))
 	r.With(view).Method("GET", "/reimbursements/counts", httpjson.Handler(h.counts))
 	r.With(view).Method("GET", "/reimbursements/options", httpjson.Handler(h.options))
+	r.With(view).Method("GET", "/reimbursements/route", httpjson.Handler(h.route))
 	r.With(edit).Method("PUT", "/reimbursements/payout", httpjson.Handler(h.setPayout))
 	r.With(view).Method("GET", "/reimbursements/{id}", httpjson.Handler(h.get))
 	r.With(edit).Method("PUT", "/reimbursements/{id}", httpjson.Handler(h.save))
@@ -146,6 +147,31 @@ func (h *handlers) options(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpjson.OK(w, out)
+	return nil
+}
+
+// route previews who would approve: ?department_id=&total=.
+func (h *handlers) route(w http.ResponseWriter, r *http.Request) error {
+	ctx := r.Context()
+	req := approvals.Request{Entity: Source, SubmittedBy: tenancy.From(ctx).UserID}
+	if id, err := uuid.Parse(r.URL.Query().Get("department_id")); err == nil {
+		req.DepartmentID = &id
+	}
+	total, err := money.Parse(r.URL.Query().Get("total"))
+	if err != nil {
+		return httpjson.Invalid(map[string]string{"total": "invalid"})
+	}
+	req.Total = total
+	s, err := approvals.LoadSettings(ctx, h.d.Pool)
+	if err != nil {
+		return err
+	}
+	req.Tiers = s.ReimbursementTiers
+	steps, err := approvals.Plan(ctx, h.d.Pool, req)
+	if err != nil {
+		return err
+	}
+	httpjson.OK(w, steps)
 	return nil
 }
 

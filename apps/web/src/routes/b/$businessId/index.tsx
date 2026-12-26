@@ -1,5 +1,5 @@
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react'
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, Link, redirect, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { formatDate, useLocale, useT } from '@notulen/i18n'
 import {
@@ -25,10 +25,18 @@ import { TrendChart } from '../../../components/TrendChart'
 import { DashboardActions } from '../../../components/actions/DashboardActions'
 import { accountName } from '../../../lib/ledger'
 import { percentChange, periodTotals, useExecutiveSummary, useLedgerSummary, useRecentInvoices, useVatEstimate, type DashboardPeriod } from '../../../lib/dashboard'
-import { can } from '../../../lib/grants'
-import { useBusiness, useMe } from '../../../lib/queries'
+import { can, onlyReimbursements } from '../../../lib/grants'
+import { qk, useBusiness, useMe } from '../../../lib/queries'
+import type { BusinessProfile } from '../../../lib/types'
 
-export const Route = createFileRoute('/b/$businessId/')({ component: Dashboard })
+export const Route = createFileRoute('/b/$businessId/')({
+  beforeLoad: ({ context, params }) => {
+    // Employees have no dashboard; their home is their reimbursements.
+    const business = context.queryClient.getQueryData<BusinessProfile>(qk.business(params.businessId))
+    if (onlyReimbursements(business?.grants)) throw redirect({ to: '/b/$businessId/reimbursements', params, replace: true })
+  },
+  component: Dashboard,
+})
 
 const icons = {
   cash: (

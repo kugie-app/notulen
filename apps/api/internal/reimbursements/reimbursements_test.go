@@ -161,12 +161,14 @@ func isZero(s string) bool { return strings.Trim(s, "0.-") == "" }
 
 func TestThreeStepsThenJournalThenPayment(t *testing.T) {
 	x := newTeam(t)
+	want(t, x.emp, "GET", "/reimbursements/route?total=6000000&department_id="+x.dept.String(), nil, 200, `[{"kind":"head","approvers":["Kepala"]},{"kind":"finance","approvers":["Keuangan"]},{"kind":"owner","approvers":["Tester"]}]`)
 	v := x.submit("6000000")
 	if v.Status != "waiting" || !strings.HasPrefix(v.Number, "RMB/") || v.kinds() != "head,finance,owner" {
 		t.Fatalf("submitted %+v", v)
 	}
 	first := v
 	v = x.act(x.head, v, "approve", "")
+	want(t, x.head, "GET", "/reimbursements?scope=decided", nil, 200, v.Number)
 	// The head's second click carries the old step and must not approve finance's.
 	want(t, x.owner, "POST", "/reimbursements/"+v.ID.String()+"/approve", obj{"step_id": first.waiting()}, 409, "not_waiting")
 	x.owner.Do("GET", x.owner.B("/reimbursements/"+v.ID.String()), nil, &v)

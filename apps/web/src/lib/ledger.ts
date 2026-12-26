@@ -104,7 +104,7 @@ export function flattenTree<T extends AccountRow>(nodes: AccountNode<T>[]): Acco
   return out
 }
 
-const knownSources = ['manual', 'opening_balance', 'year_close', 'reversal', 'sales_invoice', 'purchase_bill', 'payment', 'expense'] as const
+const knownSources = ['manual', 'opening_balance', 'year_close', 'reversal', 'sales_invoice', 'purchase_bill', 'payment', 'expense', 'reimbursement', 'reimbursement_payment'] as const
 export type SourceKey = (typeof knownSources)[number] | 'other'
 
 /** Maps a journal source_type to its i18n key suffix (source.<key>). Modules add theirs here and in the dictionaries. */

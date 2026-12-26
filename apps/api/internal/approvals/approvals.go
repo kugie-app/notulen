@@ -57,82 +57,103 @@ type Request struct {
 }
 
 // eligible lists the members who could take a step of kind, the submitter left out.
-func eligible(ctx context.Context, q dbx.Querier, r Request, kind string) ([]uuid.UUID, error) {
+func eligible(ctx context.Context, q dbx.Querier, r Request, kind string) ([]Person, error) {
 	rows, err := q.Query(ctx, `
-		SELECT m.user_id FROM memberships m
+		SELECT m.user_id, u.name FROM memberships m JOIN users u ON u.id = m.user_id
 		WHERE m.business_id = $1 AND m.user_id <> $2 AND CASE $3::text
 			WHEN 'head' THEN m.user_id = (SELECT head_user_id FROM departments WHERE business_id = $1 AND id = $4)
 			WHEN 'finance' THEN m.role IN ('accountant','admin')
-			ELSE m.role = 'owner' END`, tenancy.From(ctx).ID, r.SubmittedBy, kind, r.DepartmentID)
+			ELSE m.role = 'owner' END
+		ORDER BY u.name`, tenancy.From(ctx).ID, r.SubmittedBy, kind, r.DepartmentID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []uuid.UUID
+	var out []Person
 	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
+		var p Person
+		if err := rows.Scan(&p.ID, &p.Name); err != nil {
 			return nil, err
 		}
-		out = append(out, id)
+		out = append(out, p)
 	}
 	return out, rows.Err()
 }
 
-// Open starts a round for r. It returns false when nobody else can approve,
-// which only happens to an owner with no one above or beside them: their
-// request counts as approved.
-func Open(ctx context.Context, q dbx.Querier, r Request) (bool, error) {
-	b := tenancy.From(ctx)
-	var kinds []string
-	sole := map[uuid.UUID]int{} // a step only one person can take -> its index in kinds
+// Planned is a step a request would get, and who could take it.
+type Planned struct {
+	Kind      string   `json:"kind"`
+	Approvers []string `json:"approvers"`
+}
+
+// Plan works out the steps for r. It is empty when nobody else can approve,
+// which only happens to an owner with no one above or beside them.
+func Plan(ctx context.Context, q dbx.Querier, r Request) ([]Planned, error) {
+	type step struct {
+		kind string
+		who  []Person
+	}
+	var steps []step
 	for _, k := range StepsFor(r.Tiers, r.Total) {
 		who, err := eligible(ctx, q, r, k)
 		if err != nil {
-			return false, err
+			return nil, err
 		}
 		if len(who) == 0 {
 			continue
 		}
 		if len(who) == 1 {
 			// Don't ask the same person twice: their later step covers both.
-			if i, dup := sole[who[0]]; dup {
-				kinds[i] = ""
+			kept := steps[:0]
+			for _, s := range steps {
+				if len(s.who) != 1 || s.who[0].ID != who[0].ID {
+					kept = append(kept, s)
+				}
 			}
-			sole[who[0]] = len(kinds)
+			steps = kept
 		}
-		kinds = append(kinds, k)
+		steps = append(steps, step{k, who})
 	}
-	n := 0
-	for _, k := range kinds {
-		if k != "" {
-			kinds[n] = k
-			n++
-		}
-	}
-	kinds = kinds[:n]
-	if len(kinds) == 0 {
-		owners, err := eligible(ctx, q, r, Owner)
+	if len(steps) == 0 {
+		who, err := eligible(ctx, q, r, Owner)
 		if err != nil {
-			return false, err
+			return nil, err
 		}
-		if len(owners) == 0 {
-			return false, nil
+		if len(who) > 0 {
+			steps = append(steps, step{Owner, who})
 		}
-		kinds = []string{Owner}
+	}
+	out := make([]Planned, 0, len(steps))
+	for _, s := range steps {
+		p := Planned{Kind: s.kind}
+		for _, w := range s.who {
+			p.Approvers = append(p.Approvers, w.Name)
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// Open starts a round for r. It returns false when nobody else can approve
+// (see Plan): the request then counts as approved.
+func Open(ctx context.Context, q dbx.Querier, r Request) (bool, error) {
+	b := tenancy.From(ctx)
+	steps, err := Plan(ctx, q, r)
+	if err != nil || len(steps) == 0 {
+		return false, err
 	}
 	var round int
 	if err := q.QueryRow(ctx, `SELECT COALESCE(max(round), 0) + 1 FROM approval_steps WHERE business_id = $1 AND entity = $2 AND entity_id = $3`,
 		b.ID, r.Entity, r.EntityID).Scan(&round); err != nil {
 		return false, err
 	}
-	for i, k := range kinds {
+	for i, s := range steps {
 		status := "pending"
 		if i == 0 {
 			status = "waiting"
 		}
 		if _, err := q.Exec(ctx, `INSERT INTO approval_steps (business_id, entity, entity_id, round, position, kind, department_id, submitted_by, status)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, b.ID, r.Entity, r.EntityID, round, i+1, k, r.DepartmentID, r.SubmittedBy, status); err != nil {
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, b.ID, r.Entity, r.EntityID, round, i+1, s.Kind, r.DepartmentID, r.SubmittedBy, status); err != nil {
 			return false, err
 		}
 	}
