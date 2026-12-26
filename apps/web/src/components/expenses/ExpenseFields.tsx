@@ -21,7 +21,10 @@ import {
 import { api, biz } from '../../lib/api'
 import { errorMessage } from '../../lib/errors'
 import { calcRequest, linesSubtotal, PAYMENT_METHODS, usedLines, blankLine, type Attachment, type ExpenseForm, type LineForm } from '../../lib/expenses'
+import { can } from '../../lib/grants'
 import { useAccountOptions } from '../../lib/ledger'
+import { useBusiness } from '../../lib/queries'
+import { useReimbursementOptions } from '../../lib/reimbursements'
 import { formatRate, isVAT, useTaxOptions, type CalcResult, type Tax } from '../../lib/tax'
 import type { AccountRow } from '../../lib/types'
 import { ContactPicker } from '../create/ContactPicker'
@@ -73,6 +76,7 @@ export function ExpenseFields({
 }) {
   const t = useT()
   const cash = useAccountOptions(businessId, cashBank)
+  const departments = useReimbursementOptions(businessId, can(useBusiness(businessId).data?.grants, 'reimbursements')).data?.departments ?? []
   return (
     <div className="flex flex-col gap-6">
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
@@ -127,7 +131,19 @@ export function ExpenseFields({
       >
         <ExpenseLines businessId={businessId} lines={form.lines} onChange={(l) => set('lines', l)} errors={errors} />
       </Card>
-      <TextField label={t('expenses.f.memo')} value={form.memo} onChange={(e) => set('memo', e.target.value)} error={errors.memo} />
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+        <TextField fieldClassName={departments.length ? 'lg:col-span-2' : 'lg:col-span-3'} label={t('expenses.f.memo')} value={form.memo} onChange={(e) => set('memo', e.target.value)} error={errors.memo} />
+        {departments.length > 0 && (
+          <Select
+            label={t('budgets.department')}
+            helper={t('budgets.department.help')}
+            value={form.department_id ?? ''}
+            onChange={(v) => set('department_id', v || null)}
+            options={[{ value: '', label: t('budgets.department.none') }, ...departments.map((d) => ({ value: d.id, label: d.name }))]}
+            error={errors.department_id}
+          />
+        )}
+      </div>
     </div>
   )
 }

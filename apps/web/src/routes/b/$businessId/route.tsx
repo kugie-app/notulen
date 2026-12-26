@@ -44,7 +44,7 @@ function Shell() {
   const own = onlyReimbursements(grants)
   const openActions = useActions(businessId).data?.length
   const counts = useReimbursementCounts(businessId, can(grants, 'reimbursements')).data
-  const countOf = { actions: openActions, approvals: counts?.approvals, reimbursements: (counts?.returned ?? 0) + (counts?.payable ?? 0) }
+  const countOf = { actions: openActions, approvals: counts?.approvals, reimbursements: (counts?.returned ?? 0) + (counts?.payable ?? 0), purchaseRequests: counts?.returned_purchases }
   // On phones the sidebar is behind a menu button; it closes when the page changes.
   const [menu, setMenu] = useState(false)
   const path = useLocation({ select: (l) => l.pathname })

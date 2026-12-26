@@ -37,6 +37,7 @@ import { can } from '../../../../lib/grants'
 import { accountName, useAccountOptions } from '../../../../lib/ledger'
 import { useSave } from '../../../../lib/mutation'
 import { useBusiness } from '../../../../lib/queries'
+import { useReimbursementOptions } from '../../../../lib/reimbursements'
 import { formatRate, useTaxOptions } from '../../../../lib/tax'
 import type { AccountRow } from '../../../../lib/types'
 
@@ -54,6 +55,7 @@ function ExpensePage() {
   const contacts = useContactOptions(businessId)
   const taxes = useTaxOptions(businessId)
   const attachments = useExpenseAttachments(businessId, expenseId)
+  const departments = useReimbursementOptions(businessId, can(grants, 'reimbursements')).data?.departments
   const [open, setOpen] = useState<null | 'pay' | 'void'>(null)
   const [slip, setSlip] = useState<ExpenseWithholding | null>(null)
   const [voidPay, setVoidPay] = useState<ExpensePayment | null>(null)
@@ -97,6 +99,8 @@ function ExpensePage() {
     e.pay_later ? [t('expenses.f.dueDate'), e.due_date ? formatDate(e.due_date, locale, 'long') : '—'] : [t('expenses.detail.paidFrom'), acct(e.pay_from_account_id)],
   ]
   if (!e.pay_later && e.payment_method) facts.push([t('expenses.f.method'), t(`expenses.method.${e.payment_method}`)])
+  const department = departments?.find((d) => d.id === e.department_id)
+  if (department) facts.push([t('budgets.department'), department.name])
 
   return (
     <>

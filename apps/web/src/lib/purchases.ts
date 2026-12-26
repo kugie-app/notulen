@@ -85,6 +85,9 @@ export interface Order {
   status: string
   memo: string
   lines: OrderLine[]
+  /** The approved request it came from, and the total it may not go above */
+  request_id?: string | null
+  approved_total?: string | null
 }
 
 export interface ReceiptLine {

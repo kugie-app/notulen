@@ -9,6 +9,7 @@ import { api, biz } from '../lib/api'
 import { can } from '../lib/grants'
 import { useSave } from '../lib/mutation'
 import { qk, useBusiness, useMe } from '../lib/queries'
+import { useReimbursementCounts } from '../lib/reimbursements'
 import { REPORTS } from '../lib/reportRegistry'
 import { signOut } from '../lib/session'
 import type { Me, Module } from '../lib/types'
@@ -93,6 +94,7 @@ const creates: Array<{ to: To; label: MessageKey; module: Module; search?: Recor
   { to: '/b/$businessId/purchases/exchanges/new', label: 'palette.new.exchange', module: 'purchases' },
   { to: '/b/$businessId/expenses/new', label: 'palette.new.expense', module: 'expenses' },
   { to: '/b/$businessId/reimbursements/edit', label: 'palette.new.reimbursement', module: 'reimbursements' },
+  { to: '/b/$businessId/purchase-requests/edit', label: 'palette.new.purchaseRequest', module: 'reimbursements' },
   { to: '/b/$businessId/bank/transactions/new', label: 'palette.new.bankTransaction', module: 'bank' },
   { to: '/b/$businessId/accounting/journals/new', label: 'palette.new.journal', module: 'ledger' },
   { to: '/b/$businessId/inventory/items/new', label: 'palette.new.item', module: 'inventory' },
@@ -196,6 +198,7 @@ function Palette({ businessId, query, setQuery, onClose }: { businessId: string;
   const me = useMe().data
   const business = useBusiness(businessId).data
   const grants = business?.grants
+  const approver = useReimbursementCounts(businessId, can(grants, 'reimbursements')).data?.approver ?? false
   const q = query.trim()
   const deferred = useDebounced(q, 200)
   const searchable = deferred.length >= 2
@@ -219,7 +222,7 @@ function Palette({ businessId, query, setQuery, onClose }: { businessId: string;
   const commands = useMemo<Command[]>(() => {
     const out: Command[] = []
     const allowed = (m?: Module) => !m || can(grants, m)
-    for (const g of navFor(grants)) {
+    for (const g of navFor(grants, approver)) {
       for (const it of g.items) {
         out.push({ key: `nav:${it.to}`, group: 'goto', label: t(it.label), hint: g.label ? t(g.label) : undefined, words: `${both(it.label)} ${g.label ? both(g.label) : ''}`, run: () => go(it.to) })
       }
@@ -290,7 +293,7 @@ function Palette({ businessId, query, setQuery, onClose }: { businessId: string;
     }
     return out
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [grants, me, locale, businessId, t])
+  }, [grants, approver, me, locale, businessId, t])
 
   const words = fold(q).split(/\s+/).filter(Boolean)
   const staticHits = useMemo(() => {
