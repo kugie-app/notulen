@@ -12,6 +12,7 @@ package approvals
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -54,6 +55,8 @@ type Request struct {
 	SubmittedBy  uuid.UUID
 	Total        money.D
 	Tiers        []Tier
+	// NeedOwner adds an owner step whatever the amount: the request goes over a budget.
+	NeedOwner bool
 }
 
 // eligible lists the members who could take a step of kind, the submitter left out.
@@ -94,7 +97,11 @@ func Plan(ctx context.Context, q dbx.Querier, r Request) ([]Planned, error) {
 		who  []Person
 	}
 	var steps []step
-	for _, k := range StepsFor(r.Tiers, r.Total) {
+	kinds := StepsFor(r.Tiers, r.Total)
+	if r.NeedOwner && !slices.Contains(kinds, Owner) {
+		kinds = append(slices.Clone(kinds), Owner)
+	}
+	for _, k := range kinds {
 		who, err := eligible(ctx, q, r, k)
 		if err != nil {
 			return nil, err
@@ -152,8 +159,8 @@ func Open(ctx context.Context, q dbx.Querier, r Request) (bool, error) {
 		if i == 0 {
 			status = "waiting"
 		}
-		if _, err := q.Exec(ctx, `INSERT INTO approval_steps (business_id, entity, entity_id, round, position, kind, department_id, submitted_by, status)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, b.ID, r.Entity, r.EntityID, round, i+1, s.Kind, r.DepartmentID, r.SubmittedBy, status); err != nil {
+		if _, err := q.Exec(ctx, `INSERT INTO approval_steps (business_id, entity, entity_id, round, position, kind, department_id, submitted_by, status, waiting_since)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, CASE WHEN $9 = 'waiting' THEN now() END)`, b.ID, r.Entity, r.EntityID, round, i+1, s.Kind, r.DepartmentID, r.SubmittedBy, status); err != nil {
 			return false, err
 		}
 	}
@@ -214,7 +221,7 @@ func Decide(ctx context.Context, q dbx.Querier, entity string, id, stepID uuid.U
 		_, err := q.Exec(ctx, `UPDATE approval_steps SET status = 'cancelled' WHERE business_id = $1 AND entity = $2 AND entity_id = $3 AND status = 'pending'`, b.ID, entity, id)
 		return false, err
 	}
-	tag, err := q.Exec(ctx, `UPDATE approval_steps SET status = 'waiting' WHERE business_id = $1 AND entity = $2 AND entity_id = $3 AND round = $4 AND position = $5 AND status = 'pending'`,
+	tag, err := q.Exec(ctx, `UPDATE approval_steps SET status = 'waiting', waiting_since = now() WHERE business_id = $1 AND entity = $2 AND entity_id = $3 AND round = $4 AND position = $5 AND status = 'pending'`,
 		b.ID, entity, id, round, pos+1)
 	if err != nil {
 		return false, err
@@ -260,7 +267,7 @@ func Reopen(ctx context.Context, q dbx.Querier, entity string, id uuid.UUID) (bo
 		b.ID, entity, id, round, pos); err != nil {
 		return false, err
 	}
-	_, err = q.Exec(ctx, `UPDATE approval_steps SET status = 'waiting', decided_by = NULL, decided_at = NULL, note = '' WHERE business_id = $1 AND id = $2`, b.ID, last)
+	_, err = q.Exec(ctx, `UPDATE approval_steps SET status = 'waiting', decided_by = NULL, decided_at = NULL, note = '', waiting_since = now(), reminded_at = NULL WHERE business_id = $1 AND id = $2`, b.ID, last)
 	return true, err
 }
 

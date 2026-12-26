@@ -1,14 +1,14 @@
 -- name: InsertExpense :one
 INSERT INTO expenses (business_id, number, date, contact_id, pay_later, pay_from_account_id, payment_method, due_date,
   payment_terms_days, prices_include_tax, transaction_code, memo, subtotal, dpp, ppn, total, withholding, amount_due,
-  amount_paid, status, recurring_id, created_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
+  amount_paid, status, recurring_id, created_by, department_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
 RETURNING *;
 
 -- name: UpdateExpense :one
 UPDATE expenses SET date = $3, contact_id = $4, pay_later = $5, pay_from_account_id = $6, payment_method = $7,
   due_date = $8, payment_terms_days = $9, prices_include_tax = $10, transaction_code = $11, memo = $12, subtotal = $13,
-  dpp = $14, ppn = $15, total = $16, withholding = $17, amount_due = $18, amount_paid = $19, status = $20, updated_at = now()
+  dpp = $14, ppn = $15, total = $16, withholding = $17, amount_due = $18, amount_paid = $19, status = $20, department_id = $21, updated_at = now()
 WHERE business_id = $1 AND id = $2
 RETURNING *;
 

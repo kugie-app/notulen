@@ -62,6 +62,10 @@ type Order struct {
 	Status           string       `json:"status"`
 	Memo             string       `json:"memo"`
 	Lines            []OrderLine  `json:"lines"`
+	// RequestID is the approved purchase request the order came from, and
+	// ApprovedTotal the most it may cost. Values from a client are ignored.
+	RequestID     *uuid.UUID `json:"request_id"`
+	ApprovedTotal *money.D   `json:"approved_total"`
 }
 
 func orderInUse(ctx context.Context, q dbx.Querier, id uuid.UUID) (bool, error) {
@@ -75,8 +79,67 @@ func orderInUse(ctx context.Context, q dbx.Querier, id uuid.UUID) (bool, error) 
 }
 
 // SaveOrder creates (o.ID == Nil) or replaces a purchase order. An order
-// that has receipts or bills can't be edited.
+// that has receipts or bills can't be edited. One that came from a purchase
+// request keeps its supplier and can't go above the approved total.
 func SaveOrder(ctx context.Context, q dbx.Querier, o *Order) error {
+	o.RequestID, o.ApprovedTotal = nil, nil
+	if o.ID == uuid.Nil {
+		o.Number = ""
+	}
+	return saveOrder(ctx, q, o)
+}
+
+// CreateApprovedOrder creates the order of an approved purchase request, with
+// the number the request already has.
+func CreateApprovedOrder(ctx context.Context, q dbx.Querier, o *Order, requestID uuid.UUID, number string, total money.D) error {
+	o.ID, o.Number, o.RequestID, o.ApprovedTotal = uuid.Nil, number, &requestID, &total
+	return saveOrder(ctx, q, o)
+}
+
+var errAboveApproved = httpjson.Conflict("above_approved", "this order can't cost more than what was approved; send a new purchase request")
+
+// DeleteApprovedOrder removes the order of a request whose approval is taken
+// back, so the next approval can use the number again. It refuses once
+// something was built on the order or it was emailed to the supplier.
+func DeleteApprovedOrder(ctx context.Context, q dbx.Querier, requestID uuid.UUID) error {
+	b := tenancy.From(ctx)
+	var id uuid.UUID
+	var number, status string
+	var date time.Time
+	err := q.QueryRow(ctx, `SELECT id, number, status, date FROM purchase_orders WHERE business_id = $1 AND request_id = $2 FOR UPDATE`, b.ID, requestID).Scan(&id, &number, &status, &date)
+	if dbx.IsNoRows(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := tenancy.CheckLockDate(ctx, date); err != nil {
+		return err
+	}
+	used, err := orderInUse(ctx, q, id)
+	if err != nil {
+		return err
+	}
+	if used || status != "open" {
+		return httpjson.Conflict("order_in_use", "this order was already received, billed, closed or voided")
+	}
+	var sent bool
+	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM email_log WHERE business_id = $1 AND entity = $2 AND entity_id = $3)`, b.ID, SourceOrder, id).Scan(&sent); err != nil {
+		return err
+	}
+	if sent {
+		return httpjson.Conflict("order_sent", "this order was already emailed to the supplier; void it instead")
+	}
+	if _, err := q.Exec(ctx, `DELETE FROM purchase_orders WHERE business_id = $1 AND id = $2`, b.ID, id); err != nil {
+		if dbx.IsForeignKeyViolation(err) { // a voided receipt or bill still points at it
+			return httpjson.Conflict("order_in_use", "this order was already received, billed, closed or voided")
+		}
+		return err
+	}
+	return audit.Record(ctx, q, audit.Entry{Action: "delete", Entity: SourceOrder, EntityID: id, Summary: number})
+}
+
+func saveOrder(ctx context.Context, q dbx.Querier, o *Order) error {
 	b := tenancy.From(ctx)
 	f := map[string]string{}
 	if o.Date.IsZero() {
@@ -146,19 +209,22 @@ func SaveOrder(ctx context.Context, q dbx.Querier, o *Order) error {
 
 	action := "create"
 	if o.ID == uuid.Nil {
-		if o.Number, err = numbering.Next(ctx, q, b.ID, SourceOrder, o.Date.Time); err != nil {
-			return err
+		if o.Number == "" {
+			if o.Number, err = numbering.Next(ctx, q, b.ID, SourceOrder, o.Date.Time); err != nil {
+				return err
+			}
 		}
-		if err := q.QueryRow(ctx, `INSERT INTO purchase_orders (business_id, number, date, supplier_id) VALUES ($1,$2,$3,$4) RETURNING id`,
-			b.ID, o.Number, o.Date.Time, o.SupplierID).Scan(&o.ID); err != nil {
+		if err := q.QueryRow(ctx, `INSERT INTO purchase_orders (business_id, number, date, supplier_id, request_id, approved_total) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+			b.ID, o.Number, o.Date.Time, o.SupplierID, o.RequestID, o.ApprovedTotal).Scan(&o.ID); err != nil {
 			return err
 		}
 	} else {
 		action = "update"
 		var status string
 		var oldDate time.Time
-		if err := q.QueryRow(ctx, `SELECT number, status, date FROM purchase_orders WHERE business_id = $1 AND id = $2 FOR UPDATE`, b.ID, o.ID).
-			Scan(&o.Number, &status, &oldDate); err != nil {
+		var oldSupplier uuid.UUID
+		if err := q.QueryRow(ctx, `SELECT number, status, date, supplier_id, request_id, approved_total FROM purchase_orders WHERE business_id = $1 AND id = $2 FOR UPDATE`, b.ID, o.ID).
+			Scan(&o.Number, &status, &oldDate, &oldSupplier, &o.RequestID, &o.ApprovedTotal); err != nil {
 			if dbx.IsNoRows(err) {
 				return httpjson.ErrNotFound
 			}
@@ -166,6 +232,12 @@ func SaveOrder(ctx context.Context, q dbx.Querier, o *Order) error {
 		}
 		if status == "void" {
 			return errVoid
+		}
+		if o.RequestID != nil && o.SupplierID != oldSupplier {
+			return httpjson.Invalid(map[string]string{"supplier_id": "approved_supplier"})
+		}
+		if o.ApprovedTotal != nil && o.Total.GreaterThan(*o.ApprovedTotal) {
+			return errAboveApproved
 		}
 		if err := tenancy.CheckLockDate(ctx, oldDate); err != nil {
 			return err
@@ -219,10 +291,12 @@ func GetOrder(ctx context.Context, q dbx.Querier, id uuid.UUID) (Order, error) {
 	incl := false
 	err := q.QueryRow(ctx, `
 		SELECT o.number, o.date, o.expected_date, o.supplier_id, c.name, o.supplier_ref, o.warehouse_id, o.prices_include_tax, o.transaction_code,
-			o.discount_percent, o.discount_amount, o.subtotal, o.discount, o.dpp, o.ppn, o.ppnbm, o.total, o.status, o.memo
+			o.discount_percent, o.discount_amount, o.subtotal, o.discount, o.dpp, o.ppn, o.ppnbm, o.total, o.status, o.memo,
+			o.request_id, o.approved_total
 		FROM purchase_orders o JOIN contacts c ON c.id = o.supplier_id WHERE o.business_id = $1 AND o.id = $2`, tenancy.From(ctx).ID, id).
 		Scan(&o.Number, &o.Date.Time, &expected, &o.SupplierID, &o.SupplierName, &o.SupplierRef, &o.WarehouseID, &incl, &o.TransactionCode,
-			&o.Discount.Percent, &o.Discount.Amount, &o.Subtotal, &o.DiscountTotal, &o.DPP, &o.PPN, &o.PPnBM, &o.Total, &o.Status, &o.Memo)
+			&o.Discount.Percent, &o.Discount.Amount, &o.Subtotal, &o.DiscountTotal, &o.DPP, &o.PPN, &o.PPnBM, &o.Total, &o.Status, &o.Memo,
+			&o.RequestID, &o.ApprovedTotal)
 	if dbx.IsNoRows(err) {
 		return o, httpjson.ErrNotFound
 	}
@@ -325,6 +399,47 @@ func SetOrderStatus(ctx context.Context, q dbx.Querier, id uuid.UUID, action str
 		return httpjson.Invalid(map[string]string{"action": "invalid"})
 	}
 	return audit.Record(ctx, q, audit.Entry{Action: action, Entity: SourceOrder, EntityID: id, Summary: number})
+}
+
+// How the prices on a purchase request treat PPN.
+const (
+	NoPPN       = "none"
+	PPNExcluded = "excluded"
+	PPNIncluded = "included"
+)
+
+// Quote turns the lines of a purchase request into an order that isn't saved
+// yet, with PPN and totals worked out as SaveOrder will.
+func Quote(ctx context.Context, q dbx.Querier, date time.Time, ppn, code string, lines []OrderLine) (Order, error) {
+	incl := ppn == PPNIncluded
+	o := Order{Date: datex.Of(date), PricesIncludeTax: &incl, TransactionCode: code, Lines: lines}
+	taxes := []uuid.UUID{}
+	if ppn != NoPPN {
+		var id uuid.UUID
+		err := q.QueryRow(ctx, `SELECT id FROM taxes WHERE business_id = $1 AND kind = 'PPN' AND NOT is_withholding AND NOT is_archived AND rate > 0
+			AND (effective_from IS NULL OR effective_from <= $2) AND (effective_to IS NULL OR effective_to >= $2) ORDER BY rate DESC, code LIMIT 1`, tenancy.From(ctx).ID, date).Scan(&id)
+		if dbx.IsNoRows(err) {
+			return o, httpjson.Invalid(map[string]string{"ppn": "not_found"})
+		}
+		if err != nil {
+			return o, err
+		}
+		taxes = append(taxes, id)
+	}
+	tl := make([]taxLine, len(lines))
+	for i := range lines {
+		lines[i].TaxIDs = taxes
+		tl[i] = taxLine{Qty: lines[i].Qty, UnitPrice: lines[i].UnitPrice, TaxIDs: &lines[i].TaxIDs}
+	}
+	res, _, err := calculate(ctx, q, date, incl, code, o.Discount, tl)
+	if err != nil {
+		return o, err
+	}
+	o.Subtotal, o.DPP, o.PPN, o.Total = res.Subtotal, res.DPP, res.PPN, res.Total
+	for i, r := range res.Lines {
+		lines[i].DPP, lines[i].PPN, lines[i].Total = r.DPP, r.PPN, r.Total
+	}
+	return o, nil
 }
 
 // orderLine loads an order line of the business with its order's supplier.

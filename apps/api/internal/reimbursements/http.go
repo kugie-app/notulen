@@ -12,6 +12,7 @@ import (
 
 	"github.com/kugie-app/notulen/apps/api/internal/app"
 	"github.com/kugie-app/notulen/apps/api/internal/approvals"
+	"github.com/kugie-app/notulen/apps/api/internal/budgets"
 	"github.com/kugie-app/notulen/apps/api/internal/dbx"
 	"github.com/kugie-app/notulen/apps/api/internal/export"
 	"github.com/kugie-app/notulen/apps/api/internal/httpjson"
@@ -41,6 +42,7 @@ func Mount(r chi.Router, d *app.Deps) {
 	r.With(view).Method("GET", "/reimbursements/counts", httpjson.Handler(h.counts))
 	r.With(view).Method("GET", "/reimbursements/options", httpjson.Handler(h.options))
 	r.With(view).Method("GET", "/reimbursements/route", httpjson.Handler(h.route))
+	r.With(view).Method("POST", "/reimbursements/preview", httpjson.Handler(h.preview))
 	r.With(edit).Method("PUT", "/reimbursements/payout", httpjson.Handler(h.setPayout))
 	r.With(view).Method("GET", "/reimbursements/{id}", httpjson.Handler(h.get))
 	r.With(edit).Method("PUT", "/reimbursements/{id}", httpjson.Handler(h.save))
@@ -101,39 +103,24 @@ func (h *handlers) counts(w http.ResponseWriter, r *http.Request) error {
 
 // options is what the form needs.
 func (h *handlers) options(w http.ResponseWriter, r *http.Request) error {
-	type dept struct {
-		ID       uuid.UUID `json:"id"`
-		Name     string    `json:"name"`
-		HeadName string    `json:"head_name"`
-	}
 	var out struct {
-		Categories          []Category `json:"categories"`
-		Departments         []dept     `json:"departments"`
-		DepartmentID        *uuid.UUID `json:"department_id"`
-		ReceiptRequiredOver money.D    `json:"receipt_required_over"`
-		Payout              Payout     `json:"payout"`
+		Categories          []Category                   `json:"categories"`
+		Departments         []approvals.DepartmentOption `json:"departments"`
+		DepartmentID        *uuid.UUID                   `json:"department_id"`
+		ReceiptRequiredOver money.D                      `json:"receipt_required_over"`
+		Payout              Payout                       `json:"payout"`
 	}
 	err := h.tx(r, func(ctx context.Context, tx pgx.Tx) error {
 		b := tenancy.From(ctx)
-		if err := ensureSetup(ctx, tx, b.ID); err != nil {
+		if err := EnsureSetup(ctx, tx, b.ID); err != nil {
 			return err
 		}
 		var err error
-		if out.Categories, err = categories(ctx, tx, b.Can(tenancy.ModExpenses, tenancy.View)); err != nil {
+		if out.Categories, err = Categories(ctx, tx, b.Can(tenancy.ModExpenses, tenancy.View)); err != nil {
 			return err
 		}
-		ds, err := approvals.Departments(ctx, tx)
-		if err != nil {
+		if out.Departments, out.DepartmentID, err = approvals.DepartmentOptions(ctx, tx); err != nil {
 			return err
-		}
-		out.Departments = []dept{}
-		for _, d := range ds {
-			out.Departments = append(out.Departments, dept{d.ID, d.Name, d.HeadName})
-			for _, m := range d.MemberIDs {
-				if m == b.UserID {
-					out.DepartmentID = &d.ID
-				}
-			}
 		}
 		s, err := approvals.LoadSettings(ctx, tx)
 		if err != nil {
@@ -172,6 +159,45 @@ func (h *handlers) route(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpjson.OK(w, steps)
+	return nil
+}
+
+// preview says who would approve the request being typed, and whether it goes
+// over a budget.
+func (h *handlers) preview(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		DepartmentID *uuid.UUID `json:"department_id"`
+		Lines        []struct {
+			CategoryID *uuid.UUID `json:"category_id"`
+			Amount     money.D    `json:"amount"`
+		} `json:"lines"`
+	}
+	if err := httpjson.Decode(r, &in); err != nil {
+		return err
+	}
+	ctx := r.Context()
+	parts, total := make([]budgets.Part, len(in.Lines)), money.Zero
+	for i, l := range in.Lines {
+		parts[i] = budgets.Part{CategoryID: l.CategoryID, Amount: l.Amount}
+		total = total.Add(l.Amount)
+	}
+	impact, err := budgets.Check(ctx, h.d.Pool, in.DepartmentID, Now(), parts, false)
+	if err != nil {
+		return err
+	}
+	s, err := approvals.LoadSettings(ctx, h.d.Pool)
+	if err != nil {
+		return err
+	}
+	steps, err := approvals.Plan(ctx, h.d.Pool, approvals.Request{DepartmentID: in.DepartmentID, SubmittedBy: tenancy.From(ctx).UserID, Total: total,
+		Tiers: s.ReimbursementTiers, NeedOwner: s.OverBudgetOwner && budgets.Over(impact)})
+	if err != nil {
+		return err
+	}
+	if impact, err = budgets.Hide(ctx, h.d.Pool, in.DepartmentID, impact, false); err != nil {
+		return err
+	}
+	httpjson.OK(w, map[string]any{"steps": steps, "budget": impact})
 	return nil
 }
 
@@ -316,8 +342,8 @@ func (h *handlers) voidPayment(w http.ResponseWriter, r *http.Request) error {
 func (h *handlers) categories(w http.ResponseWriter, r *http.Request) error {
 	var out []Category
 	if err := h.tx(r, func(ctx context.Context, tx pgx.Tx) (err error) {
-		if err = ensureSetup(ctx, tx, tenancy.From(ctx).ID); err == nil {
-			out, err = categories(ctx, tx, true)
+		if err = EnsureSetup(ctx, tx, tenancy.From(ctx).ID); err == nil {
+			out, err = Categories(ctx, tx, true)
 		}
 		return err
 	}); err != nil {

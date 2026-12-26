@@ -36,6 +36,8 @@ var Permissions = []Permission{
 var toolPermission = map[string]string{
 	"list_invoices": "read_documents", "get_invoice": "read_documents", "ar_ageing": "read_documents",
 	"list_bills": "read_documents", "get_bill": "read_documents", "ap_ageing": "read_documents",
+	"list_reimbursements": "read_documents", "get_reimbursement": "read_documents", "get_budget": "read_books",
+	"list_purchase_requests": "read_documents", "get_purchase_request": "read_documents",
 	"list_expenses": "read_documents", "list_contacts": "read_documents", "get_contact": "read_documents",
 
 	"list_accounts": "read_books", "get_account_ledger": "read_books", "list_journals": "read_books",
@@ -46,7 +48,8 @@ var toolPermission = map[string]string{
 	"profit_loss": "read_books", "balance_sheet": "read_books", "cash_flow": "read_books", "general_ledger": "read_books",
 
 	"create_invoice": "write_documents", "create_bill": "write_documents", "create_expense": "write_documents",
-	"void_invoice": "write_documents", "void_bill": "write_documents", "void_expense": "write_documents",
+	"create_purchase_request": "write_documents",
+	"void_invoice":            "write_documents", "void_bill": "write_documents", "void_expense": "write_documents",
 	"update_expense": "write_documents", "create_contact": "write_documents", "update_contact": "write_documents",
 
 	"record_payment": "write_payments", "record_bill_payment": "write_payments",

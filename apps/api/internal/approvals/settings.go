@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -29,7 +30,12 @@ type Tier struct {
 // Settings are a business's approval rules.
 type Settings struct {
 	ReimbursementTiers  []Tier  `json:"reimbursement_tiers"`
+	PurchaseTiers       []Tier  `json:"purchase_tiers"`
 	ReceiptRequiredOver money.D `json:"receipt_required_over"`
+	// OverBudgetOwner also asks an owner when a request goes over a budget.
+	OverBudgetOwner bool `json:"over_budget_owner"`
+	// RemindApprovers emails approvers about requests that wait for two days.
+	RemindApprovers bool `json:"remind_approvers"`
 }
 
 func amount(s string) *money.D { d := money.MustParse(s); return &d }
@@ -42,7 +48,14 @@ func Defaults() Settings {
 			{UpTo: amount("5000000"), Steps: []string{Head, Finance}},
 			{Steps: []string{Head, Finance, Owner}},
 		},
+		PurchaseTiers: []Tier{
+			{UpTo: amount("5000000"), Steps: []string{Head}},
+			{UpTo: amount("25000000"), Steps: []string{Head, Finance}},
+			{Steps: []string{Head, Finance, Owner}},
+		},
 		ReceiptRequiredOver: money.MustParse("50000"),
+		OverBudgetOwner:     true,
+		RemindApprovers:     true,
 	}
 }
 
@@ -56,33 +69,48 @@ func StepsFor(tiers []Tier, total money.D) []string {
 	return []string{Owner}
 }
 
+// Above is the limit a total went over to need the steps it has, or nil in
+// the first tier.
+func Above(tiers []Tier, total money.D) *money.D {
+	var prev *money.D
+	for _, t := range tiers {
+		if t.UpTo == nil || total.LessThanOrEqual(*t.UpTo) {
+			break
+		}
+		prev = t.UpTo
+	}
+	return prev
+}
+
 // LoadSettings returns the rules of the business in ctx.
 func LoadSettings(ctx context.Context, q dbx.Querier) (Settings, error) {
 	s := Settings{}
-	var tiers []byte
-	err := q.QueryRow(ctx, `SELECT reimbursement_tiers, receipt_required_over FROM approval_settings WHERE business_id = $1`, tenancy.From(ctx).ID).
-		Scan(&tiers, &s.ReceiptRequiredOver)
+	var tiers, purchases []byte
+	err := q.QueryRow(ctx, `SELECT reimbursement_tiers, purchase_tiers, receipt_required_over, over_budget_owner, remind_approvers
+		FROM approval_settings WHERE business_id = $1`, tenancy.From(ctx).ID).
+		Scan(&tiers, &purchases, &s.ReceiptRequiredOver, &s.OverBudgetOwner, &s.RemindApprovers)
 	if dbx.IsNoRows(err) {
 		return Defaults(), nil
 	}
 	if err != nil {
 		return s, err
 	}
+	if purchases == nil { // saved before purchase requests existed
+		s.PurchaseTiers = Defaults().PurchaseTiers
+	} else if err := json.Unmarshal(purchases, &s.PurchaseTiers); err != nil {
+		return s, err
+	}
 	return s, json.Unmarshal(tiers, &s.ReimbursementTiers)
 }
 
-func (s Settings) validate() error {
-	f := map[string]string{}
-	if len(s.ReimbursementTiers) == 0 || len(s.ReimbursementTiers) > 10 {
-		f["reimbursement_tiers"] = "invalid"
-	}
-	if s.ReceiptRequiredOver.IsNegative() {
-		f["receipt_required_over"] = "negative"
+func validateTiers(f map[string]string, field string, tiers []Tier) {
+	if len(tiers) == 0 || len(tiers) > 10 {
+		f[field] = "invalid"
 	}
 	prev := money.Zero
-	for i, t := range s.ReimbursementTiers {
-		key := fmt.Sprintf("reimbursement_tiers.%d", i)
-		switch last := i == len(s.ReimbursementTiers)-1; {
+	for i, t := range tiers {
+		key := fmt.Sprintf("%s.%d", field, i)
+		switch last := i == len(tiers)-1; {
 		case last != (t.UpTo == nil):
 			f[key+".up_to"] = "invalid"
 		case t.UpTo != nil && !t.UpTo.GreaterThan(prev):
@@ -102,6 +130,15 @@ func (s Settings) validate() error {
 			at = n
 		}
 	}
+}
+
+func (s Settings) validate() error {
+	f := map[string]string{}
+	validateTiers(f, "reimbursement_tiers", s.ReimbursementTiers)
+	validateTiers(f, "purchase_tiers", s.PurchaseTiers)
+	if s.ReceiptRequiredOver.IsNegative() {
+		f["receipt_required_over"] = "negative"
+	}
 	if len(f) > 0 {
 		return httpjson.Invalid(f)
 	}
@@ -118,9 +155,16 @@ func SaveSettings(ctx context.Context, q dbx.Querier, s Settings) error {
 	if err != nil {
 		return err
 	}
-	if _, err := q.Exec(ctx, `INSERT INTO approval_settings (business_id, reimbursement_tiers, receipt_required_over) VALUES ($1,$2,$3)
-		ON CONFLICT (business_id) DO UPDATE SET reimbursement_tiers = EXCLUDED.reimbursement_tiers, receipt_required_over = EXCLUDED.receipt_required_over, updated_at = now()`,
-		b.ID, tiers, s.ReceiptRequiredOver); err != nil {
+	purchases, err := json.Marshal(s.PurchaseTiers)
+	if err != nil {
+		return err
+	}
+	if _, err := q.Exec(ctx, `INSERT INTO approval_settings (business_id, reimbursement_tiers, purchase_tiers, receipt_required_over, over_budget_owner, remind_approvers)
+		VALUES ($1,$2,$3,$4,$5,$6)
+		ON CONFLICT (business_id) DO UPDATE SET reimbursement_tiers = EXCLUDED.reimbursement_tiers, purchase_tiers = EXCLUDED.purchase_tiers,
+			receipt_required_over = EXCLUDED.receipt_required_over, over_budget_owner = EXCLUDED.over_budget_owner,
+			remind_approvers = EXCLUDED.remind_approvers, updated_at = now()`,
+		b.ID, tiers, purchases, s.ReceiptRequiredOver, s.OverBudgetOwner, s.RemindApprovers); err != nil {
 		return err
 	}
 	return audit.Record(ctx, q, audit.Entry{Action: "update", Entity: "approval_settings", EntityID: b.ID, Summary: "Aturan persetujuan", Changes: s})
@@ -226,6 +270,49 @@ func ArchiveDepartment(ctx context.Context, q dbx.Querier, id uuid.UUID) error {
 
 func init() { app.Register(app.Module{Name: "approvals", Mount: Mount}) }
 
+// DepartmentOption is a department to pick on a form.
+type DepartmentOption struct {
+	ID       uuid.UUID `json:"id"`
+	Name     string    `json:"name"`
+	HeadName string    `json:"head_name"`
+}
+
+// DepartmentOptions lists the departments to pick from, and the caller's own.
+func DepartmentOptions(ctx context.Context, q dbx.Querier) ([]DepartmentOption, *uuid.UUID, error) {
+	ds, err := Departments(ctx, q)
+	if err != nil {
+		return nil, nil, err
+	}
+	me := tenancy.From(ctx).UserID
+	out := []DepartmentOption{}
+	var own *uuid.UUID
+	for _, d := range ds {
+		out = append(out, DepartmentOption{d.ID, d.Name, d.HeadName})
+		if slices.Contains(d.MemberIDs, me) {
+			own = &d.ID
+		}
+	}
+	return out, own, nil
+}
+
+// CheckDepartment validates the department on a request: one that is in use,
+// and required on submission once the business has any.
+func CheckDepartment(ctx context.Context, q dbx.Querier, id *uuid.UUID, required bool) error {
+	b := tenancy.From(ctx)
+	var ok, any bool
+	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM departments WHERE business_id = $1 AND id = $2 AND archived_at IS NULL),
+		EXISTS (SELECT 1 FROM departments WHERE business_id = $1 AND archived_at IS NULL)`, b.ID, id).Scan(&ok, &any); err != nil {
+		return err
+	}
+	switch {
+	case id != nil && !ok:
+		return httpjson.Invalid(map[string]string{"department_id": "not_found"})
+	case id == nil && any && required:
+		return httpjson.Invalid(map[string]string{"department_id": "required"})
+	}
+	return nil
+}
+
 type handlers struct{ d *app.Deps }
 
 // Mount adds /approval-settings and /departments.
@@ -251,11 +338,39 @@ func (h *handlers) settings(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (h *handlers) saveSettings(w http.ResponseWriter, r *http.Request) error {
-	var in Settings
+	// What is left out keeps its value.
+	var in struct {
+		ReimbursementTiers  []Tier   `json:"reimbursement_tiers"`
+		PurchaseTiers       []Tier   `json:"purchase_tiers"`
+		ReceiptRequiredOver *money.D `json:"receipt_required_over"`
+		OverBudgetOwner     *bool    `json:"over_budget_owner"`
+		RemindApprovers     *bool    `json:"remind_approvers"`
+	}
 	if err := httpjson.Decode(r, &in); err != nil {
 		return err
 	}
-	if err := dbx.WithTx(r.Context(), h.d.Pool, func(tx pgx.Tx) error { return SaveSettings(r.Context(), tx, in) }); err != nil {
+	if err := dbx.WithTx(r.Context(), h.d.Pool, func(tx pgx.Tx) error {
+		s, err := LoadSettings(r.Context(), tx)
+		if err != nil {
+			return err
+		}
+		if in.ReimbursementTiers != nil {
+			s.ReimbursementTiers = in.ReimbursementTiers
+		}
+		if in.PurchaseTiers != nil {
+			s.PurchaseTiers = in.PurchaseTiers
+		}
+		if in.ReceiptRequiredOver != nil {
+			s.ReceiptRequiredOver = *in.ReceiptRequiredOver
+		}
+		if in.OverBudgetOwner != nil {
+			s.OverBudgetOwner = *in.OverBudgetOwner
+		}
+		if in.RemindApprovers != nil {
+			s.RemindApprovers = *in.RemindApprovers
+		}
+		return SaveSettings(r.Context(), tx, s)
+	}); err != nil {
 		return err
 	}
 	return h.settings(w, r)
