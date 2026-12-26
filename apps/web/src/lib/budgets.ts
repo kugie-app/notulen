@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { fromCents, isoDate, toCents } from '@notulen/ui'
 import { api, biz, isApiError } from './api'
+import { today } from './dates'
 
 // Budgets per department and expense category (PRO-2026).
 
@@ -60,7 +61,7 @@ export const useBudgets = (id: string, month: string) =>
 
 export const isMonth = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(s)
 
-export const thisMonth = (): string => isoDate(new Date()).slice(0, 7)
+export const thisMonth = (): string => today().slice(0, 7)
 
 /** "2026-12", 1 → "2027-01". */
 export function addMonths(month: string, n: number): string {

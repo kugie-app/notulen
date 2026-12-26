@@ -2,8 +2,12 @@ import { isoDate } from '@notulen/ui'
 
 export { isoDate }
 
-export function today(): string {
-  return isoDate(new Date())
+const jakarta = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' })
+
+/** Today in Jakarta, as the API counts days, whatever the time zone of the device. */
+export function today(now = new Date()): string {
+  const p = Object.fromEntries(jakarta.formatToParts(now).map((x) => [x.type, x.value]))
+  return `${p.year}-${p.month}-${p.day}`
 }
 
 /** First and last day of the month containing d. */
