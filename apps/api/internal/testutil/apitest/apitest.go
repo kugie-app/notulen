@@ -4,6 +4,7 @@ package apitest
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -75,6 +76,28 @@ func NewWith(t testing.TB, wire Wire) *Client {
 	}, &su)
 	c.BusinessID = su.BusinessID
 	return c
+}
+
+// Join signs up another user and adds them to c's business with role. It
+// returns their client and user id.
+func (c *Client) Join(role, name string) (*Client, uuid.UUID) {
+	c.t.Helper()
+	jar, _ := cookiejar.New(nil)
+	n := &Client{t: c.t, srv: c.srv, http: &http.Client{Jar: jar}, BusinessID: c.BusinessID, Deps: c.Deps}
+	var tok struct {
+		CSRFToken string `json:"csrf_token"`
+	}
+	n.Do("GET", "/api/v1/auth/csrf", nil, &tok)
+	n.csrf = tok.CSRFToken
+	email := fmt.Sprintf("join-%s@example.test", uuid.NewString())
+	n.Do("POST", "/api/v1/auth/sign-up", map[string]any{"email": email, "password": "supersecret123", "name": name,
+		"business": map[string]string{"name": "Usaha Lain", "sells": "goods", "team_size": "2-10", "revenue_band": "<500jt"}}, nil)
+	var id uuid.UUID
+	if err := c.Deps.Pool.QueryRow(context.Background(), `INSERT INTO memberships (business_id, user_id, role)
+		SELECT $1, id, $3 FROM users WHERE email = $2 RETURNING user_id`, c.BusinessID, email, role).Scan(&id); err != nil {
+		c.t.Fatal(err)
+	}
+	return n, id
 }
 
 // Do sends a request and decodes the JSON response into out (if not nil).

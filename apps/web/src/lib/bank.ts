@@ -577,6 +577,7 @@ const sources = [
   'purchase_giro_clearing',
   'expense',
   'expense_payment',
+  'reimbursement_payment',
   'manual',
   'opening_balance',
 ] as const

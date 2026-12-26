@@ -73,8 +73,8 @@ func (q *Queries) CountOwners(ctx context.Context, businessID uuid.UUID) (int64,
 }
 
 const createAttachment = `-- name: CreateAttachment :one
-INSERT INTO attachments (business_id, object_key, file_name, content_type, size_bytes, entity, entity_id, uploaded_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, business_id, object_key, file_name, content_type, size_bytes, entity, entity_id, uploaded_by, created_at
+INSERT INTO attachments (business_id, object_key, file_name, content_type, size_bytes, entity, entity_id, uploaded_by, sha256)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, business_id, object_key, file_name, content_type, size_bytes, entity, entity_id, uploaded_by, created_at, sha256
 `
 
 type CreateAttachmentParams struct {
@@ -86,6 +86,7 @@ type CreateAttachmentParams struct {
 	Entity      string     `json:"entity"`
 	EntityID    *uuid.UUID `json:"entity_id"`
 	UploadedBy  *uuid.UUID `json:"uploaded_by"`
+	Sha256      string     `json:"sha256"`
 }
 
 func (q *Queries) CreateAttachment(ctx context.Context, arg CreateAttachmentParams) (Attachment, error) {
@@ -98,6 +99,7 @@ func (q *Queries) CreateAttachment(ctx context.Context, arg CreateAttachmentPara
 		arg.Entity,
 		arg.EntityID,
 		arg.UploadedBy,
+		arg.Sha256,
 	)
 	var i Attachment
 	err := row.Scan(
@@ -111,6 +113,7 @@ func (q *Queries) CreateAttachment(ctx context.Context, arg CreateAttachmentPara
 		&i.EntityID,
 		&i.UploadedBy,
 		&i.CreatedAt,
+		&i.Sha256,
 	)
 	return i, err
 }
@@ -241,7 +244,7 @@ func (q *Queries) CreateInvite(ctx context.Context, arg CreateInviteParams) (Inv
 const createMembership = `-- name: CreateMembership :one
 INSERT INTO memberships (business_id, user_id, role) VALUES ($1, $2, $3)
 ON CONFLICT (business_id, user_id) DO UPDATE SET role = EXCLUDED.role, updated_at = now()
-RETURNING id, business_id, user_id, role, permissions, created_at, updated_at, backdate_limit_days
+RETURNING id, business_id, user_id, role, permissions, created_at, updated_at, department_id, payout_bank, payout_account, payout_account_name, backdate_limit_days
 `
 
 type CreateMembershipParams struct {
@@ -261,6 +264,10 @@ func (q *Queries) CreateMembership(ctx context.Context, arg CreateMembershipPara
 		&i.Permissions,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DepartmentID,
+		&i.PayoutBank,
+		&i.PayoutAccount,
+		&i.PayoutAccountName,
 		&i.BackdateLimitDays,
 	)
 	return i, err
@@ -301,7 +308,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 }
 
 const deleteAttachment = `-- name: DeleteAttachment :one
-DELETE FROM attachments WHERE business_id = $1 AND id = $2 RETURNING id, business_id, object_key, file_name, content_type, size_bytes, entity, entity_id, uploaded_by, created_at
+DELETE FROM attachments WHERE business_id = $1 AND id = $2 RETURNING id, business_id, object_key, file_name, content_type, size_bytes, entity, entity_id, uploaded_by, created_at, sha256
 `
 
 type DeleteAttachmentParams struct {
@@ -323,6 +330,7 @@ func (q *Queries) DeleteAttachment(ctx context.Context, arg DeleteAttachmentPara
 		&i.EntityID,
 		&i.UploadedBy,
 		&i.CreatedAt,
+		&i.Sha256,
 	)
 	return i, err
 }
@@ -345,7 +353,7 @@ func (q *Queries) DeleteMembership(ctx context.Context, arg DeleteMembershipPara
 }
 
 const getAttachment = `-- name: GetAttachment :one
-SELECT id, business_id, object_key, file_name, content_type, size_bytes, entity, entity_id, uploaded_by, created_at FROM attachments WHERE business_id = $1 AND id = $2
+SELECT id, business_id, object_key, file_name, content_type, size_bytes, entity, entity_id, uploaded_by, created_at, sha256 FROM attachments WHERE business_id = $1 AND id = $2
 `
 
 type GetAttachmentParams struct {
@@ -367,6 +375,7 @@ func (q *Queries) GetAttachment(ctx context.Context, arg GetAttachmentParams) (A
 		&i.EntityID,
 		&i.UploadedBy,
 		&i.CreatedAt,
+		&i.Sha256,
 	)
 	return i, err
 }
@@ -492,7 +501,7 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 }
 
 const listAttachments = `-- name: ListAttachments :many
-SELECT id, business_id, object_key, file_name, content_type, size_bytes, entity, entity_id, uploaded_by, created_at FROM attachments WHERE business_id = $1 AND entity = $2 AND entity_id = $3 ORDER BY created_at
+SELECT id, business_id, object_key, file_name, content_type, size_bytes, entity, entity_id, uploaded_by, created_at, sha256 FROM attachments WHERE business_id = $1 AND entity = $2 AND entity_id = $3 ORDER BY created_at
 `
 
 type ListAttachmentsParams struct {
@@ -521,6 +530,7 @@ func (q *Queries) ListAttachments(ctx context.Context, arg ListAttachmentsParams
 			&i.EntityID,
 			&i.UploadedBy,
 			&i.CreatedAt,
+			&i.Sha256,
 		); err != nil {
 			return nil, err
 		}
@@ -1007,7 +1017,7 @@ func (q *Queries) UpdateInvoiceSettings(ctx context.Context, arg UpdateInvoiceSe
 
 const updateMembership = `-- name: UpdateMembership :one
 UPDATE memberships SET role = $3, permissions = $4, updated_at = now()
-WHERE business_id = $1 AND id = $2 RETURNING id, business_id, user_id, role, permissions, created_at, updated_at, backdate_limit_days
+WHERE business_id = $1 AND id = $2 RETURNING id, business_id, user_id, role, permissions, created_at, updated_at, department_id, payout_bank, payout_account, payout_account_name, backdate_limit_days
 `
 
 type UpdateMembershipParams struct {
@@ -1033,6 +1043,10 @@ func (q *Queries) UpdateMembership(ctx context.Context, arg UpdateMembershipPara
 		&i.Permissions,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DepartmentID,
+		&i.PayoutBank,
+		&i.PayoutAccount,
+		&i.PayoutAccountName,
 		&i.BackdateLimitDays,
 	)
 	return i, err

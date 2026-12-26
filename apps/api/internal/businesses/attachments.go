@@ -16,6 +16,7 @@ var attachmentModules = map[string]tenancy.Module{
 	"purchase_bill":         tenancy.ModPurchases,
 	"expense":               tenancy.ModExpenses,
 	"bank_statement_import": tenancy.ModBank,
+	"reimbursement":         tenancy.ModReimbursements, // plus app.GuardFiles: own requests only
 }
 
 // attachmentModule returns the module guarding files on entity. Files on an

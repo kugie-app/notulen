@@ -16,6 +16,7 @@ import { oauthEn } from './modules/oauth'
 import { paletteEn } from './modules/palette'
 import { createEn } from './modules/create'
 import { formEn } from './modules/form'
+import { reimbursementsEn } from './modules/reimbursements'
 
 // English messages. Same keys as id.ts.
 
@@ -37,6 +38,7 @@ export const en: Record<keyof typeof idMessages, string> = {
   ...paletteEn,
   ...createEn,
   ...formEn,
+  ...reimbursementsEn,
   "common.save": "Save",
   "common.cancel": "Cancel",
   "common.close": "Close",

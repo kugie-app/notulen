@@ -1,6 +1,7 @@
 import type { MessageKey } from '@notulen/i18n'
 import type { NavIconName } from '@notulen/ui'
-import type { Module } from './lib/types'
+import { can, onlyReimbursements } from './lib/grants'
+import type { Grants, Module } from './lib/types'
 import type { FileRouteTypes } from './routeTree.gen'
 
 /**
@@ -19,7 +20,11 @@ export interface NavEntry {
   /** Active only on an exact path match (the dashboard, and screens with sibling entries below them). */
   exact?: boolean
   /** A live count shown on the right of the entry ('actions': open "Perlu tindakan" items). */
-  count?: 'actions'
+  count?: 'actions' | 'approvals' | 'reimbursements'
+  /** Label for members who can only use their own reimbursements. */
+  ownLabel?: MessageKey
+  /** Hidden from members who can only use their own reimbursements. */
+  team?: boolean
 }
 
 export interface NavGroup {
@@ -31,8 +36,9 @@ export interface NavGroup {
 export const navGroups: NavGroup[] = [
   {
     items: [
-      { to: '/b/$businessId', label: 'nav.dashboard', icon: 'ringkasan', exact: true },
-      { to: '/b/$businessId/actions', label: 'nav.actions', icon: 'tindakan', count: 'actions' },
+      { to: '/b/$businessId', label: 'nav.dashboard', icon: 'ringkasan', exact: true, team: true },
+      { to: '/b/$businessId/actions', label: 'nav.actions', icon: 'tindakan', count: 'actions', team: true },
+      { to: '/b/$businessId/approvals', label: 'nav.approvals', icon: 'persetujuan', module: 'reimbursements', count: 'approvals' },
       { to: '/b/$businessId/contacts', label: 'nav.contacts', icon: 'kontak', module: 'contacts' },
     ],
   },
@@ -52,6 +58,7 @@ export const navGroups: NavGroup[] = [
   {
     label: 'nav.section.transactions',
     items: [
+      { to: '/b/$businessId/reimbursements', label: 'nav.reimbursements', ownLabel: 'nav.myReimbursements', icon: 'reimburse', module: 'reimbursements', count: 'reimbursements' },
       { to: '/b/$businessId/expenses', label: 'nav.expenses', icon: 'tagihan', module: 'expenses' },
       { to: '/b/$businessId/bank', label: 'nav.bank', icon: 'kas', module: 'bank' },
     ],
@@ -93,3 +100,16 @@ export const navGroups: NavGroup[] = [
     ],
   },
 ]
+
+/** The groups and entries a member sees. approver=false hides the approvals entry. */
+export function navFor(grants: Grants | undefined, approver = true): NavGroup[] {
+  const own = onlyReimbursements(grants)
+  const out: NavGroup[] = []
+  for (const g of navGroups) {
+    const items = g.items
+      .filter((it) => (!it.module || can(grants, it.module)) && !(own && it.team) && (it.count !== 'approvals' || approver))
+      .map((it) => (own && it.ownLabel ? { ...it, label: it.ownLabel } : it))
+    if (items.length > 0) out.push(own ? { items } : { ...g, items })
+  }
+  return out
+}
