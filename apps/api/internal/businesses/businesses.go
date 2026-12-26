@@ -4,6 +4,8 @@ package businesses
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -311,7 +313,7 @@ func (h *handlers) listMembers(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-var roles = map[string]bool{"admin": true, "accountant": true, "staff": true, "viewer": true}
+var roles = map[string]bool{"admin": true, "accountant": true, "staff": true, "viewer": true, "employee": true}
 
 func (h *handlers) updateMember(w http.ResponseWriter, r *http.Request) error {
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
@@ -545,7 +547,7 @@ func (h *handlers) acceptInvite(w http.ResponseWriter, r *http.Request) error {
 
 func (h *handlers) permissions(w http.ResponseWriter, r *http.Request) error {
 	roles := map[string]tenancy.Grants{}
-	for _, role := range []string{"owner", "admin", "accountant", "staff", "viewer"} {
+	for _, role := range []string{"owner", "admin", "accountant", "staff", "viewer", "employee"} {
 		roles[role] = tenancy.RoleDefaults(role)
 	}
 	httpjson.OK(w, map[string]any{"modules": tenancy.AllModules, "roles": roles, "mine": tenancy.From(r.Context()).Grants})
@@ -593,6 +595,13 @@ func (h *handlers) upload(w http.ResponseWriter, r *http.Request) error {
 	if err := checkAttach(b, entity); err != nil {
 		return err
 	}
+	var entityID *uuid.UUID
+	if v, err := uuid.Parse(r.FormValue("entity_id")); err == nil {
+		entityID = &v
+	}
+	if err := app.CheckFile(r.Context(), h.d.Pool, app.FileAdd, app.File{Entity: entity, EntityID: entityID, UploadedBy: &b.UserID}); err != nil {
+		return err
+	}
 	q := sqlc.New(h.d.Pool)
 	biz, err := q.GetBusiness(r.Context(), b.ID)
 	if err != nil {
@@ -601,15 +610,18 @@ func (h *handlers) upload(w http.ResponseWriter, r *http.Request) error {
 	if biz.StorageUsedBytes+hdr.Size > plans.For(h.d.Cfg, b).StorageBytes {
 		return httpjson.NewError(http.StatusPaymentRequired, "storage_full", "storage is full for this plan")
 	}
-	var entityID *uuid.UUID
-	if v, err := uuid.Parse(r.FormValue("entity_id")); err == nil {
-		entityID = &v
-	}
 	ct := hdr.Header.Get("Content-Type")
 	if ct == "" {
 		ct = "application/octet-stream"
 	}
 	key := fmt.Sprintf("b/%s/%s/%s", b.ID, uuid.NewString(), safeName(hdr.Filename))
+	sum := sha256.New()
+	if _, err := io.Copy(sum, file); err != nil {
+		return err
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
 	if _, err := h.d.Files.Put(r.Context(), key, io.LimitReader(file, MaxUpload), hdr.Size, ct); err != nil {
 		return err
 	}
@@ -618,7 +630,7 @@ func (h *handlers) upload(w http.ResponseWriter, r *http.Request) error {
 		qq := sqlc.New(tx)
 		att, err = qq.CreateAttachment(r.Context(), sqlc.CreateAttachmentParams{
 			BusinessID: b.ID, ObjectKey: key, FileName: hdr.Filename, ContentType: ct, SizeBytes: hdr.Size,
-			Entity: entity, EntityID: entityID, UploadedBy: &b.UserID,
+			Entity: entity, EntityID: entityID, UploadedBy: &b.UserID, Sha256: hex.EncodeToString(sum.Sum(nil)),
 		})
 		if err != nil {
 			return err
@@ -642,6 +654,9 @@ func (h *handlers) listAttachments(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return httpjson.Invalid(map[string]string{"entity_id": "required"})
 	}
+	if err := app.CheckFile(r.Context(), h.d.Pool, app.FileView, app.File{Entity: r.URL.Query().Get("entity"), EntityID: &id}); err != nil {
+		return err
+	}
 	rows, err := sqlc.New(h.d.Pool).ListAttachments(r.Context(), sqlc.ListAttachmentsParams{BusinessID: tenancy.From(r.Context()).ID, Entity: r.URL.Query().Get("entity"), EntityID: &id})
 	if err != nil {
 		return err
@@ -660,6 +675,9 @@ func (h *handlers) download(w http.ResponseWriter, r *http.Request) error {
 		return httpjson.ErrNotFound
 	}
 	if err := tenancy.Check(r.Context(), attachmentModule(att.Entity), tenancy.View); err != nil {
+		return err
+	}
+	if err := app.CheckFile(r.Context(), h.d.Pool, app.FileView, app.File{Entity: att.Entity, EntityID: att.EntityID, UploadedBy: att.UploadedBy}); err != nil {
 		return err
 	}
 	if h.d.Files == nil {
@@ -688,6 +706,9 @@ func (h *handlers) deleteAttachment(w http.ResponseWriter, r *http.Request) erro
 		}
 		if err := checkDetach(b, att); err != nil {
 			return err // rolls the delete back
+		}
+		if err := app.CheckFile(r.Context(), tx, app.FileRemove, app.File{Entity: att.Entity, EntityID: att.EntityID, UploadedBy: att.UploadedBy}); err != nil {
+			return err
 		}
 		_, err = q.AddStorageUsed(r.Context(), sqlc.AddStorageUsedParams{ID: b.ID, StorageUsedBytes: -att.SizeBytes})
 		return err

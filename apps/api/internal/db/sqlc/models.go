@@ -52,6 +52,41 @@ type ActionState struct {
 	Snapshot     json.RawMessage `json:"snapshot"`
 }
 
+type ApprovalSetting struct {
+	BusinessID          uuid.UUID       `json:"business_id"`
+	ReimbursementTiers  json.RawMessage `json:"reimbursement_tiers"`
+	ReceiptRequiredOver decimal.Decimal `json:"receipt_required_over"`
+	UpdatedAt           time.Time       `json:"updated_at"`
+}
+
+type ApprovalStep struct {
+	ID           uuid.UUID  `json:"id"`
+	BusinessID   uuid.UUID  `json:"business_id"`
+	Entity       string     `json:"entity"`
+	EntityID     uuid.UUID  `json:"entity_id"`
+	Round        int32      `json:"round"`
+	Position     int32      `json:"position"`
+	Kind         string     `json:"kind"`
+	DepartmentID *uuid.UUID `json:"department_id"`
+	SubmittedBy  *uuid.UUID `json:"submitted_by"`
+	Status       string     `json:"status"`
+	DecidedBy    *uuid.UUID `json:"decided_by"`
+	DecidedAt    *time.Time `json:"decided_at"`
+	Note         string     `json:"note"`
+	CreatedAt    time.Time  `json:"created_at"`
+}
+
+type ApprovalWaiting struct {
+	StepID     uuid.UUID `json:"step_id"`
+	BusinessID uuid.UUID `json:"business_id"`
+	Entity     string    `json:"entity"`
+	EntityID   uuid.UUID `json:"entity_id"`
+	UserID     uuid.UUID `json:"user_id"`
+	Name       string    `json:"name"`
+	Email      string    `json:"email"`
+	Locale     string    `json:"locale"`
+}
+
 type AssetCategory struct {
 	ID                   uuid.UUID  `json:"id"`
 	BusinessID           uuid.UUID  `json:"business_id"`
@@ -90,6 +125,7 @@ type Attachment struct {
 	EntityID    *uuid.UUID `json:"entity_id"`
 	UploadedBy  *uuid.UUID `json:"uploaded_by"`
 	CreatedAt   time.Time  `json:"created_at"`
+	Sha256      string     `json:"sha256"`
 }
 
 type AuditLog struct {
@@ -377,6 +413,16 @@ type DeliveryLine struct {
 	InvoiceLineID   *uuid.UUID      `json:"invoice_line_id"`
 }
 
+type Department struct {
+	ID         uuid.UUID  `json:"id"`
+	BusinessID uuid.UUID  `json:"business_id"`
+	Name       string     `json:"name"`
+	HeadUserID *uuid.UUID `json:"head_user_id"`
+	ArchivedAt *time.Time `json:"archived_at"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
+}
+
 type EmailLog struct {
 	ID                uuid.UUID  `json:"id"`
 	BusinessID        uuid.UUID  `json:"business_id"`
@@ -422,6 +468,17 @@ type Expense struct {
 	VoidedAt         *time.Time      `json:"voided_at"`
 	CreatedAt        time.Time       `json:"created_at"`
 	UpdatedAt        time.Time       `json:"updated_at"`
+}
+
+type ExpenseCategory struct {
+	ID         uuid.UUID  `json:"id"`
+	BusinessID uuid.UUID  `json:"business_id"`
+	Name       string     `json:"name"`
+	AccountID  uuid.UUID  `json:"account_id"`
+	Position   int32      `json:"position"`
+	ArchivedAt *time.Time `json:"archived_at"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
 }
 
 type ExpenseLine struct {
@@ -806,6 +863,10 @@ type Membership struct {
 	Permissions       json.RawMessage `json:"permissions"`
 	CreatedAt         time.Time       `json:"created_at"`
 	UpdatedAt         time.Time       `json:"updated_at"`
+	DepartmentID      *uuid.UUID      `json:"department_id"`
+	PayoutBank        string          `json:"payout_bank"`
+	PayoutAccount     string          `json:"payout_account"`
+	PayoutAccountName string          `json:"payout_account_name"`
 	BackdateLimitDays *int32          `json:"backdate_limit_days"`
 }
 
@@ -1089,6 +1150,50 @@ type PurchaseWithholding struct {
 	CreatedAt  time.Time       `json:"created_at"`
 	UpdatedAt  time.Time       `json:"updated_at"`
 	PaymentID  *uuid.UUID      `json:"payment_id"`
+}
+
+type Reimbursement struct {
+	ID           uuid.UUID       `json:"id"`
+	BusinessID   uuid.UUID       `json:"business_id"`
+	Number       string          `json:"number"`
+	UserID       *uuid.UUID      `json:"user_id"`
+	DepartmentID *uuid.UUID      `json:"department_id"`
+	Title        string          `json:"title"`
+	Status       string          `json:"status"`
+	Total        decimal.Decimal `json:"total"`
+	SubmittedAt  *time.Time      `json:"submitted_at"`
+	ApprovedOn   *time.Time      `json:"approved_on"`
+	PaymentID    *uuid.UUID      `json:"payment_id"`
+	CreatedAt    time.Time       `json:"created_at"`
+	UpdatedAt    time.Time       `json:"updated_at"`
+}
+
+type ReimbursementLine struct {
+	ID              uuid.UUID       `json:"id"`
+	BusinessID      uuid.UUID       `json:"business_id"`
+	ReimbursementID uuid.UUID       `json:"reimbursement_id"`
+	LineNo          int32           `json:"line_no"`
+	Date            *time.Time      `json:"date"`
+	CategoryID      *uuid.UUID      `json:"category_id"`
+	AccountID       *uuid.UUID      `json:"account_id"`
+	Description     string          `json:"description"`
+	Amount          decimal.Decimal `json:"amount"`
+	AttachmentID    *uuid.UUID      `json:"attachment_id"`
+	NoReceiptReason string          `json:"no_receipt_reason"`
+}
+
+type ReimbursementPayment struct {
+	ID            uuid.UUID       `json:"id"`
+	BusinessID    uuid.UUID       `json:"business_id"`
+	Number        string          `json:"number"`
+	Date          time.Time       `json:"date"`
+	UserID        *uuid.UUID      `json:"user_id"`
+	AccountID     uuid.UUID       `json:"account_id"`
+	Amount        decimal.Decimal `json:"amount"`
+	PayoutBank    string          `json:"payout_bank"`
+	PayoutAccount string          `json:"payout_account"`
+	VoidedAt      *time.Time      `json:"voided_at"`
+	CreatedAt     time.Time       `json:"created_at"`
 }
 
 type SalesDeposit struct {

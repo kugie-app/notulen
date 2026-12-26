@@ -117,8 +117,8 @@ ORDER BY id DESC
 LIMIT $2;
 
 -- name: CreateAttachment :one
-INSERT INTO attachments (business_id, object_key, file_name, content_type, size_bytes, entity, entity_id, uploaded_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *;
+INSERT INTO attachments (business_id, object_key, file_name, content_type, size_bytes, entity, entity_id, uploaded_by, sha256)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *;
 
 -- name: ListAttachments :many
 SELECT * FROM attachments WHERE business_id = $1 AND entity = $2 AND entity_id = $3 ORDER BY created_at;

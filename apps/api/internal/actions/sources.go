@@ -224,6 +224,9 @@ func mappingsMissing(ctx context.Context, q dbx.Querier) ([]app.Action, error) {
 	}
 	var missing, missingEn []string
 	for _, k := range ledger.MappingKeys {
+		if k.Key == "employee_payable" {
+			continue // package reimbursements sets it up on first use
+		}
 		if !ok[k.Key] {
 			missing = append(missing, k.Label)
 			missingEn = append(missingEn, k.LabelEn)

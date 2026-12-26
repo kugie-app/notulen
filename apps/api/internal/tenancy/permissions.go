@@ -4,25 +4,29 @@ package tenancy
 type Module string
 
 const (
-	ModSales      Module = "sales"
-	ModPurchases  Module = "purchases"
-	ModExpenses   Module = "expenses"
-	ModBank       Module = "bank"
-	ModContacts   Module = "contacts"
-	ModInventory  Module = "inventory"
-	ModAssets     Module = "assets"
-	ModLedger     Module = "ledger" // chart of accounts, journals, periods
-	ModTax        Module = "tax"
-	ModReports    Module = "reports"
-	ModSettings   Module = "settings"
-	ModUsers      Module = "users"
-	ModImports    Module = "imports"
+	ModSales     Module = "sales"
+	ModPurchases Module = "purchases"
+	ModExpenses  Module = "expenses"
+	// ModReimbursements lets a member submit and follow their own requests.
+	// Seeing everyone's, and paying them, comes with ModExpenses; approving
+	// comes from the approval rules (package approvals).
+	ModReimbursements Module = "reimbursements"
+	ModBank           Module = "bank"
+	ModContacts       Module = "contacts"
+	ModInventory      Module = "inventory"
+	ModAssets         Module = "assets"
+	ModLedger         Module = "ledger" // chart of accounts, journals, periods
+	ModTax            Module = "tax"
+	ModReports        Module = "reports"
+	ModSettings       Module = "settings"
+	ModUsers          Module = "users"
+	ModImports        Module = "imports"
 	// ModBackups covers full data exports (download of every record).
 	ModBackups Module = "backups"
 )
 
 // AllModules lists every module in display order.
-var AllModules = []Module{ModSales, ModPurchases, ModExpenses, ModBank, ModContacts, ModInventory, ModAssets, ModLedger, ModTax, ModReports, ModSettings, ModUsers, ModImports, ModBackups}
+var AllModules = []Module{ModSales, ModPurchases, ModExpenses, ModReimbursements, ModBank, ModContacts, ModInventory, ModAssets, ModLedger, ModTax, ModReports, ModSettings, ModUsers, ModImports, ModBackups}
 
 // Action is what is being done.
 type Action string
@@ -64,7 +68,7 @@ func RoleDefaults(role string) Grants {
 	case "owner", "admin":
 		return all(AllModules...)
 	case "accountant":
-		g := all(ModSales, ModPurchases, ModExpenses, ModBank, ModContacts, ModInventory, ModAssets, ModLedger, ModTax, ModReports, ModImports)
+		g := all(ModSales, ModPurchases, ModExpenses, ModReimbursements, ModBank, ModContacts, ModInventory, ModAssets, ModLedger, ModTax, ModReports, ModImports)
 		g[ModSettings] = []Action{View}
 		g[ModUsers] = []Action{View}
 		g[ModBackups] = []Action{View, Create}
@@ -76,7 +80,10 @@ func RoleDefaults(role string) Grants {
 		}
 		g[ModBank] = []Action{View}
 		g[ModReports] = []Action{View}
+		g[ModReimbursements] = allActions // their own only
 		return g
+	case "employee":
+		return all(ModReimbursements)
 	case "viewer":
 		g := Grants{}
 		for _, m := range AllModules {
