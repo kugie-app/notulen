@@ -1,6 +1,6 @@
-import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { formatDate, useLocale, useT } from '@notulen/i18n'
-import { Amount, Button, Card, EmptyState, PageContent, PageSpinner, Table, TBody, TD, TH, THead, TopBar, TotalRow, TR, toCents } from '@notulen/ui'
+import { Amount, Button, Card, EmptyState, formatIDR, PageContent, PageSpinner, Table, TBody, TD, TH, THead, TopBar, TotalRow, TR, toCents } from '@notulen/ui'
 import { ConfirmAction, CrumbLink, Facts, PdfButton, PurchasesCrumb, StatusBadge } from '../../../../../components/purchases/common'
 import { EmailOrderButton } from '../../../../../components/purchases/EmailDialog'
 import { useContactOptions } from '../../../../../lib/contacts'
@@ -82,6 +82,14 @@ function OrderPage() {
         }
       />
       <PageContent>
+        {o.request_id && o.approved_total && (
+          <p className="rounded-[10px] bg-canvas px-4 py-3 text-[13px] leading-5 text-ink-dim">
+            {t('prq.order.banner', { amount: formatIDR(o.approved_total) })}{' '}
+            <Link to="/b/$businessId/purchase-requests/$requestId" params={{ businessId, requestId: o.request_id }} className="font-medium text-ink underline underline-offset-2">
+              {t('prq.order.see')}
+            </Link>
+          </p>
+        )}
         <Facts
           items={[
             [t('purchases.f.supplier'), o.supplier_name],

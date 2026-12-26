@@ -17,6 +17,7 @@ import { paletteEn } from './modules/palette'
 import { createEn } from './modules/create'
 import { formEn } from './modules/form'
 import { reimbursementsEn } from './modules/reimbursements'
+import { spendingEn } from './modules/spending'
 
 // English messages. Same keys as id.ts.
 
@@ -39,6 +40,7 @@ export const en: Record<keyof typeof idMessages, string> = {
   ...createEn,
   ...formEn,
   ...reimbursementsEn,
+  ...spendingEn,
   "common.save": "Save",
   "common.cancel": "Cancel",
   "common.close": "Close",

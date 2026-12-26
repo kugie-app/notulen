@@ -120,7 +120,7 @@ func (q *Queries) DueExpenseRecurring(ctx context.Context, nextRun time.Time) ([
 }
 
 const getExpense = `-- name: GetExpense :one
-SELECT id, business_id, number, date, contact_id, pay_later, pay_from_account_id, payment_method, due_date, payment_terms_days, prices_include_tax, transaction_code, memo, subtotal, dpp, ppn, total, withholding, amount_due, amount_paid, status, recurring_id, created_by, voided_at, created_at, updated_at FROM expenses WHERE business_id = $1 AND id = $2
+SELECT id, business_id, number, date, contact_id, pay_later, pay_from_account_id, payment_method, due_date, payment_terms_days, prices_include_tax, transaction_code, memo, subtotal, dpp, ppn, total, withholding, amount_due, amount_paid, status, recurring_id, created_by, voided_at, created_at, updated_at, department_id FROM expenses WHERE business_id = $1 AND id = $2
 `
 
 type GetExpenseParams struct {
@@ -158,12 +158,13 @@ func (q *Queries) GetExpense(ctx context.Context, arg GetExpenseParams) (Expense
 		&i.VoidedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DepartmentID,
 	)
 	return i, err
 }
 
 const getExpenseForUpdate = `-- name: GetExpenseForUpdate :one
-SELECT id, business_id, number, date, contact_id, pay_later, pay_from_account_id, payment_method, due_date, payment_terms_days, prices_include_tax, transaction_code, memo, subtotal, dpp, ppn, total, withholding, amount_due, amount_paid, status, recurring_id, created_by, voided_at, created_at, updated_at FROM expenses WHERE business_id = $1 AND id = $2 FOR UPDATE
+SELECT id, business_id, number, date, contact_id, pay_later, pay_from_account_id, payment_method, due_date, payment_terms_days, prices_include_tax, transaction_code, memo, subtotal, dpp, ppn, total, withholding, amount_due, amount_paid, status, recurring_id, created_by, voided_at, created_at, updated_at, department_id FROM expenses WHERE business_id = $1 AND id = $2 FOR UPDATE
 `
 
 type GetExpenseForUpdateParams struct {
@@ -201,6 +202,7 @@ func (q *Queries) GetExpenseForUpdate(ctx context.Context, arg GetExpenseForUpda
 		&i.VoidedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DepartmentID,
 	)
 	return i, err
 }
@@ -264,9 +266,9 @@ func (q *Queries) GetExpenseRecurring(ctx context.Context, arg GetExpenseRecurri
 const insertExpense = `-- name: InsertExpense :one
 INSERT INTO expenses (business_id, number, date, contact_id, pay_later, pay_from_account_id, payment_method, due_date,
   payment_terms_days, prices_include_tax, transaction_code, memo, subtotal, dpp, ppn, total, withholding, amount_due,
-  amount_paid, status, recurring_id, created_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
-RETURNING id, business_id, number, date, contact_id, pay_later, pay_from_account_id, payment_method, due_date, payment_terms_days, prices_include_tax, transaction_code, memo, subtotal, dpp, ppn, total, withholding, amount_due, amount_paid, status, recurring_id, created_by, voided_at, created_at, updated_at
+  amount_paid, status, recurring_id, created_by, department_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
+RETURNING id, business_id, number, date, contact_id, pay_later, pay_from_account_id, payment_method, due_date, payment_terms_days, prices_include_tax, transaction_code, memo, subtotal, dpp, ppn, total, withholding, amount_due, amount_paid, status, recurring_id, created_by, voided_at, created_at, updated_at, department_id
 `
 
 type InsertExpenseParams struct {
@@ -292,6 +294,7 @@ type InsertExpenseParams struct {
 	Status           string          `json:"status"`
 	RecurringID      *uuid.UUID      `json:"recurring_id"`
 	CreatedBy        *uuid.UUID      `json:"created_by"`
+	DepartmentID     *uuid.UUID      `json:"department_id"`
 }
 
 func (q *Queries) InsertExpense(ctx context.Context, arg InsertExpenseParams) (Expense, error) {
@@ -318,6 +321,7 @@ func (q *Queries) InsertExpense(ctx context.Context, arg InsertExpenseParams) (E
 		arg.Status,
 		arg.RecurringID,
 		arg.CreatedBy,
+		arg.DepartmentID,
 	)
 	var i Expense
 	err := row.Scan(
@@ -347,6 +351,7 @@ func (q *Queries) InsertExpense(ctx context.Context, arg InsertExpenseParams) (E
 		&i.VoidedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DepartmentID,
 	)
 	return i, err
 }
@@ -781,9 +786,9 @@ func (q *Queries) SumLiveExpensePayments(ctx context.Context, arg SumLiveExpense
 const updateExpense = `-- name: UpdateExpense :one
 UPDATE expenses SET date = $3, contact_id = $4, pay_later = $5, pay_from_account_id = $6, payment_method = $7,
   due_date = $8, payment_terms_days = $9, prices_include_tax = $10, transaction_code = $11, memo = $12, subtotal = $13,
-  dpp = $14, ppn = $15, total = $16, withholding = $17, amount_due = $18, amount_paid = $19, status = $20, updated_at = now()
+  dpp = $14, ppn = $15, total = $16, withholding = $17, amount_due = $18, amount_paid = $19, status = $20, department_id = $21, updated_at = now()
 WHERE business_id = $1 AND id = $2
-RETURNING id, business_id, number, date, contact_id, pay_later, pay_from_account_id, payment_method, due_date, payment_terms_days, prices_include_tax, transaction_code, memo, subtotal, dpp, ppn, total, withholding, amount_due, amount_paid, status, recurring_id, created_by, voided_at, created_at, updated_at
+RETURNING id, business_id, number, date, contact_id, pay_later, pay_from_account_id, payment_method, due_date, payment_terms_days, prices_include_tax, transaction_code, memo, subtotal, dpp, ppn, total, withholding, amount_due, amount_paid, status, recurring_id, created_by, voided_at, created_at, updated_at, department_id
 `
 
 type UpdateExpenseParams struct {
@@ -807,6 +812,7 @@ type UpdateExpenseParams struct {
 	AmountDue        decimal.Decimal `json:"amount_due"`
 	AmountPaid       decimal.Decimal `json:"amount_paid"`
 	Status           string          `json:"status"`
+	DepartmentID     *uuid.UUID      `json:"department_id"`
 }
 
 func (q *Queries) UpdateExpense(ctx context.Context, arg UpdateExpenseParams) (Expense, error) {
@@ -831,6 +837,7 @@ func (q *Queries) UpdateExpense(ctx context.Context, arg UpdateExpenseParams) (E
 		arg.AmountDue,
 		arg.AmountPaid,
 		arg.Status,
+		arg.DepartmentID,
 	)
 	var i Expense
 	err := row.Scan(
@@ -860,6 +867,7 @@ func (q *Queries) UpdateExpense(ctx context.Context, arg UpdateExpenseParams) (E
 		&i.VoidedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DepartmentID,
 	)
 	return i, err
 }

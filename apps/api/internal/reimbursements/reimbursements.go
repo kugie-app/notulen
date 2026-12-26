@@ -32,6 +32,7 @@ import (
 	"github.com/kugie-app/notulen/apps/api/internal/approvals"
 	"github.com/kugie-app/notulen/apps/api/internal/audit"
 	"github.com/kugie-app/notulen/apps/api/internal/banking"
+	"github.com/kugie-app/notulen/apps/api/internal/budgets"
 	"github.com/kugie-app/notulen/apps/api/internal/datex"
 	"github.com/kugie-app/notulen/apps/api/internal/dbx"
 	"github.com/kugie-app/notulen/apps/api/internal/httpjson"
@@ -51,6 +52,10 @@ func init() {
 	numbering.Prefixes[Source] = "RMB"
 	numbering.Prefixes[SourcePayment] = "RMBP"
 	app.GuardFiles(Source, guardFile)
+	approvals.Describe[Source] = func(ctx context.Context, q dbx.Querier, id uuid.UUID) (approvals.Doc, error) {
+		h, err := load(ctx, q, id, false)
+		return approvals.Doc{Number: h.Number, Title: h.Title, Name: h.UserName, Total: h.Total}, err
+	}
 }
 
 // Now is the clock; tests replace it.
@@ -203,14 +208,8 @@ func Save(ctx context.Context, d *app.Deps, q Tx, id *uuid.UUID, in Input) (uuid
 	if len(f) > 0 {
 		return uuid.Nil, httpjson.Invalid(f)
 	}
-	if in.DepartmentID != nil {
-		var ok bool
-		if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM departments WHERE business_id = $1 AND id = $2 AND archived_at IS NULL)`, b.ID, *in.DepartmentID).Scan(&ok); err != nil {
-			return uuid.Nil, err
-		}
-		if !ok {
-			return uuid.Nil, httpjson.Invalid(map[string]string{"department_id": "not_found"})
-		}
+	if err := approvals.CheckDepartment(ctx, q, in.DepartmentID, false); err != nil {
+		return uuid.Nil, err
 	}
 	var docID uuid.UUID
 	if id == nil {
@@ -320,6 +319,7 @@ func Submit(ctx context.Context, d *app.Deps, q Tx, id uuid.UUID) error {
 		return err
 	}
 	n := 0
+	var parts []budgets.Part
 	for ; rows.Next(); n++ {
 		var date *time.Time
 		var cat, file *uuid.UUID
@@ -330,6 +330,7 @@ func Submit(ctx context.Context, d *app.Deps, q Tx, id uuid.UUID) error {
 			rows.Close()
 			return err
 		}
+		parts = append(parts, budgets.Part{CategoryID: cat, Amount: amt})
 		switch {
 		case date == nil:
 			f[lineField(n, "date")] = "required"
@@ -372,14 +373,20 @@ func Submit(ctx context.Context, d *app.Deps, q Tx, id uuid.UUID) error {
 			return err
 		}
 	}
-	if _, err := q.Exec(ctx, `UPDATE reimbursements SET number = $3, status = 'waiting', submitted_at = now(), updated_at = now() WHERE business_id = $1 AND id = $2`,
-		b.ID, id, h.Number); err != nil {
+	impact, err := budgets.Check(ctx, q, h.DepartmentID, Now(), parts, false)
+	if err != nil {
+		return err
+	}
+	over := budgets.Over(impact)
+	if _, err := q.Exec(ctx, `UPDATE reimbursements SET number = $3, status = 'waiting', submitted_at = now(), over_budget = $4, updated_at = now() WHERE business_id = $1 AND id = $2`,
+		b.ID, id, h.Number, over); err != nil {
 		return err
 	}
 	if err := audit.Record(ctx, q, audit.Entry{Action: "submit", Entity: Source, EntityID: id, Summary: h.summary()}); err != nil {
 		return err
 	}
-	opened, err := approvals.Open(ctx, q, approvals.Request{Entity: Source, EntityID: id, DepartmentID: h.DepartmentID, SubmittedBy: b.UserID, Total: h.Total, Tiers: rules.ReimbursementTiers})
+	opened, err := approvals.Open(ctx, q, approvals.Request{Entity: Source, EntityID: id, DepartmentID: h.DepartmentID, SubmittedBy: b.UserID, Total: h.Total, Tiers: rules.ReimbursementTiers,
+		NeedOwner: over && rules.OverBudgetOwner})
 	if err != nil {
 		return err
 	}
@@ -414,7 +421,7 @@ func setStatus(ctx context.Context, q dbx.Querier, h head, status, action string
 // post writes (or rewrites) the journal of an approved request.
 func post(ctx context.Context, q dbx.Querier, h head, date time.Time) error {
 	b := tenancy.From(ctx)
-	if err := ensureSetup(ctx, q, b.ID); err != nil {
+	if err := EnsureSetup(ctx, q, b.ID); err != nil {
 		return err
 	}
 	payable, err := ledger.Mapped(ctx, q, "employee_payable")
@@ -593,7 +600,7 @@ func SetAccounts(ctx context.Context, q dbx.Querier, id uuid.UUID, changes []Acc
 		return httpjson.Conflict("accounts_locked", "accounts can be changed until the request is paid")
 	}
 	for i, c := range changes {
-		if err := checkAccount(ctx, q, c.AccountID, fmt.Sprintf("lines.%d.account_id", i)); err != nil {
+		if err := CheckAccount(ctx, q, c.AccountID, fmt.Sprintf("lines.%d.account_id", i)); err != nil {
 			return err
 		}
 		tag, err := q.Exec(ctx, `UPDATE reimbursement_lines SET account_id = $4 WHERE business_id = $1 AND reimbursement_id = $2 AND id = $3`, b.ID, id, c.LineID, c.AccountID)

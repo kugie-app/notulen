@@ -20,11 +20,13 @@ export interface NavEntry {
   /** Active only on an exact path match (the dashboard, and screens with sibling entries below them). */
   exact?: boolean
   /** A live count shown on the right of the entry ('actions': open "Perlu tindakan" items). */
-  count?: 'actions' | 'approvals' | 'reimbursements'
+  count?: 'actions' | 'approvals' | 'reimbursements' | 'purchaseRequests'
   /** Label for members who can only use their own reimbursements. */
   ownLabel?: MessageKey
   /** Hidden from members who can only use their own reimbursements. */
   team?: boolean
+  /** Only for finance and department heads. */
+  budgets?: boolean
 }
 
 export interface NavGroup {
@@ -60,12 +62,14 @@ export const navGroups: NavGroup[] = [
     items: [
       { to: '/b/$businessId/reimbursements', label: 'nav.reimbursements', ownLabel: 'nav.myReimbursements', icon: 'reimburse', module: 'reimbursements', count: 'reimbursements' },
       { to: '/b/$businessId/expenses', label: 'nav.expenses', icon: 'tagihan', module: 'expenses' },
+      { to: '/b/$businessId/budgets', label: 'nav.budgets', icon: 'laporan', module: 'reimbursements', budgets: true },
       { to: '/b/$businessId/bank', label: 'nav.bank', icon: 'kas', module: 'bank' },
     ],
   },
   {
     label: 'nav.section.purchases',
     items: [
+      { to: '/b/$businessId/purchase-requests', label: 'nav.purchaseRequests', icon: 'faktur', module: 'reimbursements', count: 'purchaseRequests' },
       { to: '/b/$businessId/purchases/orders', label: 'nav.purchases.orders', icon: 'penawaran', module: 'purchases' },
       { to: '/b/$businessId/purchases/receipts', label: 'nav.purchases.receipts', icon: 'persediaan', module: 'purchases' },
       { to: '/b/$businessId/purchases/bills', label: 'nav.purchases.bills', icon: 'tagihan', module: 'purchases' },
@@ -101,15 +105,18 @@ export const navGroups: NavGroup[] = [
   },
 ]
 
-/** The groups and entries a member sees. approver=false hides the approvals entry. */
+/** The groups and entries a member sees. approver=false hides approvals, and budgets from members without access to expenses. */
 export function navFor(grants: Grants | undefined, approver = true): NavGroup[] {
   const own = onlyReimbursements(grants)
   const out: NavGroup[] = []
   for (const g of navGroups) {
     const items = g.items
-      .filter((it) => (!it.module || can(grants, it.module)) && !(own && it.team) && (it.count !== 'approvals' || approver))
+      .filter((it) => (!it.module || can(grants, it.module)) && !(own && it.team) && (it.count !== 'approvals' || approver) && (!it.budgets || approver || can(grants, 'expenses')))
       .map((it) => (own && it.ownLabel ? { ...it, label: it.ownLabel } : it))
-    if (items.length > 0) out.push(own ? { items } : { ...g, items })
+    if (items.length === 0) continue
+    // A handful of entries needs no section labels.
+    if (own && out[0]) out[0].items.push(...items)
+    else out.push(own ? { items } : { ...g, items })
   }
   return out
 }

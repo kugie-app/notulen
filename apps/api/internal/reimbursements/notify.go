@@ -2,16 +2,13 @@ package reimbursements
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/kugie-app/notulen/apps/api/internal/app"
 	"github.com/kugie-app/notulen/apps/api/internal/approvals"
-	"github.com/kugie-app/notulen/apps/api/internal/dbx"
 	"github.com/kugie-app/notulen/apps/api/internal/email"
-	"github.com/kugie-app/notulen/apps/api/internal/export"
 	"github.com/kugie-app/notulen/apps/api/internal/money"
 	"github.com/kugie-app/notulen/apps/api/internal/tenancy"
 )
@@ -40,24 +37,6 @@ func init() {
 		email.Template{Subject: "Your reimbursement of Rp {{.Amount}} was paid", Body: `<p>{{.Business}} paid {{.Number}}, Rp {{.Amount}}.</p>{{button .URL "Open"}}`, Text: "{{.Business}} paid {{.Number}}, Rp {{.Amount}}.\n\n{{.URL}}"})
 }
 
-type mailData struct{ Name, Title, Number, Amount, Business, Note, URL string }
-
-func send(ctx context.Context, d *app.Deps, tx Tx, key string, to approvals.Person, data mailData, path, amount string) error {
-	if d == nil || to.Email == "" {
-		return nil
-	}
-	b := tenancy.From(ctx)
-	data.Business, data.Amount = b.Name, amount
-	data.URL = fmt.Sprintf("%s/b/%s%s", d.Cfg.AppBaseURL, b.ID, path)
-	msg, err := email.Render(key, to.Locale, data, app.Footer(b))
-	if err != nil {
-		return err
-	}
-	return d.SendEmail(ctx, tx, email.Message{Sender: email.SenderNotifications, To: []string{to.Email}, Subject: msg.Subject, HTML: msg.HTML, Text: msg.Text, MessageID: key + "-" + uuid.NewString()})
-}
-
-func rupiah(a money.D, locale string) string { return export.FormatAmount(a, 0, locale) }
-
 // notifyApprovers emails everyone who can take the waiting step.
 func notifyApprovers(ctx context.Context, d *app.Deps, tx Tx, h head) error {
 	who, err := approvals.Waiting(ctx, tx, Source, h.ID)
@@ -65,39 +44,25 @@ func notifyApprovers(ctx context.Context, d *app.Deps, tx Tx, h head) error {
 		return err
 	}
 	for _, p := range who {
-		if err := send(ctx, d, tx, "reimbursement_waiting", p, mailData{Name: h.UserName, Title: h.Title, Number: h.Number}, "/approvals?id="+h.ID.String(), rupiah(h.Total, p.Locale)); err != nil {
+		if err := approvals.Send(ctx, d, tx, "reimbursement_waiting", p, approvals.Mail{Name: h.UserName, Title: h.Title, Number: h.Number, Amount: approvals.Rupiah(h.Total, p.Locale)}, "/approvals?id="+h.ID.String()); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func person(ctx context.Context, q dbx.Querier, id *uuid.UUID) (approvals.Person, error) {
-	var p approvals.Person
-	if id == nil {
-		return p, nil
-	}
-	// Someone who left the business gets no more email about it.
-	err := q.QueryRow(ctx, `SELECT u.id, u.name, u.email, u.locale FROM users u JOIN memberships m ON m.user_id = u.id AND m.business_id = $1 WHERE u.id = $2`,
-		tenancy.From(ctx).ID, *id).Scan(&p.ID, &p.Name, &p.Email, &p.Locale)
-	if dbx.IsNoRows(err) {
-		return p, nil
-	}
-	return p, err
-}
-
 func notifySubmitter(ctx context.Context, d *app.Deps, tx Tx, h head, decision, note string) error {
-	p, err := person(ctx, tx, h.UserID)
+	p, err := approvals.Member(ctx, tx, h.UserID)
 	if err != nil {
 		return err
 	}
-	return send(ctx, d, tx, "reimbursement_"+decision, p, mailData{Name: tenancy.From(ctx).UserName, Title: h.Title, Number: h.Number, Note: note}, "/reimbursements/"+h.ID.String(), rupiah(h.Total, p.Locale))
+	return approvals.Send(ctx, d, tx, "reimbursement_"+decision, p, approvals.Mail{Name: tenancy.From(ctx).UserName, Title: h.Title, Number: h.Number, Note: note, Amount: approvals.Rupiah(h.Total, p.Locale)}, "/reimbursements/"+h.ID.String())
 }
 
 func notifyPaid(ctx context.Context, d *app.Deps, tx Tx, user *uuid.UUID, _ uuid.UUID, numbers string, total money.D) error {
-	p, err := person(ctx, tx, user)
+	p, err := approvals.Member(ctx, tx, user)
 	if err != nil {
 		return err
 	}
-	return send(ctx, d, tx, "reimbursement_paid", p, mailData{Number: numbers}, "/reimbursements", rupiah(total, p.Locale))
+	return approvals.Send(ctx, d, tx, "reimbursement_paid", p, approvals.Mail{Number: numbers, Amount: approvals.Rupiah(total, p.Locale)}, "/reimbursements")
 }

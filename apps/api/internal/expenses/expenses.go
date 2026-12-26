@@ -31,6 +31,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 
+	"github.com/kugie-app/notulen/apps/api/internal/approvals"
 	"github.com/kugie-app/notulen/apps/api/internal/audit"
 	"github.com/kugie-app/notulen/apps/api/internal/contacts"
 	"github.com/kugie-app/notulen/apps/api/internal/datex"
@@ -87,6 +88,8 @@ type Input struct {
 	Lines            []LineInput `json:"lines"`
 	Slips            []SlipInput `json:"withholding_slips"`
 	AttachmentIDs    []uuid.UUID `json:"attachment_ids"`
+	// DepartmentID is whose budget this counts against, if any.
+	DepartmentID *uuid.UUID `json:"department_id"`
 	// RecurringID is set by the recurring job.
 	RecurringID *uuid.UUID `json:"-"`
 }
@@ -358,6 +361,12 @@ func Save(ctx context.Context, q dbx.Querier, id *uuid.UUID, in Input) (View, er
 			return View{}, httpjson.Conflict("has_payments", "void the payments of this expense before changing it")
 		}
 	}
+	// A department that was archived since stays on the expenses it was on, and on recurring ones.
+	if in.DepartmentID != nil && in.RecurringID == nil && (id == nil || cur.DepartmentID == nil || *cur.DepartmentID != *in.DepartmentID) {
+		if err := approvals.CheckDepartment(ctx, q, in.DepartmentID, false); err != nil {
+			return View{}, err
+		}
+	}
 	c, err := compute(ctx, q, &in)
 	if err != nil {
 		return View{}, err
@@ -395,6 +404,7 @@ func Save(ctx context.Context, q dbx.Querier, id *uuid.UUID, in Input) (View, er
 			PricesIncludeTax: in.PricesIncludeTax, TransactionCode: in.TransactionCode, Memo: strings.TrimSpace(in.Memo),
 			Subtotal: res.Subtotal, Dpp: res.DPP, Ppn: res.PPN, Total: res.Total, Withholding: res.Withholding,
 			AmountDue: amountDue, AmountPaid: paid, Status: status, RecurringID: in.RecurringID, CreatedBy: createdBy,
+			DepartmentID: in.DepartmentID,
 		})
 		if err != nil {
 			return View{}, err
@@ -405,7 +415,7 @@ func Save(ctx context.Context, q dbx.Querier, id *uuid.UUID, in Input) (View, er
 			PayFromAccountID: in.PayFromAccountID, PaymentMethod: in.PaymentMethod, DueDate: c.dueDate, PaymentTermsDays: c.terms,
 			PricesIncludeTax: in.PricesIncludeTax, TransactionCode: in.TransactionCode, Memo: strings.TrimSpace(in.Memo),
 			Subtotal: res.Subtotal, Dpp: res.DPP, Ppn: res.PPN, Total: res.Total, Withholding: res.Withholding,
-			AmountDue: amountDue, AmountPaid: paid, Status: status,
+			AmountDue: amountDue, AmountPaid: paid, Status: status, DepartmentID: in.DepartmentID,
 		})
 		if err != nil {
 			return View{}, err

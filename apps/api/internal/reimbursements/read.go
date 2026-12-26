@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/kugie-app/notulen/apps/api/internal/approvals"
+	"github.com/kugie-app/notulen/apps/api/internal/budgets"
 	"github.com/kugie-app/notulen/apps/api/internal/dbx"
 	"github.com/kugie-app/notulen/apps/api/internal/httpjson"
 	"github.com/kugie-app/notulen/apps/api/internal/money"
@@ -98,6 +99,8 @@ type Row struct {
 	NoteBy    string `json:"note_by"`
 	Payout    Payout `json:"payout"` // empty unless the caller may pay
 	CanDecide bool   `json:"can_decide"`
+	// OverBudget is how it was when the request was sent.
+	OverBudget bool `json:"over_budget"`
 }
 
 // View is a full request.
@@ -107,7 +110,9 @@ type View struct {
 	Steps   []approvals.Step `json:"steps"`
 	Journal []JournalLine    `json:"journal"`
 	Payment *Payment         `json:"payment"`
-	Can     Actions          `json:"can"`
+	// Budget is the effect on the department's budgets while it waits.
+	Budget []budgets.Impact `json:"budget"`
+	Can    Actions          `json:"can"`
 }
 
 const rowSelect = `
@@ -119,7 +124,7 @@ const rowSelect = `
 		COALESCE(n.note, ''), COALESCE(n.name, ''),
 		CASE WHEN $2 THEN COALESCE(m.payout_bank, '') ELSE '' END, CASE WHEN $2 THEN COALESCE(m.payout_account, '') ELSE '' END,
 		CASE WHEN $2 THEN COALESCE(m.payout_account_name, '') ELSE '' END,
-		EXISTS (SELECT 1 FROM approval_waiting w WHERE w.business_id = r.business_id AND w.entity = 'reimbursement' AND w.entity_id = r.id AND w.user_id = $3)
+		EXISTS (SELECT 1 FROM approval_waiting w WHERE w.business_id = r.business_id AND w.entity = 'reimbursement' AND w.entity_id = r.id AND w.user_id = $3), r.over_budget
 	FROM reimbursements r
 	LEFT JOIN users u ON u.id = r.user_id
 	LEFT JOIN departments d ON d.id = r.department_id
@@ -134,7 +139,7 @@ func scanRow(row interface{ Scan(...any) error }) (Row, error) {
 	var x Row
 	err := row.Scan(&x.ID, &x.Number, &x.UserID, &x.UserName, &x.DepartmentID, &x.DepartmentName, &x.Title, &x.Status, &x.Total,
 		&x.SubmittedAt, &x.ApprovedOn, &x.PaidOn, &x.CreatedAt, &x.Receipts, &x.Approvers, &x.WaitingSince, &x.Note, &x.NoteBy,
-		&x.Payout.Bank, &x.Payout.Account, &x.Payout.AccountName, &x.CanDecide)
+		&x.Payout.Bank, &x.Payout.Account, &x.Payout.AccountName, &x.CanDecide, &x.OverBudget)
 	return x, err
 }
 
@@ -197,9 +202,11 @@ func List(ctx context.Context, q dbx.Querier, f ListFilter) ([]Row, error) {
 
 // Counts are the numbers beside the menu entries.
 type Counts struct {
-	Approvals int `json:"approvals"` // waiting for the caller
+	Approvals int `json:"approvals"` // requests of any kind waiting for the caller
 	Returned  int `json:"returned"`  // the caller's, to fix
-	Payable   int `json:"payable"`   // approved, for whoever pays
+	// ReturnedPurchases are the caller's purchase requests to fix.
+	ReturnedPurchases int `json:"returned_purchases"`
+	Payable           int `json:"payable"` // approved, for whoever pays
 	// Approver is true for anyone who takes, or has taken, approval steps, so
 	// the queue shows in their menu when it is empty too.
 	Approver bool `json:"approver"`
@@ -210,12 +217,13 @@ func Count(ctx context.Context, q dbx.Querier) (Counts, error) {
 	b := tenancy.From(ctx)
 	var c Counts
 	err := q.QueryRow(ctx, `SELECT
-		(SELECT count(*) FROM approval_waiting WHERE business_id = $1 AND user_id = $2 AND entity = 'reimbursement'),
+		(SELECT count(*) FROM approval_waiting WHERE business_id = $1 AND user_id = $2),
 		(SELECT count(*) FROM reimbursements WHERE business_id = $1 AND user_id = $2 AND status = 'returned'),
+		(SELECT count(*) FROM purchase_requests WHERE business_id = $1 AND user_id = $2 AND status = 'returned'),
 		CASE WHEN $3 THEN (SELECT count(*) FROM reimbursements WHERE business_id = $1 AND status = 'approved') ELSE 0 END,
 		$4 OR EXISTS (SELECT 1 FROM departments WHERE business_id = $1 AND head_user_id = $2)
 			OR EXISTS (SELECT 1 FROM approval_steps WHERE business_id = $1 AND decided_by = $2)`,
-		b.ID, b.UserID, canPay(b), b.Role == "owner" || b.Role == "admin" || b.Role == "accountant").Scan(&c.Approvals, &c.Returned, &c.Payable, &c.Approver)
+		b.ID, b.UserID, canPay(b), b.Role == "owner" || b.Role == "admin" || b.Role == "accountant").Scan(&c.Approvals, &c.Returned, &c.ReturnedPurchases, &c.Payable, &c.Approver)
 	return c, err
 }
 
@@ -300,7 +308,21 @@ func Get(ctx context.Context, q dbx.Querier, id uuid.UUID) (View, error) {
 			return v, err
 		}
 	}
-	return v, v.Can.fill(ctx, q, h)
+	if err := v.Can.fill(ctx, q, h); err != nil {
+		return v, err
+	}
+	v.Budget = []budgets.Impact{}
+	if v.Status == "waiting" {
+		parts := make([]budgets.Part, len(v.Lines))
+		for i, l := range v.Lines {
+			parts[i] = budgets.Part{CategoryID: l.CategoryID, Amount: l.Amount}
+		}
+		if v.Budget, err = budgets.Check(ctx, q, v.DepartmentID, *v.SubmittedAt, parts, true); err != nil {
+			return v, err
+		}
+		v.Budget, err = budgets.Hide(ctx, q, v.DepartmentID, v.Budget, v.Can.Decide)
+	}
+	return v, err
 }
 
 func (a *Actions) fill(ctx context.Context, q dbx.Querier, h head) (err error) {

@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { formatDate, useLocale, useT, type TFunction } from '@notulen/i18n'
 import { Badge, Button, cx, Dialog, Kbd, Spinner } from '@notulen/ui'
+import type { PurchaseRequest } from '../../lib/purchaseRequests'
 import { useMe } from '../../lib/queries'
 import { firstName, isPdf, maskedAccount, useReceiptUrl, type PlannedStep, type Reimbursement, type ReimbursementLine, type ReimbursementRow } from '../../lib/reimbursements'
 import { openAttachment } from '../expenses/ExpenseFields'
@@ -35,7 +36,7 @@ export function someone(names: string[], t: TFunction): string {
   return t('rmb.orMore', { a: names[0]!, n: names.length - 1 })
 }
 
-export function StatusBadge({ row }: { row: Pick<ReimbursementRow, 'status' | 'approvers' | 'paid_on'> }) {
+export function StatusBadge({ row }: { row: Pick<ReimbursementRow, 'status' | 'approvers'> & { paid_on?: string | null } }) {
   const t = useT()
   const { locale } = useLocale()
   switch (row.status) {
@@ -84,14 +85,24 @@ function TimelineItem({ dot, title, detail, note, last }: { dot: Dot; title: Rea
   )
 }
 
-/** What happened to a request and what comes next. */
-export function Timeline({ businessId, r }: { businessId: string; r: Reimbursement }) {
+interface Item {
+  key: string
+  dot: Dot
+  title: string
+  detail?: ReactNode
+  note?: string
+}
+
+type Decided = Pick<Reimbursement, 'user_id' | 'user_name' | 'submitted_at' | 'can_decide' | 'steps'>
+
+/** Sent, then one entry for each approval step. */
+function useStepItems(r: Decided): Item[] {
   const t = useT()
   const { locale } = useLocale()
   const me = useMe().data?.user.id
   const at = (d: string | null) => formatDate(d, locale, 'dateTime')
   const you = (id: string | null, name: string) => (id && id === me ? capital(t('rmb.you')) : name)
-  const items: Array<{ key: string; dot: Dot; title: string; detail?: ReactNode; note?: string }> = []
+  const items: Item[] = []
   if (r.submitted_at) items.push({ key: 'sent', dot: 'done', title: t('rmb.step.sent', { name: you(r.user_id, r.user_name) }), detail: at(r.submitted_at) })
   for (const s of r.steps) {
     if (s.status === 'cancelled') continue
@@ -103,6 +114,28 @@ export function Timeline({ businessId, r }: { businessId: string; r: Reimburseme
       items.push({ key: s.id, dot: s.status === 'approved' ? 'done' : 'bad', title: t(`rmb.step.${s.status}`, { name: you(s.decided_by, s.decided_by_name) }), detail: `${kind} · ${at(s.decided_at)}`, note: s.note })
     }
   }
+  return items
+}
+
+/** What happened to a purchase request and what comes next. */
+export function PurchaseTimeline({ r }: { r: PurchaseRequest }) {
+  const t = useT()
+  const { locale } = useLocale()
+  const items = useStepItems(r)
+  if (r.status === 'waiting') items.push({ key: 'order', dot: 'next', title: t('prq.step.order') })
+  if (r.status === 'approved') {
+    const voided = r.order?.status === 'void'
+    items.push({ key: 'order', dot: voided ? 'bad' : 'done', title: t(voided ? 'prq.step.orderVoid' : 'prq.step.order'), detail: formatDate(r.approved_on, locale) })
+  }
+  return <Items items={items} />
+}
+
+/** What happened to a reimbursement and what comes next. */
+export function Timeline({ businessId, r }: { businessId: string; r: Reimbursement }) {
+  const t = useT()
+  const { locale } = useLocale()
+  const me = useMe().data?.user.id
+  const items = useStepItems(r)
   if (r.approved_on) items.push({ key: 'posted', dot: 'done', title: t('rmb.step.posted'), detail: `${t('rmb.step.posted.auto')} · ${formatDate(r.approved_on, locale)}` })
   if (r.payment) {
     const to = maskedAccount(r.payment.payout_bank, r.payment.payout_account)
@@ -113,21 +146,14 @@ export function Timeline({ businessId, r }: { businessId: string; r: Reimburseme
   return <Items items={items} />
 }
 
-/** The approvers a request would get, before it is sent. */
-export function PlanTimeline({ businessId, steps, bank, account }: { businessId: string; steps: PlannedStep[]; bank: string; account: string }) {
+/** The approvers a request would get, before it is sent. `last` is what happens once they agree. */
+export function PlanTimeline({ steps, last }: { steps: PlannedStep[]; last: { title: string; detail?: ReactNode } }) {
   const t = useT()
   if (steps.length === 0) return <p className="text-[13px] leading-[18px] text-ink-dim">{t('rmb.edit.auto')}</p>
-  return (
-    <Items
-      items={[
-        ...steps.map((s) => ({ key: s.kind, dot: 'next' as const, title: t('rmb.step.waiting', { name: someone(s.approvers, t) }), detail: t(`rmb.kind.${s.kind}`) as ReactNode })),
-        { key: 'pay', dot: 'next' as const, title: t('rmb.step.pay'), detail: <PayoutHint businessId={businessId} bank={bank} account={account} /> },
-      ]}
-    />
-  )
+  return <Items items={[...steps.map((s) => ({ key: s.kind, dot: 'next' as const, title: t('rmb.step.waiting', { name: someone(s.approvers, t) }), detail: t(`rmb.kind.${s.kind}`) })), { key: 'last', dot: 'next' as const, ...last }]} />
 }
 
-function Items({ items }: { items: Array<{ key: string; dot: Dot; title: string; detail?: ReactNode; note?: string }> }) {
+function Items({ items }: { items: Item[] }) {
   return (
     <ol className="flex flex-col font-sans">
       {items.map(({ key, ...it }, i) => (
@@ -137,7 +163,7 @@ function Items({ items }: { items: Array<{ key: string; dot: Dot; title: string;
   )
 }
 
-function PayoutHint({ businessId, bank, account }: { businessId: string; bank: string; account: string }) {
+export function PayoutHint({ businessId, bank, account }: { businessId: string; bank: string; account: string }) {
   const t = useT()
   const to = maskedAccount(bank, account)
   if (to) return t('rmb.step.to', { account: to })

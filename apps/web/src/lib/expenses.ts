@@ -71,6 +71,7 @@ export interface Expense {
   number: string
   date: string
   contact_id: string | null
+  department_id?: string | null
   pay_later: boolean
   pay_from_account_id: string | null
   payment_method: PaymentMethod
@@ -108,6 +109,8 @@ export interface ExpenseLineInput {
 export interface ExpenseInput {
   date: string
   contact_id: string | null
+  /** Whose budget it counts towards */
+  department_id?: string | null
   pay_later: boolean
   pay_from_account_id: string | null
   payment_method: PaymentMethod
@@ -226,6 +229,7 @@ export interface LineForm {
 export interface ExpenseForm {
   date: string
   contact_id: string | null
+  department_id: string | null
   pay_later: boolean
   pay_from_account_id: string | null
   payment_method: PaymentMethod
@@ -249,6 +253,7 @@ export function blankExpense(date: string, payFrom: string | null = null): Expen
   return {
     date,
     contact_id: null,
+    department_id: null,
     pay_later: false,
     pay_from_account_id: payFrom,
     payment_method: 'bank_transfer',
@@ -296,6 +301,7 @@ export function expenseToForm(e: ExpenseSource, isWithholding: (id: string) => b
     ...f,
     date: (e.date ?? today).slice(0, 10) || today,
     contact_id: e.contact_id ?? null,
+    department_id: e.department_id ?? null,
     pay_later: e.pay_later ?? false,
     pay_from_account_id: e.pay_from_account_id ?? null,
     payment_method: e.payment_method ?? '',
@@ -323,6 +329,7 @@ export function formToInput(f: ExpenseForm): ExpenseInput {
   return {
     date: f.date,
     contact_id: f.contact_id,
+    ...(f.department_id ? { department_id: f.department_id } : {}),
     pay_later: f.pay_later,
     pay_from_account_id: f.pay_later ? null : f.pay_from_account_id,
     payment_method: f.payment_method,

@@ -14,7 +14,7 @@ import (
 	"github.com/kugie-app/notulen/apps/api/internal/tenancy"
 )
 
-func init() { app.OnBusinessCreated("reimbursements", ensureSetup) }
+func init() { app.OnBusinessCreated("reimbursements", EnsureSetup) }
 
 var defaultCategories = []struct{ name, code string }{
 	{"Transportasi", "6-1004"},
@@ -25,11 +25,11 @@ var defaultCategories = []struct{ name, code string }{
 	{"Lainnya", "6-1099"},
 }
 
-// ensureSetup gives a business the payable account and starting categories.
+// EnsureSetup gives a business the payable account and starting categories.
 // New businesses get them at sign-up; ones created before this feature, or
 // restored from an older export, on first use. It changes nothing when they
 // exist, so a business's own choices stay.
-func ensureSetup(ctx context.Context, q dbx.Querier, businessID uuid.UUID) error {
+func EnsureSetup(ctx context.Context, q dbx.Querier, businessID uuid.UUID) error {
 	var mapped, categories bool
 	check := func() error {
 		return q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM account_mappings WHERE business_id = $1 AND key = 'employee_payable'),
@@ -75,7 +75,8 @@ func ensureSetup(ctx context.Context, q dbx.Querier, businessID uuid.UUID) error
 	return nil
 }
 
-func checkAccount(ctx context.Context, q dbx.Querier, id uuid.UUID, field string) error {
+// CheckAccount validates an account a request may be spent on.
+func CheckAccount(ctx context.Context, q dbx.Querier, id uuid.UUID, field string) error {
 	a, err := sqlc.New(q).GetAccount(ctx, sqlc.GetAccountParams{BusinessID: tenancy.From(ctx).ID, ID: id})
 	switch {
 	case dbx.IsNoRows(err):
@@ -102,7 +103,8 @@ type Category struct {
 	AccountName string     `json:"account_name,omitempty"`
 }
 
-func categories(ctx context.Context, q dbx.Querier, withAccounts bool) ([]Category, error) {
+// Categories lists what employees pick from, with accounts when asked.
+func Categories(ctx context.Context, q dbx.Querier, withAccounts bool) ([]Category, error) {
 	rows, err := q.Query(ctx, `SELECT c.id, c.name, a.id, a.code, a.name FROM expense_categories c JOIN accounts a ON a.id = c.account_id
 		WHERE c.business_id = $1 AND c.archived_at IS NULL ORDER BY c.position, lower(c.name)`, tenancy.From(ctx).ID)
 	if err != nil {
@@ -131,7 +133,7 @@ func SaveCategory(ctx context.Context, q dbx.Querier, id *uuid.UUID, name string
 	if name == "" || len(name) > 100 {
 		return httpjson.Invalid(map[string]string{"name": "required"})
 	}
-	if err := checkAccount(ctx, q, accountID, "account_id"); err != nil {
+	if err := CheckAccount(ctx, q, accountID, "account_id"); err != nil {
 		return err
 	}
 	var got uuid.UUID

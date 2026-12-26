@@ -1,16 +1,18 @@
-import { useEffect, useRef, useState, type DragEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { createFileRoute, Link, useBlocker, useNavigate } from '@tanstack/react-router'
 import { formatDate, useLocale, useT } from '@notulen/i18n'
 import { Amount, Badge, Breadcrumb, Button, cx, DateInput, Dialog, EmptyState, formatIDR, MoneyInput, PageSpinner, Select, TextField, TopBar, TotalRow } from '@notulen/ui'
 import { isMac } from '../../../../components/CommandPalette'
+import { BudgetNote } from '../../../../components/budgets/Impact'
+import { useDebounced } from '../../../../components/purchases/common'
 import { LineSheet, UploadState } from '../../../../components/reimbursements/LineSheet'
-import { DuplicateNote, KeyBar, PlanTimeline, ReceiptImage } from '../../../../components/reimbursements/Shared'
+import { DuplicateNote, KeyBar, PayoutHint, PlanTimeline, ReceiptImage } from '../../../../components/reimbursements/Shared'
 import { useEditor } from '../../../../components/reimbursements/useEditor'
 import { today } from '../../../../lib/dates'
 import { onlyReimbursements } from '../../../../lib/grants'
 import { LINE, useKeys, useNextLine } from '../../../../lib/keys'
 import { useBusiness } from '../../../../lib/queries'
-import { blankLine, formTotal, needsReceipt, toForm, useApprovalRoute, useReimbursement, useReimbursementOptions, type LineForm, type Reimbursement, type ReimbursementForm, type ReimbursementOptions } from '../../../../lib/reimbursements'
+import { blankLine, formTotal, needsReceipt, toForm, useReimbursement, useReimbursementOptions, useReimbursementPreview, type LineForm, type Reimbursement, type ReimbursementForm, type ReimbursementOptions } from '../../../../lib/reimbursements'
 
 interface Search {
   id?: string
@@ -78,7 +80,11 @@ function Editor({ businessId, options, saved, copied, onSession }: { businessId:
   const picker = useRef<HTMLInputElement>(null)
   const camera = useRef<HTMLInputElement>(null)
   const total = formTotal(form)
-  const plan = useApprovalRoute(businessId, form.department_id, total)
+  const preview = useDebounced(
+    useMemo(() => ({ department_id: form.department_id, lines: form.lines.map((l) => ({ category_id: l.category_id, amount: l.amount || '0' })) }), [form.department_id, form.lines]),
+    400,
+  )
+  const plan = useReimbursementPreview(businessId, preview)
   const current = form.lines.find((l) => l.key === active) ?? form.lines[0]
   const sheetLine = form.lines.find((l) => l.key === sheet)
   const pending = form.lines.some((l) => l.file)
@@ -276,7 +282,8 @@ function Editor({ businessId, options, saved, copied, onSession }: { businessId:
           )}
           <section className="flex flex-col gap-3.5 rounded-[12px] border border-border p-5">
             <h2 className="text-[14px] font-semibold text-ink">{t('rmb.edit.after')}</h2>
-            {plan.data && <PlanTimeline businessId={businessId} steps={plan.data} bank={options.payout.bank} account={options.payout.account} />}
+            {plan.data && <PlanTimeline steps={plan.data.steps} last={{ title: t('rmb.step.pay'), detail: <PayoutHint businessId={businessId} bank={options.payout.bank} account={options.payout.account} /> }} />}
+            <BudgetNote budget={plan.data?.budget} />
           </section>
           <div className="flex flex-col gap-2.5 rounded-[12px] bg-canvas p-5">
             <TotalRow label={t('rmb.edit.count')} value={String(receipts)} />
@@ -347,7 +354,7 @@ function Editor({ businessId, options, saved, copied, onSession }: { businessId:
   )
 }
 
-const COLS = 'grid grid-cols-[56px_minmax(170px,1fr)_132px_136px_122px_20px] gap-2.5'
+const COLS = 'grid grid-cols-[56px_minmax(150px,1fr)_132px_136px_142px_20px] gap-2.5'
 
 const hasError = (errors: Record<string, string>, i: number) => Object.keys(errors).some((k) => k.startsWith(`lines.${i}.`))
 

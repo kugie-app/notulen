@@ -8,10 +8,12 @@ const all: Action[] = ['view', 'create', 'edit', 'delete']
 const employee: Grants = { reimbursements: all, sales: [] }
 
 describe('employee navigation', () => {
-  it('shows only their own reimbursements', () => {
+  it('shows only their own requests, and budgets to a head', () => {
     expect(onlyReimbursements(employee)).toBe(true)
-    expect(navFor(employee, false).flatMap((g) => g.items.map((i) => i.label))).toEqual(['nav.myReimbursements'])
-    expect(navFor(employee, true).flatMap((g) => g.items.map((i) => i.label))).toEqual(['nav.approvals', 'nav.myReimbursements'])
+    expect(navFor(employee, false).flatMap((g) => g.items.map((i) => i.label))).toEqual(['nav.myReimbursements', 'nav.purchaseRequests'])
+    expect(navFor(employee, true).flatMap((g) => g.items.map((i) => i.label))).toEqual(['nav.approvals', 'nav.myReimbursements', 'nav.budgets', 'nav.purchaseRequests'])
+    // Without section labels it is one short list.
+    expect(navFor(employee, true)).toHaveLength(1)
   })
   it('keeps the full menu for everyone else', () => {
     const staff: Grants = { ...employee, sales: ['view'] }

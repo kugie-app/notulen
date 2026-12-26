@@ -57,6 +57,9 @@ type ApprovalSetting struct {
 	ReimbursementTiers  json.RawMessage `json:"reimbursement_tiers"`
 	ReceiptRequiredOver decimal.Decimal `json:"receipt_required_over"`
 	UpdatedAt           time.Time       `json:"updated_at"`
+	PurchaseTiers       json.RawMessage `json:"purchase_tiers"`
+	OverBudgetOwner     bool            `json:"over_budget_owner"`
+	RemindApprovers     bool            `json:"remind_approvers"`
 }
 
 type ApprovalStep struct {
@@ -74,6 +77,8 @@ type ApprovalStep struct {
 	DecidedAt    *time.Time `json:"decided_at"`
 	Note         string     `json:"note"`
 	CreatedAt    time.Time  `json:"created_at"`
+	WaitingSince *time.Time `json:"waiting_since"`
+	RemindedAt   *time.Time `json:"reminded_at"`
 }
 
 type ApprovalWaiting struct {
@@ -269,6 +274,15 @@ type BankTransfer struct {
 	VoidedAt      *time.Time      `json:"voided_at"`
 	CreatedAt     time.Time       `json:"created_at"`
 	UpdatedAt     time.Time       `json:"updated_at"`
+}
+
+type Budget struct {
+	BusinessID   uuid.UUID           `json:"business_id"`
+	DepartmentID uuid.UUID           `json:"department_id"`
+	CategoryID   uuid.UUID           `json:"category_id"`
+	Month        time.Time           `json:"month"`
+	Amount       decimal.NullDecimal `json:"amount"`
+	UpdatedAt    time.Time           `json:"updated_at"`
 }
 
 type Business struct {
@@ -468,6 +482,7 @@ type Expense struct {
 	VoidedAt         *time.Time      `json:"voided_at"`
 	CreatedAt        time.Time       `json:"created_at"`
 	UpdatedAt        time.Time       `json:"updated_at"`
+	DepartmentID     *uuid.UUID      `json:"department_id"`
 }
 
 type ExpenseCategory struct {
@@ -1015,28 +1030,30 @@ type PurchaseDepositApplication struct {
 }
 
 type PurchaseOrder struct {
-	ID               uuid.UUID       `json:"id"`
-	BusinessID       uuid.UUID       `json:"business_id"`
-	Number           string          `json:"number"`
-	Date             time.Time       `json:"date"`
-	ExpectedDate     *time.Time      `json:"expected_date"`
-	SupplierID       uuid.UUID       `json:"supplier_id"`
-	SupplierRef      string          `json:"supplier_ref"`
-	WarehouseID      *uuid.UUID      `json:"warehouse_id"`
-	PricesIncludeTax bool            `json:"prices_include_tax"`
-	TransactionCode  string          `json:"transaction_code"`
-	DiscountPercent  decimal.Decimal `json:"discount_percent"`
-	DiscountAmount   decimal.Decimal `json:"discount_amount"`
-	Subtotal         decimal.Decimal `json:"subtotal"`
-	Discount         decimal.Decimal `json:"discount"`
-	Dpp              decimal.Decimal `json:"dpp"`
-	Ppn              decimal.Decimal `json:"ppn"`
-	Ppnbm            decimal.Decimal `json:"ppnbm"`
-	Total            decimal.Decimal `json:"total"`
-	Status           string          `json:"status"`
-	Memo             string          `json:"memo"`
-	CreatedAt        time.Time       `json:"created_at"`
-	UpdatedAt        time.Time       `json:"updated_at"`
+	ID               uuid.UUID           `json:"id"`
+	BusinessID       uuid.UUID           `json:"business_id"`
+	Number           string              `json:"number"`
+	Date             time.Time           `json:"date"`
+	ExpectedDate     *time.Time          `json:"expected_date"`
+	SupplierID       uuid.UUID           `json:"supplier_id"`
+	SupplierRef      string              `json:"supplier_ref"`
+	WarehouseID      *uuid.UUID          `json:"warehouse_id"`
+	PricesIncludeTax bool                `json:"prices_include_tax"`
+	TransactionCode  string              `json:"transaction_code"`
+	DiscountPercent  decimal.Decimal     `json:"discount_percent"`
+	DiscountAmount   decimal.Decimal     `json:"discount_amount"`
+	Subtotal         decimal.Decimal     `json:"subtotal"`
+	Discount         decimal.Decimal     `json:"discount"`
+	Dpp              decimal.Decimal     `json:"dpp"`
+	Ppn              decimal.Decimal     `json:"ppn"`
+	Ppnbm            decimal.Decimal     `json:"ppnbm"`
+	Total            decimal.Decimal     `json:"total"`
+	Status           string              `json:"status"`
+	Memo             string              `json:"memo"`
+	CreatedAt        time.Time           `json:"created_at"`
+	UpdatedAt        time.Time           `json:"updated_at"`
+	RequestID        *uuid.UUID          `json:"request_id"`
+	ApprovedTotal    decimal.NullDecimal `json:"approved_total"`
 }
 
 type PurchaseOrderLine struct {
@@ -1095,6 +1112,46 @@ type PurchasePaymentAllocation struct {
 	Amount     decimal.Decimal `json:"amount"`
 	Discount   decimal.Decimal `json:"discount"`
 	Withheld   decimal.Decimal `json:"withheld"`
+}
+
+type PurchaseRequest struct {
+	ID              uuid.UUID       `json:"id"`
+	BusinessID      uuid.UUID       `json:"business_id"`
+	Number          string          `json:"number"`
+	UserID          *uuid.UUID      `json:"user_id"`
+	DepartmentID    *uuid.UUID      `json:"department_id"`
+	Title           string          `json:"title"`
+	Reason          string          `json:"reason"`
+	SupplierID      *uuid.UUID      `json:"supplier_id"`
+	SupplierName    string          `json:"supplier_name"`
+	NeededBy        *time.Time      `json:"needed_by"`
+	Ppn             string          `json:"ppn"`
+	TransactionCode string          `json:"transaction_code"`
+	Status          string          `json:"status"`
+	Subtotal        decimal.Decimal `json:"subtotal"`
+	Dpp             decimal.Decimal `json:"dpp"`
+	PpnAmount       decimal.Decimal `json:"ppn_amount"`
+	Total           decimal.Decimal `json:"total"`
+	OverBudget      bool            `json:"over_budget"`
+	SubmittedAt     *time.Time      `json:"submitted_at"`
+	ApprovedOn      *time.Time      `json:"approved_on"`
+	CreatedAt       time.Time       `json:"created_at"`
+	UpdatedAt       time.Time       `json:"updated_at"`
+}
+
+type PurchaseRequestLine struct {
+	ID          uuid.UUID       `json:"id"`
+	BusinessID  uuid.UUID       `json:"business_id"`
+	RequestID   uuid.UUID       `json:"request_id"`
+	LineNo      int32           `json:"line_no"`
+	CategoryID  *uuid.UUID      `json:"category_id"`
+	AccountID   *uuid.UUID      `json:"account_id"`
+	Description string          `json:"description"`
+	Qty         decimal.Decimal `json:"qty"`
+	UnitID      *uuid.UUID      `json:"unit_id"`
+	UnitPrice   decimal.Decimal `json:"unit_price"`
+	Amount      decimal.Decimal `json:"amount"`
+	Cost        decimal.Decimal `json:"cost"`
 }
 
 type PurchaseReturn struct {
@@ -1166,6 +1223,7 @@ type Reimbursement struct {
 	PaymentID    *uuid.UUID      `json:"payment_id"`
 	CreatedAt    time.Time       `json:"created_at"`
 	UpdatedAt    time.Time       `json:"updated_at"`
+	OverBudget   bool            `json:"over_budget"`
 }
 
 type ReimbursementLine struct {

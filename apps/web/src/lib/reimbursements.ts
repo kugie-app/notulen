@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { sumAmounts, toCents } from '@notulen/ui'
 import { api, biz } from './api'
+import type { Impact } from './budgets'
 
 // Reimbursements (PRO-2026): employees' receipts, their approval and payment.
 
@@ -35,6 +36,8 @@ export interface ReimbursementRow {
   note_by: string
   payout: Payout
   can_decide: boolean
+  /** How it was when the request was sent */
+  over_budget: boolean
 }
 
 export interface ReimbursementLine {
@@ -72,6 +75,8 @@ export interface Reimbursement extends ReimbursementRow {
   steps: ApprovalStep[]
   journal: Array<{ entry_id: string; number: string; date: string; source: string; account: string; debit: string; credit: string }>
   payment: { id: string; number: string; date: string; amount: string; account_name?: string; payout_bank: string; payout_account: string } | null
+  /** The effect on the department's budgets while it waits */
+  budget: Impact[]
   can: Record<'edit' | 'withdraw' | 'delete' | 'decide' | 'undo' | 'accounts' | 'pay' | 'void_payment', boolean>
 }
 
@@ -99,6 +104,7 @@ export interface PlannedStep {
 export interface ReimbursementCounts {
   approvals: number
   returned: number
+  returned_purchases: number
   payable: number
   approver: boolean
 }
@@ -118,7 +124,10 @@ export interface Tier {
 
 export interface ApprovalSettings {
   reimbursement_tiers: Tier[]
+  purchase_tiers: Tier[]
   receipt_required_over: string
+  over_budget_owner: boolean
+  remind_approvers: boolean
 }
 
 export type Scope = 'mine' | 'approvals' | 'decided' | 'all'
@@ -129,14 +138,14 @@ export const rmbKeys = {
   one: (id: string, docId: string) => ['biz', id, 'reimbursements', 'one', docId] as const,
   counts: (id: string) => ['biz', id, 'reimbursements', 'counts'] as const,
   options: (id: string) => ['biz', id, 'reimbursements', 'options'] as const,
-  route: (id: string, dept: string | null, total: string) => ['biz', id, 'reimbursements', 'route', dept, total] as const,
+  preview: (id: string, body: unknown) => ['biz', id, 'reimbursements', 'preview', body] as const,
   departments: (id: string) => ['biz', id, 'departments'] as const,
   categories: (id: string) => ['biz', id, 'expense-categories'] as const,
   settings: (id: string) => ['biz', id, 'approval-settings'] as const,
 }
 
 /** Everything a decision or payment can change. */
-export const rmbChanged = (id: string) => [rmbKeys.all(id), ['biz', id, 'ledger'], ['biz', id, 'actions'], ['biz', id, 'bank']]
+export const rmbChanged = (id: string) => [rmbKeys.all(id), ['biz', id, 'budgets'], ['biz', id, 'ledger'], ['biz', id, 'actions'], ['biz', id, 'bank']]
 
 export const useReimbursements = (id: string, scope: Scope, enabled = true) =>
   useQuery({ queryKey: rmbKeys.list(id, scope), queryFn: ({ signal }) => api.get<ReimbursementRow[]>(biz(id, '/reimbursements'), { scope, limit: 500 }, signal), enabled })
@@ -147,14 +156,16 @@ export const useReimbursement = (id: string, docId: string | undefined) =>
 export const useReimbursementCounts = (id: string, enabled: boolean) =>
   useQuery({ queryKey: rmbKeys.counts(id), queryFn: ({ signal }) => api.get<ReimbursementCounts>(biz(id, '/reimbursements/counts'), undefined, signal), enabled, refetchInterval: 60_000 })
 
-export const useReimbursementOptions = (id: string) =>
-  useQuery({ queryKey: rmbKeys.options(id), queryFn: ({ signal }) => api.get<ReimbursementOptions>(biz(id, '/reimbursements/options'), undefined, signal) })
+export const useReimbursementOptions = (id: string, enabled = true) =>
+  useQuery({ queryKey: rmbKeys.options(id), queryFn: ({ signal }) => api.get<ReimbursementOptions>(biz(id, '/reimbursements/options'), undefined, signal), enabled })
 
-export const useApprovalRoute = (id: string, dept: string | null, total: string) =>
+/** Who would approve the request being typed, and whether it fits the budget. */
+export const useReimbursementPreview = (id: string, body: { department_id: string | null; lines: Array<{ category_id: string | null; amount: string }> }) =>
   useQuery({
-    queryKey: rmbKeys.route(id, dept, total),
-    queryFn: ({ signal }) => api.get<PlannedStep[]>(biz(id, '/reimbursements/route'), { department_id: dept, total }, signal),
+    queryKey: rmbKeys.preview(id, body),
+    queryFn: () => api.post<{ steps: PlannedStep[]; budget: Impact[] }>(biz(id, '/reimbursements/preview'), body),
     placeholderData: (prev) => prev,
+    retry: false,
   })
 
 export const useDepartments = (id: string) => useQuery({ queryKey: rmbKeys.departments(id), queryFn: ({ signal }) => api.get<Department[]>(biz(id, '/departments'), undefined, signal) })

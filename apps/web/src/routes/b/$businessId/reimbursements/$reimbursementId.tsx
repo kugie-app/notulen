@@ -4,13 +4,15 @@ import { formatDate, useLocale, useT } from '@notulen/i18n'
 import { Amount, Breadcrumb, Button, buttonClasses, Card, Combobox, Dialog, EmptyState, formatIDR, PageSpinner, Table, TBody, TD, TH, THead, TopBar, TR, toCents } from '@notulen/ui'
 import { DecideBar } from '../../../../components/reimbursements/Decide'
 import { DuplicateNote, ReceiptStrip, ReceiptViewer, someone, StatusBadge, Timeline } from '../../../../components/reimbursements/Shared'
+import { BudgetImpact } from '../../../../components/budgets/Impact'
 import { api, biz } from '../../../../lib/api'
+import { requestsChanged } from '../../../../lib/approvals'
 import { onlyReimbursements } from '../../../../lib/grants'
 import { useKeys } from '../../../../lib/keys'
 import { useAccountOptions } from '../../../../lib/ledger'
 import { useSave } from '../../../../lib/mutation'
 import { useBusiness, useMe } from '../../../../lib/queries'
-import { postable, rmbChanged, rmbKeys, useReimbursement, type Reimbursement } from '../../../../lib/reimbursements'
+import { postable, rmbKeys, useReimbursement, type Reimbursement } from '../../../../lib/reimbursements'
 
 export const Route = createFileRoute('/b/$businessId/reimbursements/$reimbursementId')({
   validateSearch: (s: Record<string, unknown>): { sent?: boolean } => ({ sent: s.sent === true || undefined }),
@@ -32,7 +34,7 @@ function Detail() {
 
   const change = useSave({
     mutationFn: (path: 'withdraw' | 'undo', ctx) => api.post<Reimbursement>(biz(businessId, `/reimbursements/${reimbursementId}/${path}`), undefined, { idempotencyKey: ctx.idempotencyKey }),
-    invalidate: () => rmbChanged(businessId),
+    invalidate: () => requestsChanged(businessId),
     success: (_d, path) => t(path === 'withdraw' ? 'rmb.detail.withdrawn' : 'rmb.detail.undone'),
     onSuccess: (_d, path) => {
       if (path === 'withdraw') void navigate({ to: '/b/$businessId/reimbursements/edit', params: { businessId }, search: { id: reimbursementId } })
@@ -40,7 +42,7 @@ function Detail() {
   })
   const voidPayment = useSave({
     mutationFn: (id: string, ctx) => api.post(biz(businessId, `/reimbursement-payments/${id}/void`), undefined, { idempotencyKey: ctx.idempotencyKey }),
-    invalidate: () => rmbChanged(businessId),
+    invalidate: () => requestsChanged(businessId),
     success: 'rmb.detail.voided',
     onSuccess: () => setVoiding(false),
   })
@@ -171,12 +173,13 @@ function Detail() {
               <p className="font-mono text-[13px] text-ink">{r.payout.account ? `${r.payout.bank} ${r.payout.account}` : <span className="font-sans text-warning">{t('rmb.step.noAccount')}</span>}</p>
             </div>
           </Card>
+          <BudgetImpact r={r} boxed />
           <Card padded title={t('rmb.detail.history')}>
             <Timeline businessId={businessId} r={r} />
           </Card>
         </aside>
       </div>
-      <DecideBar businessId={businessId} r={r} className="sticky bottom-0" />
+      <DecideBar businessId={businessId} doc={{ kind: 'reimbursement', r }} className="sticky bottom-0" />
       <ReceiptViewer businessId={businessId} lines={r.lines} index={viewing} onIndex={setViewing} onClose={() => setViewing(null)} />
       <Dialog
         open={voiding}
