@@ -1,5 +1,5 @@
-import { queryOptions, useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { api, biz } from './api'
+import { keepPreviousData, queryOptions, useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { api, biz, type Query } from './api'
 import type {
   AccountLedger,
   AccountWithBalance,
@@ -14,6 +14,7 @@ import type {
   Member,
   OpeningBalances,
   PermissionsResponse,
+  ToolLeadList,
   YearClose,
 } from './types'
 
@@ -39,6 +40,7 @@ export const qk = {
   permissions: (id: string) => ['biz', id, 'permissions'] as const,
   audit: (id: string, filter: string) => ['biz', id, 'audit', filter] as const,
   admin: ['admin', 'businesses'] as const,
+  adminLeads: ['admin', 'tool-leads'] as const,
 }
 
 export const meQuery = queryOptions({
@@ -101,5 +103,11 @@ export const useAudit = (id: string, filter: { actor_type?: string; entity?: str
     getNextPageParam: (last) => (last.length === 100 ? last[last.length - 1]!.id : undefined),
   })
 
+export const useAdminLeads = (filters: Query) =>
+  useQuery({
+    queryKey: [...qk.adminLeads, filters],
+    queryFn: ({ signal }) => api.get<ToolLeadList>('/admin/tool-leads', filters, signal),
+    placeholderData: keepPreviousData,
+  })
 export const useAdminBusinesses = (enabled: boolean) =>
   useQuery({ queryKey: qk.admin, queryFn: ({ signal }) => api.get<AdminBusiness[]>('/admin/businesses', undefined, signal), enabled })

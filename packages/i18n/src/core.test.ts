@@ -24,6 +24,7 @@ describe('dictionaries', () => {
       'sync_unavailable', 'storage_unavailable', 'bad_json', 'network', 'csrf', 'csrf_failed', 'reconciled',
       'vat_period_closed', 'unknown_coretax_code', 'nothing_to_export', 'invalid_period', 'columns_not_found',
       'backdate_limit', 'changed_since_import', 'file_has_errors', 'nothing_to_import', 'import_started', 'export_in_progress', 'unknown_preset', 'view_required',
+      'turnstile_failed', 'tool_leads_unavailable', 'invalid_file', 'file_too_large', 'bad_form',
     ]) {
       expect(hasKey(`error.${code}`), code).toBe(true)
     }
