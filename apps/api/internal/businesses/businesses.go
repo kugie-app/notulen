@@ -30,6 +30,7 @@ import (
 	"github.com/kugie-app/notulen/apps/api/internal/httpjson"
 	"github.com/kugie-app/notulen/apps/api/internal/plans"
 	"github.com/kugie-app/notulen/apps/api/internal/tenancy"
+	"github.com/kugie-app/notulen/apps/api/internal/toolleads"
 )
 
 type handlers struct{ d *app.Deps }
@@ -51,6 +52,7 @@ func UserRoutes(r chi.Router, d *app.Deps) {
 		a.Method("GET", "/businesses", httpjson.Handler(h.adminList))
 		a.Method("PUT", "/businesses/{id}/plan", httpjson.Handler(h.adminSetPlan))
 		a.Method("PUT", "/businesses/{id}/sender-domain", httpjson.Handler(h.adminSetSenderDomain))
+		toolleads.AdminRoutes(a, d)
 	})
 }
 

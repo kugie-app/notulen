@@ -318,6 +318,30 @@ export interface AdminBusiness {
   last_activity: string | null
 }
 
+export type DocumentTool = 'invoice' | 'kwitansi' | 'surat_jalan' | 'rab' | 'slip_gaji'
+
+/** Someone who used a free document tool on the marketing site. */
+export interface ToolLead {
+  id: string
+  email: string
+  company: string
+  first_tool: DocumentTool
+  tools: DocumentTool[]
+  downloads: number
+  marketing: boolean
+  unsubscribed_at: string | null
+  email_refused_at: string | null
+  converted_at: string | null
+  created_at: string
+  last_contact_at: string
+}
+
+/** GET /admin/tool-leads: the newest leads and how many match in total. */
+export interface ToolLeadList {
+  leads: ToolLead[]
+  total: number
+}
+
 export interface InvitePreview {
   business_name: string
   email: string

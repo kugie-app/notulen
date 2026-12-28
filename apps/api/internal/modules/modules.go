@@ -28,5 +28,6 @@ import (
 	_ "github.com/kugie-app/notulen/apps/api/internal/sales"
 	_ "github.com/kugie-app/notulen/apps/api/internal/search"
 	_ "github.com/kugie-app/notulen/apps/api/internal/tax"
+	_ "github.com/kugie-app/notulen/apps/api/internal/toolleads"
 	_ "github.com/kugie-app/notulen/apps/api/internal/vat"
 )

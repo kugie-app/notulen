@@ -20,6 +20,7 @@ import { createId } from './modules/create'
 import { formId } from './modules/form'
 import { reimbursementsId } from './modules/reimbursements'
 import { spendingId } from './modules/spending'
+import { leadsId } from './modules/leads'
 
 export const id = {
   ...contactsId,
@@ -41,6 +42,7 @@ export const id = {
   ...formId,
   ...reimbursementsId,
   ...spendingId,
+  ...leadsId,
   "common.save": "Simpan",
   "common.cancel": "Batal",
   "common.close": "Tutup",

@@ -24,9 +24,11 @@ type Querier interface {
 	ConsumeAuthToken(ctx context.Context, arg ConsumeAuthTokenParams) (ConsumeAuthTokenRow, error)
 	ContactCodeExists(ctx context.Context, arg ContactCodeExistsParams) (bool, error)
 	ContactHasLines(ctx context.Context, arg ContactHasLinesParams) (bool, error)
+	ConvertToolLead(ctx context.Context, arg ConvertToolLeadParams) error
 	CountEmailsSince(ctx context.Context, arg CountEmailsSinceParams) (int64, error)
 	CountLiveDepreciations(ctx context.Context, arg CountLiveDepreciationsParams) (int64, error)
 	CountOwners(ctx context.Context, businessID uuid.UUID) (int64, error)
+	CountToolLeadEmails(ctx context.Context, email string) (int64, error)
 	CreateAttachment(ctx context.Context, arg CreateAttachmentParams) (Attachment, error)
 	CreateAuthToken(ctx context.Context, arg CreateAuthTokenParams) error
 	CreateBusiness(ctx context.Context, arg CreateBusinessParams) (Business, error)
@@ -48,11 +50,13 @@ type Querier interface {
 	DeleteItemCategory(ctx context.Context, arg DeleteItemCategoryParams) (int64, error)
 	DeleteItemUnits(ctx context.Context, itemID uuid.UUID) error
 	DeleteMembership(ctx context.Context, arg DeleteMembershipParams) (int64, error)
+	DeleteOldToolLeads(ctx context.Context, before time.Time) (int64, error)
 	DeleteReconciliation(ctx context.Context, arg DeleteReconciliationParams) error
 	DeleteReconciliationLine(ctx context.Context, arg DeleteReconciliationLineParams) error
 	DeleteStatementMatches(ctx context.Context, arg DeleteStatementMatchesParams) error
 	DeleteTax(ctx context.Context, arg DeleteTaxParams) (int64, error)
 	DeleteTaxGroup(ctx context.Context, arg DeleteTaxGroupParams) (int64, error)
+	DeleteToolLead(ctx context.Context, id uuid.UUID) (int64, error)
 	DeleteUnit(ctx context.Context, arg DeleteUnitParams) (int64, error)
 	DeleteWarehouse(ctx context.Context, arg DeleteWarehouseParams) (int64, error)
 	DenyOAuthRequest(ctx context.Context, id uuid.UUID) error
@@ -126,6 +130,7 @@ type Querier interface {
 	InsertStatementMatch(ctx context.Context, arg InsertStatementMatchParams) error
 	InsertTax(ctx context.Context, arg InsertTaxParams) (Tax, error)
 	InsertTaxGroup(ctx context.Context, arg InsertTaxGroupParams) (TaxGroup, error)
+	InsertToolLeadDownload(ctx context.Context, arg InsertToolLeadDownloadParams) error
 	InsertUnit(ctx context.Context, arg InsertUnitParams) (Unit, error)
 	InsertWarehouse(ctx context.Context, arg InsertWarehouseParams) (Warehouse, error)
 	InsertYearClose(ctx context.Context, arg InsertYearCloseParams) error
@@ -162,6 +167,7 @@ type Querier interface {
 	ListStatementMatchLines(ctx context.Context, arg ListStatementMatchLinesParams) ([]uuid.UUID, error)
 	ListTaxGroups(ctx context.Context, arg ListTaxGroupsParams) ([]TaxGroup, error)
 	ListTaxes(ctx context.Context, arg ListTaxesParams) ([]Tax, error)
+	ListToolLeads(ctx context.Context, arg ListToolLeadsParams) ([]ListToolLeadsRow, error)
 	ListUnits(ctx context.Context, arg ListUnitsParams) ([]Unit, error)
 	ListWarehouses(ctx context.Context, arg ListWarehousesParams) ([]Warehouse, error)
 	ListYearCloses(ctx context.Context, businessID uuid.UUID) ([]FiscalYearClose, error)
@@ -175,6 +181,7 @@ type Querier interface {
 	MarkEmailVerified(ctx context.Context, id uuid.UUID) error
 	MarkMappingUsed(ctx context.Context, arg MarkMappingUsedParams) error
 	MarkPlanReminded(ctx context.Context, id uuid.UUID) error
+	MarkToolLeadRefused(ctx context.Context, id uuid.UUID) error
 	PlansExpiringOn(ctx context.Context, day time.Time) ([]PlansExpiringOnRow, error)
 	RevokeInvite(ctx context.Context, arg RevokeInviteParams) (int64, error)
 	RevokeMCPConnection(ctx context.Context, arg RevokeMCPConnectionParams) (int64, error)
@@ -196,6 +203,8 @@ type Querier interface {
 	SetWithholdingSlip(ctx context.Context, arg SetWithholdingSlipParams) (ExpenseWithholding, error)
 	SumLiveExpensePayments(ctx context.Context, arg SumLiveExpensePaymentsParams) (decimal.Decimal, error)
 	TouchMCPConnection(ctx context.Context, id uuid.UUID) error
+	TouchToolLead(ctx context.Context, id uuid.UUID) (int64, error)
+	UnsubscribeToolLead(ctx context.Context, id uuid.UUID) error
 	UpdateAccount(ctx context.Context, arg UpdateAccountParams) (Account, error)
 	UpdateAssetCategory(ctx context.Context, arg UpdateAssetCategoryParams) (AssetCategory, error)
 	UpdateBankRule(ctx context.Context, arg UpdateBankRuleParams) (BankRule, error)
@@ -219,6 +228,9 @@ type Querier interface {
 	UpsertActionState(ctx context.Context, arg UpsertActionStateParams) (ActionState, error)
 	UpsertInventorySettings(ctx context.Context, arg UpsertInventorySettingsParams) error
 	UpsertMapping(ctx context.Context, arg UpsertMappingParams) error
+	// Also locks the row until the transaction ends, so the email limit holds
+	// when requests for one address arrive together.
+	UpsertToolLead(ctx context.Context, arg UpsertToolLeadParams) (uuid.UUID, error)
 	UseMCPToken(ctx context.Context, id uuid.UUID) error
 	UseOAuthCode(ctx context.Context, id uuid.UUID) error
 	VoidBankTransaction(ctx context.Context, arg VoidBankTransactionParams) error

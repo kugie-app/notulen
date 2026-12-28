@@ -24,6 +24,7 @@ import (
 	"github.com/kugie-app/notulen/apps/api/internal/email"
 	"github.com/kugie-app/notulen/apps/api/internal/httpjson"
 	"github.com/kugie-app/notulen/apps/api/internal/httpx/middleware"
+	"github.com/kugie-app/notulen/apps/api/internal/toolleads"
 )
 
 // MinPasswordLength follows OWASP: long beats complex.
@@ -147,6 +148,9 @@ func (h *Handlers) signUp(w http.ResponseWriter, r *http.Request) error {
 			RevenueBand: req.Business.RevenueBand, Locale: user.Locale,
 		})
 		if err != nil {
+			return err
+		}
+		if err := toolleads.MarkConverted(ctx, tx, user.Email, user.ID); err != nil {
 			return err
 		}
 		return h.sendToken(ctx, tx, user, "verify_email", 24*time.Hour)

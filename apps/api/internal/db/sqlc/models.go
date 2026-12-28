@@ -1794,6 +1794,32 @@ type TaxGroup struct {
 	UpdatedAt  time.Time   `json:"updated_at"`
 }
 
+type ToolLead struct {
+	ID               uuid.UUID  `json:"id"`
+	Email            string     `json:"email"`
+	Company          string     `json:"company"`
+	FirstTool        string     `json:"first_tool"`
+	Marketing        bool       `json:"marketing"`
+	MarketingVersion string     `json:"marketing_version"`
+	MarketingAt      *time.Time `json:"marketing_at"`
+	UnsubscribedAt   *time.Time `json:"unsubscribed_at"`
+	EmailRefusedAt   *time.Time `json:"email_refused_at"`
+	ConvertedUserID  *uuid.UUID `json:"converted_user_id"`
+	ConvertedAt      *time.Time `json:"converted_at"`
+	CreatedAt        time.Time  `json:"created_at"`
+	LastContactAt    time.Time  `json:"last_contact_at"`
+}
+
+type ToolLeadDownload struct {
+	ID        uuid.UUID `json:"id"`
+	LeadID    uuid.UUID `json:"lead_id"`
+	Tool      string    `json:"tool"`
+	Variant   string    `json:"variant"`
+	Format    string    `json:"format"`
+	Emailed   bool      `json:"emailed"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 type Unit struct {
 	ID              uuid.UUID `json:"id"`
 	BusinessID      uuid.UUID `json:"business_id"`
