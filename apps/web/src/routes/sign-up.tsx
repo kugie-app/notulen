@@ -1,10 +1,10 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
-import { safeRedirect } from '../lib/session'
+import { signUpSearch } from '../lib/signUpSearch'
 
-/** Short link for people who type /sign-up. Forward to the real page. */
+/** Short link used by the marketing site and people who type /sign-up. Forward to the real page with what was filled in. */
 export const Route = createFileRoute('/sign-up')({
-  validateSearch: (s: Record<string, unknown>): { redirect?: string } => ({ redirect: safeRedirect(s.redirect) }),
+  validateSearch: signUpSearch,
   beforeLoad: ({ search }) => {
-    throw redirect({ to: '/auth/sign-up', search: { redirect: search.redirect } })
+    throw redirect({ to: '/auth/sign-up', search })
   },
 })

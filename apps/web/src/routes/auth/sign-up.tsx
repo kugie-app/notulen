@@ -1,6 +1,6 @@
 import { createFileRoute, Link, redirect, useNavigate } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useLocale, useT } from '@notulen/i18n'
 import { Button, Divider, TextField } from '@notulen/ui'
 import { AuthLayout } from '../../components/AuthLayout'
@@ -9,10 +9,11 @@ import { api, isApiError } from '../../lib/api'
 import { errorMessage } from '../../lib/errors'
 import { useSave } from '../../lib/mutation'
 import { qk } from '../../lib/queries'
-import { optionalMe, rememberBusiness, safeRedirect } from '../../lib/session'
+import { optionalMe, rememberBusiness } from '../../lib/session'
+import { signUpSearch } from '../../lib/signUpSearch'
 
 export const Route = createFileRoute('/auth/sign-up')({
-  validateSearch: (s: Record<string, unknown>): { redirect?: string } => ({ redirect: safeRedirect(s.redirect) }),
+  validateSearch: signUpSearch,
   beforeLoad: async ({ context }) => {
     if (await optionalMe(context.queryClient)) throw redirect({ to: '/' })
   },
@@ -24,11 +25,16 @@ function SignUp() {
   const { locale } = useLocale()
   const qc = useQueryClient()
   const navigate = useNavigate()
-  const { redirect: back } = Route.useSearch()
+  const { redirect: back, email: givenEmail, company: givenCompany } = Route.useSearch()
   const [name, setName] = useState('')
-  const [email, setEmail] = useState('')
+  const [email, setEmail] = useState(givenEmail ?? '')
   const [password, setPassword] = useState('')
-  const [business, setBusiness] = useState<NewBusiness>(emptyBusiness)
+  const [business, setBusiness] = useState<NewBusiness>({ ...emptyBusiness, name: givenCompany ?? '' })
+
+  // The form has them now. Keep personal details out of the address bar and history.
+  useEffect(() => {
+    if (givenEmail || givenCompany) void navigate({ to: '/auth/sign-up', search: { redirect: back }, replace: true })
+  }, [givenEmail, givenCompany, back, navigate])
 
   const save = useSave({
     mutationFn: () => api.post<{ business_id: string }>('/auth/sign-up', { name, email, password, locale, business }),
