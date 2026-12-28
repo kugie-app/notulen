@@ -101,3 +101,23 @@ func (c *Client) PresignGet(ctx context.Context, key, fileName string, ttl time.
 	}
 	return u.String(), nil
 }
+
+// Object is a stored object as List reports it.
+type Object struct {
+	Key          string
+	LastModified time.Time
+}
+
+// List returns every object whose key starts with prefix.
+func (c *Client) List(ctx context.Context, prefix string) ([]Object, error) {
+	ctx, cancel := context.WithCancel(ctx) // stops the listing goroutine on an early return
+	defer cancel()
+	var out []Object
+	for o := range c.mc.ListObjects(ctx, c.bucket, minio.ListObjectsOptions{Prefix: prefix, Recursive: true}) {
+		if o.Err != nil {
+			return nil, fmt.Errorf("storage.List: %w", o.Err)
+		}
+		out = append(out, Object{Key: o.Key, LastModified: o.LastModified})
+	}
+	return out, nil
+}

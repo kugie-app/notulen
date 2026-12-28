@@ -67,3 +67,43 @@ func TestTransientEmailErrorIsRetried(t *testing.T) {
 		t.Fatalf("log = %+v", log)
 	}
 }
+
+type fakeLeads struct{ refused []string }
+
+func (l *fakeLeads) EmailRefused(_ context.Context, id string) error {
+	l.refused = append(l.refused, id)
+	return nil
+}
+
+func TestToolLeadEmail(t *testing.T) {
+	const to = "visitor@example.com"
+	from := email.FromAddress{Email: "a@example.com"}
+	run := func(sendErr error) (*fakeLeads, *fakeLog, error) {
+		m, err := email.New(fakeTransport{sendErr}, from, from)
+		if err != nil {
+			t.Fatal(err)
+		}
+		leads, log := &fakeLeads{}, &fakeLog{}
+		w := &SendEmailWorker{Mailer: m, Log: log, ToolLeads: leads}
+		return leads, log, w.Work(t.Context(), &river.Job[SendEmailArgs]{
+			JobRow: &rivertype.JobRow{Attempt: 1, MaxAttempts: 8},
+			Args:   SendEmailArgs{Message: email.Message{Sender: email.SenderNotifications, To: []string{to}}, ToolLeadID: "lead"},
+		})
+	}
+	var cancel *river.JobCancelError
+
+	leads, log, err := run(&infobip.RejectedError{Messages: []infobip.MessageReceipt{{To: to, Status: infobip.DeliveryStatus{Name: "REJECTED_X"}}}})
+	if !errors.As(err, &cancel) || len(leads.refused) != 1 || leads.refused[0] != "lead" || len(log.failed) != 0 {
+		t.Fatalf("refused: %v %+v %+v", err, leads, log)
+	}
+	if strings.Contains(err.Error(), to) || !strings.Contains(err.Error(), "REJECTED_X") {
+		t.Fatalf("error to be logged: %v", err)
+	}
+	leads, _, err = run(errors.New("smtp: 451 try later " + to))
+	if err == nil || errors.As(err, &cancel) || len(leads.refused) != 0 || strings.Contains(err.Error(), to) {
+		t.Fatalf("transient: %v %+v", err, leads)
+	}
+	if leads, _, err = run(nil); err != nil || len(leads.refused) != 0 {
+		t.Fatalf("sent: %v %+v", err, leads)
+	}
+}

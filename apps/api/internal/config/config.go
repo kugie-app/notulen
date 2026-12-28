@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/kelseyhightower/envconfig"
+
+	"github.com/kugie-app/notulen/apps/api/internal/turnstile"
 )
 
 // Config is the typed view over the process environment.
@@ -31,7 +33,7 @@ type Config struct {
 	ElectricURL    string `envconfig:"ELECTRIC_URL" default:"http://localhost:3010"`
 	ElectricSecret string `envconfig:"ELECTRIC_SECRET"`
 
-	// SessionSecret signs public invoice links and encrypts stored secrets.
+	// SessionSecret signs the tokens the free document tools hand out.
 	SessionSecret string `envconfig:"SESSION_SECRET" default:"dev-only-secret-change-me-dev-only-secret"`
 
 	// Infobip: auth mail from auth.notulen.id, everything else from notifications.notulen.id.
@@ -63,6 +65,13 @@ type Config struct {
 	// AdminEmails can switch businesses to Pro and see the admin console.
 	AdminEmails []string `envconfig:"ADMIN_EMAILS"`
 
+	// Free document tools on the marketing site (internal/toolleads). In
+	// production they are on only when TurnstileSecretKey is set.
+	TurnstileSecretKey string   `envconfig:"TURNSTILE_SECRET_KEY"`
+	TurnstileHostnames []string `envconfig:"TURNSTILE_HOSTNAMES" default:"notulen.id"`
+	// SiteBaseURL is the marketing site; unsubscribe links in emails open there.
+	SiteBaseURL string `envconfig:"SITE_BASE_URL" default:"https://notulen.id"`
+
 	// Plan limits.
 	FreeStorageBytes int64 `envconfig:"FREE_STORAGE_BYTES" default:"1073741824"`
 	ProStorageBytes  int64 `envconfig:"PRO_STORAGE_BYTES" default:"21474836480"`
@@ -82,8 +91,10 @@ func Load() (*Config, error) {
 	if len(cfg.CORSOrigins) == 0 {
 		cfg.CORSOrigins = []string{cfg.AppBaseURL}
 	}
+	cfg.TurnstileSecretKey = strings.TrimSpace(cfg.TurnstileSecretKey)
+	cfg.SiteBaseURL = strings.TrimRight(cfg.SiteBaseURL, "/")
 	if cfg.IsProduction() {
-		for name, v := range map[string]string{"APP_BASE_URL": cfg.AppBaseURL, "API_BASE_URL": cfg.APIBaseURL} {
+		for name, v := range map[string]string{"APP_BASE_URL": cfg.AppBaseURL, "API_BASE_URL": cfg.APIBaseURL, "SITE_BASE_URL": cfg.SiteBaseURL} {
 			if !secureOrigin(v) {
 				return nil, fmt.Errorf("%s must be an https origin", name)
 			}
@@ -100,12 +111,18 @@ func Load() (*Config, error) {
 		if strings.Contains(cfg.S3Endpoint, "localhost") {
 			cfg.Warnings = append(cfg.Warnings, "object storage is not configured: set S3_ENDPOINT, S3_ACCESS_KEY, S3_SECRET_KEY and S3_BUCKET (Cloudflare R2)")
 		}
+		if turnstile.IsTestSecret(cfg.TurnstileSecretKey) {
+			cfg.Warnings = append(cfg.Warnings, "TURNSTILE_SECRET_KEY is a Cloudflare test secret: the free document tools stay off")
+		}
 	}
 	return &cfg, nil
 }
 
 // IsProduction reports whether ENV=production.
 func (c *Config) IsProduction() bool { return c.Env == "production" }
+
+// IsDevelopment reports whether ENV=development.
+func (c *Config) IsDevelopment() bool { return c.Env == "development" }
 
 // InfobipConfigured reports whether Infobip can send.
 func (c *Config) InfobipConfigured() bool { return c.InfobipBaseURL != "" && c.InfobipAPIKey != "" }

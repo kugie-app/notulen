@@ -60,6 +60,7 @@ func (t table) has(col string) bool {
 var platformTables = map[string]bool{
 	"businesses": true, "users": true, "sessions": true, "auth_tokens": true, "goose_db_version": true,
 	"mcp_clients": true, "mcp_oauth_requests": true, "mcp_tokens": true, "platform_backups": true,
+	"tool_leads": true, "tool_lead_downloads": true,
 }
 
 // exportSkip are business tables left out of exports: replayable request

@@ -15,6 +15,12 @@ Frontend: `apps/web` is a static SPA on Cloudflare Workers (`apps/web/wrangler.j
 
 Environment the API reads: see `apps/api/internal/config/config.go` and `.env.example`. Production secrets live only in Coolify.
 
+## Free document tools
+
+The tools on notulen.id send leads to `/api/v1/public/tool-leads` through the site's Worker. Set `TURNSTILE_SECRET_KEY` (the secret of the site's Turnstile widget) on `notulen-api` to turn this on. Without it, or with one of Cloudflare's test secrets, the API answers 503 `tool_leads_unavailable`. The widget must use the action `tool_lead` on a hostname in `TURNSTILE_HOSTNAMES` (default `notulen.id`). `SITE_BASE_URL` (default `https://notulen.id`) is where unsubscribe links open.
+
+The worker needs none of these. Every day at 03:00 WIB it deletes emailed files (`tool-files/` in the bucket) older than 7 days and leads with no contact for 12 months. Deleted leads remain in database backups until those expire. Changing `SESSION_SECRET` breaks unsubscribe links already sent.
+
 ## Backups
 
 With `BACKUP_ENABLED=true` on the worker, the whole database is dumped to object storage every night at 02:00 WIB, under `BACKUP_PREFIX` (default `platform-backups/YYYY/MM/DD/`). A run missed while the worker was down happens when it is back. The newest backup of each of the last 14 days and 8 weeks is kept.

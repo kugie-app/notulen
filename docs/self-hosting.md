@@ -26,4 +26,6 @@ ADMIN_EMAILS=you@example.com   # can switch businesses to Pro in /admin
 
 The API applies database migrations at start (`MIGRATE_ON_START=true`); you can also run them with `NOTULEN_PROCESS=migrate`. The web app and API must share a parent domain (e.g. `app.example.com` and `api.example.com`) so the session cookie works.
 
+The endpoints for the free document tools on Notulen's own marketing site (`/api/v1/public/tool-leads`) are off unless you set `TURNSTILE_SECRET_KEY`. You don't need them.
+
 See `.env.example` for every option and `docker-compose.yml` for a working local stack.
